@@ -137,6 +137,40 @@ def main():
             'top_images': sorted(png_stats, key=lambda x: x[4], reverse=True)[:10],
         }
         (staging / 'build-info.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
+        # Export read-only fighter & variable metadata so custom-character mods use exact IDs.
+        try:
+            with (staging / 'data.js').open(encoding='utf-8-sig') as df:
+                project = json.load(df)['project']
+            types = project[3]
+            fighters = []
+            hud_types = []
+            for t in types:
+                if not isinstance(t, list) or len(t) < 8 or t[1] != 9 or not t[7]:
+                    continue
+                files = sorted({frame[0] for anim in t[7] for frame in anim[7] if isinstance(frame, list) and frame and isinstance(frame[0], str)})
+                fighter_files = [fn for fn in files if '_inimigo-' in fn or '_jogador-' in fn]
+                if fighter_files:
+                    prefixes = sorted({fn.split('-sheet')[0] for fn in fighter_files})
+                    anims = [anim[0] for anim in t[7] if isinstance(anim, list) and anim and isinstance(anim[0], str)]
+                    fighters.append({'type': t[0], 'prefixes': prefixes, 'anim_count': len(anims), 'sample_anims': anims[:12]})
+                if any('personagem_select' in fn or 'hud_painel' in fn or 'hud_botoes' in fn for fn in files):
+                    hud_types.append({'type': t[0], 'files': files[:6]})
+            raw_data = (staging / 'data.js').read_text(encoding='utf-8-sig')
+            var_candidates = sorted({
+                m for m in re.findall(r'"([A-Za-z][A-Za-z0-9_]{2,48})"', raw_data)
+                if re.search(r'(Vida|HP|Life|Dano|Damage|Ki|Energ|Veloc|Speed|Forca|Ataq|Attack|Defes|Pulo|Jump|Jogador|Inimigo|Nome|Personag|Transform|BLOQUEAR|Stamin|Combo|Power|Special|Ultimate)', m, re.I)
+                and not m.endswith(('_Desbloqueado', '.png', '.ogg', '.m4a'))
+            })
+            roster = {
+                'fighter_type_count': len(fighters),
+                'fighters': fighters,
+                'hud_types': hud_types,
+                'var_candidates': var_candidates[:200],
+            }
+            (staging / 'roster-info.json').write_text(json.dumps(roster, indent=2) + '\n', encoding='utf-8')
+            del project, types, raw_data
+        except Exception as exc:
+            print(f'Roster metadata export skipped: {exc}', flush=True)
         print('Build summary:', json.dumps(info), flush=True)
         print('Prepared compressed scripts for faster network loading.', flush=True)
         if OUT.exists(): shutil.rmtree(OUT)
