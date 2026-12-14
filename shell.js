@@ -18,11 +18,29 @@
   reverseY.addEventListener('change', applyDirections);
   frame.addEventListener('load', applyDirections);
   const resolution = document.getElementById('resolution');
-  try { resolution.value = localStorage.getItem('ZLegendsResolution') || 'balanced'; } catch (_) {}
-  if (!resolution.value) resolution.value = 'balanced';
+  const validResolutions = new Set(['hd', 'qhd', 'auto', 'balanced']);
+  try {
+    const savedRes = localStorage.getItem('ZLegendsResolution');
+    resolution.value = (savedRes && validResolutions.has(savedRes)) ? savedRes : 'hd';
+  } catch (_) {
+    resolution.value = 'hd';
+  }
+  if (!resolution.value) resolution.value = 'hd';
   resolution.addEventListener('change', () => {
     try { localStorage.setItem('ZLegendsResolution', resolution.value); } catch (_) {}
-    frame.contentWindow.location.reload();
+    frame.contentWindow?.location.reload();
+  });
+  const crispPixels = document.getElementById('crisp-pixels');
+  try {
+    const savedCrisp = localStorage.getItem('ZLegendsCrispPixels');
+    crispPixels.checked = savedCrisp === null ? true : (savedCrisp !== '0' && savedCrisp !== 'false');
+  } catch (_) {
+    crispPixels.checked = true;
+  }
+  crispPixels.addEventListener('change', () => {
+    try { localStorage.setItem('ZLegendsCrispPixels', crispPixels.checked ? '1' : '0'); } catch (_) {}
+    try { frame.contentWindow?.ZLQuality?.setCrisp(crispPixels.checked); } catch (_) {}
+    frame.contentWindow?.location.reload();
   });
   const fanSkin = document.getElementById('fan-skin');
   try { fanSkin.value = localStorage.getItem('ZLegendsFanSkin') || 'original'; } catch (_) {}
