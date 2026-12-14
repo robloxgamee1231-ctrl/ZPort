@@ -253,6 +253,72 @@ def main():
                 'lang_string_sample': lang_strings[:200],
             }
             (staging / 'select-info.json').write_text(json.dumps(select_info, indent=2) + '\n', encoding='utf-8')
+            # Export compact native-modding & voice-file inspection data (read-only).
+            families = []
+            if len(project) > 4 and isinstance(project[4], list):
+                for fam in project[4]:
+                    if isinstance(fam, list) and fam:
+                        families.append([fam[0], fam[1] if len(fam) > 1 else None, len(fam[2]) if len(fam) > 2 and isinstance(fam[2], list) else fam[2:]])
+            t56_idx, t56_obj = next(((i, t) for i, t in enumerate(types) if isinstance(t, list) and t and t[0] == 't56'), (None, None))
+            t56_meta = None
+            if t56_obj is not None:
+                t56_meta = {
+                    'index': t56_idx,
+                    'len': len(t56_obj),
+                    'slots': [[i, type(v).__name__, len(v) if isinstance(v, (list, dict)) else str(v)[:40]] for i, v in enumerate(t56_obj)],
+                    'behaviors': [[b[0] if b else None, b[1] if len(b) > 1 else None] for b in (t56_obj[8] if len(t56_obj) > 8 and isinstance(t56_obj[8], list) else [])],
+                    'sample_anim': [t56_obj[7][0][0], t56_obj[7][0][7][0]] if len(t56_obj) > 7 and t56_obj[7] and len(t56_obj[7][0]) > 7 and t56_obj[7][0][7] else None,
+                }
+            select_sprites = {}
+            for name in ('t240', 't247', 't236'):
+                idx_t, obj_t = next(((i, t) for i, t in enumerate(types) if isinstance(t, list) and t and t[0] == name), (None, None))
+                if obj_t and len(obj_t) > 7 and obj_t[7]:
+                    sample_frames = []
+                    for fr in obj_t[7][0][7][:3]:
+                        sample_frames.append(fr)
+                    sheet_files = sorted({fr[0] for a in obj_t[7] for fr in a[7] if isinstance(fr, list) and fr})
+                    select_sprites[name] = {'index': idx_t, 'sheets': sheet_files, 'first_anim': obj_t[7][0][0], 'first_anim_frame_count': len(obj_t[7][0][7]), 'sample_frames': sample_frames}
+            ev_map = {ev[0]: ev[1] for ev in project[6] if isinstance(ev, list) and len(ev) > 1}
+            sel_ev_raw = json.dumps(ev_map.get('eNova Selecao De Personagens', []), separators=(',', ':'))
+            def count_refs(sheet_name):
+                txt = json.dumps(ev_map.get(sheet_name, []))
+                return {
+                    'bytes': len(txt),
+                    'Jogador': txt.count('"Jogador"'),
+                    'Inimigo': txt.count('"Inimigo"'),
+                    't56': txt.count(f'[{t56_idx},') if t56_idx is not None else 0,
+                    'Gogeta': len(re.findall(r'Gogeta', txt, re.I)),
+                    'Vegetto': len(re.findall(r'Vegetto|Vegito', txt, re.I)),
+                    't240_idx': select_sprites.get('t240', {}).get('index'),
+                    't240_refs': len(re.findall(rf'\b{select_sprites["t240"]["index"]}\b', txt)) if 't240' in select_sprites else 0,
+                }
+            # Count exact type-index references across ALL event sheets for t56 (Gogeta Blue)
+            t56_sheet_counts = {ev[0]: len(re.findall(r'\[0,' + str(t56_idx) + r'[,\] ]|\[1,' + str(t56_idx) + r'[,\] ]|\b' + str(t56_idx) + r'\b', json.dumps(ev[1]))) for ev in project[6] if isinstance(ev, list) and len(ev) > 1}
+            # Also extract voice / speech / announcer files from media/
+            voice_re = re.compile(r'(voice|voz|entry|win|vitor|battlecall|battle_ready|battle_down|battlestart|battlefinish|assistready|narrad|announc|intro|talk|fala|say|scream|roar|laugh|kame|final|ult|transfor|fusion|potara|df_|di_|_en\b|_pt\b|_br\b|_jp\b|english|portug|idioma)', re.I)
+            sfx_skip = re.compile(r'(_dash|_hit|_chrg|_expl|_slash|_step|_guard|_block|_jump|_shot|_fire|_act|_jmphiji|_jmkeri|_mwkeri|_pumch|_pmch|_tlp|_varier|_syoutei|_ki_|_aura|_bg_|_landbreak|_pushball|_ballborn|_ballend|_ballflaot|_furi|_throw|_roll|_rush\d|_gashi|_kidame)', re.I)
+            voice_files = [m for m in media_files if voice_re.search(m[0]) and not sfx_skip.search(m[0])]
+            non_ogg = [m for m in media_files if m[1] != '.ogg']
+            battlecall_files = [m for m in media_files if re.search(r'(battlecall|battle_ready|battle_down|battlestart|battlefinish|assistready|announc|narrad|round|fight|ko|victory|win|lose|draw|select|menu|fusion)', m[0], re.I)]
+            # Count references to battlecall & entry voices in data.js
+            native_inspect = {
+                'families': families,
+                't56_meta': t56_meta,
+                't56_sheet_counts': t56_sheet_counts,
+                'select_sprites': select_sprites,
+                'event_sheet_stats': {name: count_refs(name) for name in ('eNova Selecao De Personagens', 'eCena De Luta', 'eInimigo IA', 'INTROS E OUTRAS ANIMAÇOES', 'SALVAMENTO DO JOGO') if name in ev_map},
+                'select_events_len': len(sel_ev_raw),
+                'select_events_head': sel_ev_raw[:12000],
+                'non_ogg_media': non_ogg,
+                'battlecall_count': len(battlecall_files),
+                'battlecall_files': battlecall_files[:120],
+                'voice_count': len(voice_files),
+                'voice_total_mb': round(sum(x[2] for x in voice_files) / 1024, 2),
+                'voice_sample': voice_files[:150],
+                'total_media': len(media_files),
+                'all_media_prefixes': sorted({Path(m[0]).stem.split('_')[0] for m in media_files})[:120],
+            }
+            (staging / 'native-inspect.json').write_text(json.dumps(native_inspect, indent=2) + '\n', encoding='utf-8')
             del project, types, raw_data
         except Exception as exc:
             print(f'Roster metadata export skipped: {exc}', flush=True)
