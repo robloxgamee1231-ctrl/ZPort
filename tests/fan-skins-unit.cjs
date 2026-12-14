@@ -101,9 +101,8 @@ proto.drawGL.call(gogetaP, gl); assert.match(observed.pop().fan, /fan-sprites\/g
 activeSprite.type.name = 't57';
 const vegitoP = fighter('t57', 'images/vegettossjblue_inimigo-sheet1.png');
 proto.drawGL.call(vegitoP, gl); assert.match(observed.pop().fan, /fan-sprites\/gogito\/vegettossjblue/);
-assert.equal(badgeKids.length, 2); // portrait img + text span
-assert.match(badgeKids[0].src, /assets\/gogito\/gogito-portrait\.png/);
-assert.match(badgeKids[1].textContent, /GOGITO/);
+assert.equal(badgeKids.length, 1); // text span only (no AI portrait img)
+assert.match(badgeKids[0].textContent, /GOGITO/);
 window.ZLFanSkins.set('original');
 assert.equal(beh.maxspeed, 400);
 assert.equal(beh.jumpstrength, 600);

@@ -62,9 +62,7 @@
       source: 'fan-sprites/gogito',
       speed: 1.40,
       jump: 1.18,
-      badge: '#6ef2ff',
-      portrait: 'assets/gogito/gogito-portrait.png',
-      fusionIntro: true
+      badge: '#6ef2ff'
     },
     lol: { id: 'lol', name: 'Lol', baseLabel: 'Vegito Blue', type: 't57', prefix: 'vegettossjblue_', source: 'fan-sprites', speed: 1, jump: 1 },
     ndx: { id: 'ndx', name: 'Ndx', baseLabel: 'Gogeta Blue', type: 't56', prefix: 'gogetassjblue_', source: 'fan-sprites', speed: 1, jump: 1 },
@@ -248,15 +246,7 @@
       document.body.appendChild(badge);
     }
     while (badge.firstChild) badge.removeChild(badge.firstChild);
-    if (profile.portrait) {
-      const pic = document.createElement('img');
-      pic.src = profile.portrait;
-      pic.alt = '';
-      pic.style.cssText = 'width:22px;height:22px;border-radius:50%;object-fit:cover;border:1px solid rgba(255,255,255,0.6)';
-      badge.appendChild(pic);
-    } else {
-      badge.style.paddingLeft = '12px';
-    }
+    badge.style.paddingLeft = '12px';
     const label = document.createElement('span');
     const stats = [];
     if (profile.speed !== 1) stats.push(`${profile.speed.toFixed(2)}× SPD`);

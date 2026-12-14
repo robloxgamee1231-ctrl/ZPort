@@ -72,7 +72,7 @@ def main():
         import json
         (staging / 'game-setup.js').write_text('window.gameUnlockKeys=' + json.dumps(keys) + ';\n', encoding='utf-8')
         del data
-        for source in ('index.html', 'game.html', 'shell.js', 'pc-controls.js', 'browser.js', 'fan-skins.js', 'gogito-intro.js', 'resolution.js'):
+        for source in ('index.html', 'game.html', 'shell.js', 'pc-controls.js', 'browser.js', 'fan-skins.js', 'resolution.js'):
             shutil.copyfile(ROOT / source, staging / source)
         if (ROOT / 'assets').is_dir():
             for child in (ROOT / 'assets').iterdir():
@@ -131,7 +131,7 @@ def main():
         build_id = hashlib.sha256(b''.join(
             (staging / n).read_bytes() for n in (
                 'index.html', 'game.html', 'shell.js', 'pc-controls.js',
-                'browser.js', 'fan-skins.js', 'gogito-intro.js', 'resolution.js', 'low-memory.js', 'game-setup.js'
+                'browser.js', 'fan-skins.js', 'resolution.js', 'low-memory.js', 'game-setup.js'
             )
         ) + audio_digest).hexdigest()[:10]
         # Bust browser/CDN caches across deploys on HTML and script references.
@@ -140,7 +140,7 @@ def main():
         index_html = index_html.replace('src="shell.js"', f'src="shell.js?v={build_id}"')
         (staging / 'index.html').write_text(index_html, encoding='utf-8')
         game_html = (staging / 'game.html').read_text(encoding='utf-8')
-        for script_name in ('jquery-3.4.1.min.js', 'low-memory.js', 'c2runtime.js', 'resolution.js', 'fan-skins.js', 'gogito-intro.js', 'game-setup.js', 'pc-controls.js', 'browser.js'):
+        for script_name in ('jquery-3.4.1.min.js', 'low-memory.js', 'c2runtime.js', 'resolution.js', 'fan-skins.js', 'game-setup.js', 'pc-controls.js', 'browser.js'):
             game_html = game_html.replace(f'src="{script_name}"', f'src="{script_name}?v={build_id}"')
         (staging / 'game.html').write_text(game_html, encoding='utf-8')
         scaled_map = json.loads((staging / 'low-memory.js').read_text(encoding='utf-8').split('=', 1)[1].rstrip(';\n '))
@@ -397,6 +397,44 @@ def main():
                 'menu_music_and_sfx': [m for m in media_files if re.search(r'(narrad|battlecall|na_round|battle_ready|battle_down|battlestart|battlefinish|assistready|characterselect)', m[0], re.I)],
             }
             (staging / 'english-audio-and-slots.json').write_text(json.dumps(english_info, separators=(',', ':')) + '\n', encoding='utf-8')
+            # Export exact in-game character select layout positions & t240 frame->fighter mapping for native pixel-art mods.
+            t240_frames = []
+            t240_obj = next((t for t in types if isinstance(t, list) and t and t[0] == 't240'), None)
+            if t240_obj and len(t240_obj) > 7 and t240_obj[7]:
+                for fi, fr in enumerate(t240_obj[7][0][7]):
+                    t240_frames.append([fi, fr[2], fr[3], fr[4], fr[5]])
+            # Collect every event block in eNova Selecao De Personagens that references type 240 or sets Jogador/Inimigo
+            sel_blocks = []
+            def walk_sel(node):
+                if not isinstance(node, list) or len(sel_blocks) >= 120:
+                    return
+                if len(node) >= 7 and node[0] == 0 and isinstance(node[5], list) and isinstance(node[6], list):
+                    s_cond = json.dumps(node[5], separators=(',', ':'))
+                    s_act = json.dumps(node[6], separators=(',', ':'))
+                    if ('"Jogador"' in s_act or '"Inimigo"' in s_act) and len(s_cond) + len(s_act) < 600:
+                        sel_blocks.append([s_cond, s_act])
+                    elif '240' in s_act and ('[4,240]' in s_act or '[240,' in s_act) and len(s_act) < 600:
+                        sel_blocks.append([s_cond, s_act])
+                for ch in node:
+                    if isinstance(ch, list):
+                        walk_sel(ch)
+            walk_sel(ev_map.get('eNova Selecao De Personagens', []))
+            # Also collect Nova Selecao De Personagens layout dimensions + instances of t240
+            sel_layout_objs = []
+            sel_lay = next((l for l in project[5] if isinstance(l, list) and l and l[0] == 'Nova Selecao De Personagens'), None)
+            if sel_lay and len(sel_lay) > 6 and isinstance(sel_lay[6], list):
+                for layer in sel_lay[6]:
+                    if isinstance(layer, list) and len(layer) > 14 and isinstance(layer[14], list):
+                        for inst in layer[14]:
+                            if isinstance(inst, list) and len(inst) >= 2:
+                                sel_layout_objs.append([layer[0], inst[1], inst[0][:4] if isinstance(inst[0], list) else inst[0]])
+            (staging / 'select-layout.json').write_text(json.dumps({
+                't240_frames': t240_frames,
+                'sel_layout_obj_count': len(sel_layout_objs),
+                'sel_layout_objs': sel_layout_objs[:40],
+                'sel_blocks_count': len(sel_blocks),
+                'sel_blocks': sel_blocks[:80],
+            }, indent=2) + '\n', encoding='utf-8')
             del project, types, raw_data
         except Exception as exc:
             print(f'Roster metadata export skipped: {exc}', flush=True)

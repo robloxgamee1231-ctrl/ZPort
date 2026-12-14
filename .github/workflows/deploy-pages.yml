@@ -14,7 +14,6 @@ on:
       - 'pc-controls.js'
       - 'browser.js'
       - 'fan-skins.js'
-      - 'gogito-intro.js'
       - 'resolution.js'
       - 'assets/**'
       - 'tests/**'
@@ -46,7 +45,6 @@ jobs:
         run: |
           python tests/test_fan_sprites.py
           node tests/fan-skins-unit.cjs
-          node tests/gogito-intro-unit.cjs
           node tests/resolution-unit.cjs
       - name: Download verified source and build game
         run: python build.py --full-quality
