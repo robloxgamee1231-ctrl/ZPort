@@ -1,0 +1,18 @@
+SELECTION [3,2]
+TEST_ONLY_AI_DISABLED ["inimigo ia","inteligencia do inimigo"]
+PLAYER {"x":707,"y":906,"type":"t57","anim":"Parado","blocked":0}
+MOVEMENT a {"before":{"x":707,"y":906,"type":"t57","anim":"Parado","blocked":0},"after":{"x":385.0527777777729,"y":906.4375,"type":"t57","anim":"MovimentoParaTras","blocked":0},"dx":-321.9472222222271,"dy":0.4375}
+MOVEMENT d {"before":{"x":332.28057777777303,"y":906.4375,"type":"t57","anim":"Parado","blocked":0},"after":{"x":654.2777999999904,"y":906.4375,"type":"t57","anim":"MovimentoParaFrente","blocked":0},"dx":321.9972222222174,"dy":0}
+MOVEMENT w {"before":{"x":694.5999999999914,"y":906.4375,"type":"t57","anim":"Parado","blocked":0},"after":{"x":694.5999999999914,"y":688.5792316666688,"type":"t57","anim":"Pulando","blocked":0},"dx":0,"dy":-217.85826833333124}
+ACTION j {"before":"Pulando","seen":["Pulando","CaidoAposPulo","Parado"]}
+ACTION k {"before":"Parado","seen":["Attack_Medium"]}
+ACTION l {"before":"Parado","seen":["Parado","Attack_Heavy"]}
+ACTION p {"before":"Parado","seen":["Parado","Special"]}
+ACTION o {"before":"Parado","seen":["Parado"]}
+ACTION u {"before":"Parado","seen":["Parado"]}
+KI_BEFORE [["EsferaDeKiGigante_Dano",0],["EsferaDeKiGigante_Inimigo_Dano",0]]
+KI_AFTER [["EsferaDeKiGigante_Dano",0],["EsferaDeKiGigante_Inimigo_Dano",0]]
+POST_CHARGE_ACTION p {"before":"Parado","seen":["Parado","Special"]}
+POST_CHARGE_ACTION o {"before":"Parado","seen":["UltimateAttack_FinalKamehameha_Pt1"]}
+POST_CHARGE_ACTION u {"before":"UltimateAttack_FinalKamehameha_Pt4","seen":["UltimateAttack_FinalKamehameha_Pt4","UltimateAttack_FinalKamehameha_Final","Parado"]}
+PAGE_ERRORS ["Unable to decode audio data"]

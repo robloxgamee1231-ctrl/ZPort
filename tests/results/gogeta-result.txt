@@ -1,0 +1,13 @@
+SELECTION [2,3]
+TEST_ONLY_AI_DISABLED ["inimigo ia","inteligencia do inimigo"]
+PLAYER {"x":707,"y":906,"type":"t56","anim":"Parado","blocked":0}
+MOVEMENT a {"before":{"x":707,"y":906,"type":"t56","anim":"Parado","blocked":0},"after":{"x":409.94719999999336,"y":906.4375,"type":"t56","anim":"MovimentoParaTras","blocked":0},"dx":-297.05280000000664,"dy":0.4375}
+MOVEMENT d {"before":{"x":369.64999999999503,"y":906.4375,"type":"t56","anim":"Parado","blocked":0},"after":{"x":575.1277999999934,"y":906.4375,"type":"t56","anim":"MovimentoParaFrente","blocked":0},"dx":205.47779999999835,"dy":0}
+MOVEMENT w {"before":{"x":627.9055777777712,"y":906.4375,"type":"t56","anim":"Parado","blocked":0},"after":{"x":627.9055777777712,"y":680.3718016666644,"type":"t56","anim":"Pulando","blocked":0},"dx":0,"dy":-226.0656983333356}
+ACTION j {"before":"CaidoAposPulo","seen":["Attack_Light_1","Parado"]}
+ACTION k {"before":"Parado","seen":["Attack_Medium","Parado"]}
+ACTION l {"before":"Parado","seen":["Attack_Heavy"]}
+ACTION p {"before":"Parado","seen":["Parado"]}
+ACTION o {"before":"Parado","seen":["Parado"]}
+ACTION u {"before":"Parado","seen":["Parado"]}
+PAGE_ERRORS ["Unable to decode audio data","Unable to decode audio data"]

@@ -1,0 +1,72 @@
+name: Build and deploy browser game
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'build.py'
+      - 'optimize.py'
+      - 'fan_sprites.py'
+      - 'requirements.txt'
+      - 'index.html'
+      - 'game.html'
+      - 'shell.js'
+      - 'pc-controls.js'
+      - 'browser.js'
+      - 'fan-skins.js'
+      - 'resolution.js'
+      - 'tests/**'
+      - '.github/workflows/deploy-pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install build dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Check isolated logic
+        run: |
+          python tests/test_fan_sprites.py
+          node tests/fan-skins-unit.cjs
+          node tests/resolution-unit.cjs
+      - name: Download verified source and build game
+        run: python build.py
+      - name: Prepare static Pages artifact
+        run: |
+          touch build/.nojekyll
+          # GitHub Pages is not the local precompressed-script server.
+          rm -f build/data.js.gz build/c2runtime.js.gz build/jquery-3.4.1.min.js.gz
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy site
+        id: deployment
+        uses: actions/deploy-pages@v4

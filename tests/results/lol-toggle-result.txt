@@ -1,0 +1,17 @@
+COSTUME_SELECTED lol
+SELECTION [3,2]
+TEST_ONLY_AI_DISABLED ["inimigo ia","inteligencia do inimigo"]
+PLAYER {"x":649,"y":906,"type":"t57","anim":"Parado","blocked":0}
+COSTUME_STATUS {"selected":"lol","textures":[{"name":"vegettossjblue_inimigo-sheet1.png","ready":true,"uploaded":true,"failed":false}]}
+TOGGLE_ORIGINAL {"selected":"original","textures":[]}
+TOGGLE_RESTORED {"selected":"lol","textures":[{"name":"vegettossjblue_inimigo-sheet1.png","ready":true,"uploaded":true,"failed":false}]}
+MOVEMENT a {"before":{"x":649,"y":906,"type":"t57","anim":"Parado","blocked":0},"after":{"x":364.4277777777811,"y":906.4375,"type":"t57","anim":"MovimentoParaTras","blocked":0},"dx":-284.5722222222189,"dy":0.4375}
+MOVEMENT d {"before":{"x":311.7000000000044,"y":906.4375,"type":"t57","anim":"Parado","blocked":0},"after":{"x":608.7972222222267,"y":906.4375,"type":"t57","anim":"MovimentoParaFrente","blocked":0},"dx":297.09722222222223,"dy":0}
+MOVEMENT w {"before":{"x":603.5500000000067,"y":906.4375,"type":"t57","anim":"Parado","blocked":0},"after":{"x":603.5500000000067,"y":721.4475049999947,"type":"t57","anim":"Pulando","blocked":0},"dx":0,"dy":-184.98999500000525}
+ACTION j {"before":"CaidoAposPulo","seen":["Attack_Light_1"]}
+ACTION k {"before":"Attack_Light_1","seen":["Attack_Medium","Parado"]}
+ACTION l {"before":"Parado","seen":["Attack_Heavy"]}
+ACTION p {"before":"Attack_Heavy","seen":["Attack_Heavy","Parado"]}
+ACTION o {"before":"Parado","seen":["Parado"]}
+ACTION u {"before":"Parado","seen":["Parado"]}
+PAGE_ERRORS ["Unable to decode audio data"]

@@ -1,0 +1,15 @@
+COSTUME_SELECTED ndx
+SELECTION [2,3]
+TEST_ONLY_AI_DISABLED ["inimigo ia","inteligencia do inimigo"]
+PLAYER {"x":707,"y":906,"type":"t56","anim":"Parado","blocked":0}
+COSTUME_STATUS {"selected":"ndx","textures":[{"name":"gogetassjblue_inimigo-sheet0.png","ready":true,"uploaded":true,"failed":false},{"name":"gogetassjblue_inimigo-sheet2.png","ready":true,"uploaded":true,"failed":false}]}
+MOVEMENT a {"before":{"x":707,"y":906,"type":"t56","anim":"Parado","blocked":0},"after":{"x":522.2777777777778,"y":906.4375,"type":"t56","anim":"MovimentoParaTras","blocked":0},"dx":-184.72222222222217,"dy":0.4375}
+MOVEMENT d {"before":{"x":469.60000000000224,"y":906.4375,"type":"t56","anim":"Parado","blocked":0},"after":{"x":754.1972222222299,"y":906.4375,"type":"t56","anim":"MovimentoParaFrente","blocked":0},"dx":284.5972222222277,"dy":0}
+MOVEMENT w {"before":{"x":806.9750000000078,"y":906.4375,"type":"t56","anim":"Parado","blocked":0},"after":{"x":806.9750000000078,"y":719.0025500000046,"type":"t56","anim":"Pulando","blocked":0},"dx":0,"dy":-187.4349499999954}
+ACTION j {"before":"CaidoAposPulo","seen":["Parado","Attack_Light_1"]}
+ACTION k {"before":"Parado","seen":["Attack_Medium","Parado"]}
+ACTION l {"before":"Parado","seen":["Parado","Attack_Heavy"]}
+ACTION p {"before":"Parado","seen":["Parado","Special_Pt1","Special_Final"]}
+ACTION o {"before":"Parado","seen":["Parado"]}
+ACTION u {"before":"Parado","seen":["Parado"]}
+PAGE_ERRORS ["Unable to decode audio data","Unable to decode audio data"]

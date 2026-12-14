@@ -1,0 +1,7 @@
+# Generated during the build. Rebuild locally or using the Pages workflow.
+build/
+__pycache__/
+*.py[cod]
+.venv/
+*.apk
+.DS_Store
