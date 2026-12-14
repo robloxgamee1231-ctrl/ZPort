@@ -26,14 +26,23 @@ class FakeImage {
   get src() { return this._src; }
 }
 const fakeCanvas = { kind: 'filtered-canvas', width: 0, height: 0, getContext: () => ({ filter: '', drawImage() {} }) };
+const badgeKids = [];
+const mockBadge = {
+  addEventListener() {},
+  hidden: false,
+  style: {},
+  get firstChild() { return badgeKids[0] || null; },
+  appendChild(c) { badgeKids.push(c); return c; },
+  removeChild(c) { const i = badgeKids.indexOf(c); if (i >= 0) badgeKids.splice(i, 1); }
+};
 const window = { cr_getC2Runtime: () => runtime };
 const ctx = {
   cr: { plugins_: { Sprite } },
   window,
   document: {
     body: { appendChild() {} },
-    createElement: () => fakeCanvas,
-    getElementById: () => ({ addEventListener() {}, hidden: false, style: {} })
+    createElement: tag => tag === 'canvas' ? fakeCanvas : { style: {}, src: '', alt: '', textContent: '' },
+    getElementById: id => id === 'zl-mod-badge' ? mockBadge : { addEventListener() {} }
   },
   Image: FakeImage,
   console,
@@ -82,4 +91,21 @@ window.ZLFanSkins.set('original');
 assert.equal(beh.maxspeed, 400);
 assert.equal(beh.jumpstrength, 600);
 
-console.log('Fan skin, 45-fighter roster, modded stats/palette, custom fighter, and cleanup checks passed');
+// Gogito fusion preset works on BOTH Gogeta Blue (t56) and Vegito Blue (t57)
+activeSprite.type.name = 't56';
+window.ZLFanSkins.set('gogito');
+assert.equal(beh.maxspeed, 400 * 1.40);
+assert.equal(beh.jumpstrength, 600 * 1.18);
+const gogetaP = fighter('t56', 'images/gogetassjblue_inimigo-sheet0.png');
+proto.drawGL.call(gogetaP, gl); assert.match(observed.pop().fan, /fan-sprites\/gogito\/gogetassjblue/);
+activeSprite.type.name = 't57';
+const vegitoP = fighter('t57', 'images/vegettossjblue_inimigo-sheet1.png');
+proto.drawGL.call(vegitoP, gl); assert.match(observed.pop().fan, /fan-sprites\/gogito\/vegettossjblue/);
+assert.equal(badgeKids.length, 2); // portrait img + text span
+assert.match(badgeKids[0].src, /assets\/gogito\/gogito-portrait\.png/);
+assert.match(badgeKids[1].textContent, /GOGITO/);
+window.ZLFanSkins.set('original');
+assert.equal(beh.maxspeed, 400);
+assert.equal(beh.jumpstrength, 600);
+
+console.log('Fan skin, 45-fighter roster, Gogito dual-base fusion, modded stats/palette, custom fighter, and cleanup checks passed');

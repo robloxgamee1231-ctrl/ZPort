@@ -58,6 +58,8 @@
   const customGroup = document.getElementById('custom-fighters-group');
   const modHelp = document.getElementById('mod-help');
   const deleteCustomBtn = document.getElementById('delete-custom');
+  const equipGogitoBtn = document.getElementById('equip-gogito');
+  const replayGogitoBtn = document.getElementById('replay-gogito');
   const cfName = document.getElementById('cf-name');
   const cfBase = document.getElementById('cf-base');
   const cfHue = document.getElementById('cf-hue');
@@ -155,6 +157,21 @@
   if (!fanSkin.value) fanSkin.value = 'original';
   fanSkin.addEventListener('change', applyFanSkin);
   frame.addEventListener('load', applyFanSkin);
+
+  if (equipGogitoBtn) {
+    equipGogitoBtn.addEventListener('click', () => {
+      fanSkin.value = 'gogito';
+      applyFanSkin();
+      frame.contentWindow?.ZLGogitoIntro?.play?.(true);
+      frame.contentWindow?.focus?.();
+    });
+  }
+  if (replayGogitoBtn) {
+    replayGogitoBtn.addEventListener('click', () => {
+      frame.contentWindow?.ZLGogitoIntro?.play?.(true);
+      frame.contentWindow?.focus?.();
+    });
+  }
 
   for (const input of [cfHue, cfSat, cfBright, cfSpeed, cfJump]) {
     if (input) input.addEventListener('input', updateCreatorPreview);
