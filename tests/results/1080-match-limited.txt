@@ -1,0 +1,13 @@
+SELECTION [2,3]
+TEST_ONLY_AI_DISABLED ["inimigo ia","inteligencia do inimigo"]
+PLAYER {"x":707,"y":906,"type":"t56","anim":"Parado","blocked":0}
+MOVEMENT a {"before":{"x":707,"y":906,"type":"t56","anim":"Parado","blocked":0},"after":{"x":707,"y":906,"type":"t56","anim":"MovimentoParaTras","blocked":0},"dx":0,"dy":0}
+MOVEMENT d {"before":{"x":707,"y":906,"type":"t56","anim":"Parado","blocked":0},"after":{"x":707,"y":906,"type":"t56","anim":"MovimentoParaFrente","blocked":0},"dx":0,"dy":0}
+MOVEMENT w {"before":{"x":729.2222222222222,"y":906.4375,"type":"t56","anim":"Parado","blocked":0},"after":{"x":729.2222222222222,"y":906.4375,"type":"t56","anim":"Parado","blocked":0},"dx":0,"dy":0}
+ACTION j {"before":"Parado","seen":["Parado"]}
+ACTION k {"before":"Parado","seen":["Parado"]}
+ACTION l {"before":"Parado","seen":["Parado"]}
+ACTION p {"before":"Parado","seen":["Parado"]}
+ACTION o {"before":"Parado","seen":["Parado"]}
+ACTION u {"before":"Parado","seen":["Parado"]}
+PAGE_ERRORS []

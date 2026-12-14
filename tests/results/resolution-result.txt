@@ -1,0 +1,5 @@
+BALANCED_DEFAULT {"mode":"Menu Inicial","canvas":[936,501],"draw":[936,501],"css":[936,501],"dpr":1,"retina":true}
+HD {"mode":"Menu Inicial","canvas":[1920,1027],"draw":[1920,1027],"css":[936,501],"dpr":2.051282051282051,"retina":true}
+PERSISTED {"selection":"hd","state":{"mode":"Menu Inicial","canvas":[1920,1027],"draw":[1920,1027],"css":[936,501],"dpr":2.051282051282051,"retina":true}}
+RESTORED_BALANCED {"mode":"Menu Inicial","canvas":[936,501],"draw":[936,501],"css":[936,501],"dpr":1,"retina":true}
+ERRORS []
