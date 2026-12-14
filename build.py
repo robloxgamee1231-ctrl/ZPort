@@ -170,6 +170,89 @@ def main():
                 'var_candidates': var_candidates[:200],
             }
             (staging / 'roster-info.json').write_text(json.dumps(roster, indent=2) + '\n', encoding='utf-8')
+            # Export media inventory & Construct 2 layout/event-sheet metadata for native modding and English audio.
+            media_files = []
+            media_dir = staging / 'media'
+            if media_dir.is_dir():
+                for mp in sorted(media_dir.rglob('*')):
+                    if mp.is_file():
+                        media_files.append([str(mp.relative_to(staging)), mp.suffix.lower(), round(mp.stat().st_size / 1024, 1)])
+            by_ext = {}
+            for _, ext, kb in media_files:
+                entry = by_ext.setdefault(ext or '(none)', {'count': 0, 'mb': 0.0})
+                entry['count'] += 1
+                entry['mb'] = round(entry['mb'] + kb / 1024, 2)
+            audio_exts = {'.ogg', '.m4a', '.mp3', '.wav', '.webm', '.aac', '.opus'}
+            other_audio = sorted(
+                [str(p.relative_to(staging)), p.suffix.lower(), round(p.stat().st_size / 1024, 1)]
+                for p in all_files
+                if p.suffix.lower() in audio_exts and not str(p.relative_to(staging)).startswith('media/')
+            )
+            media_info = {
+                'media_file_count': len(media_files),
+                'media_total_mb': round(sum(x[2] for x in media_files) / 1024, 2),
+                'by_ext': by_ext,
+                'other_audio_count': len(other_audio),
+                'other_audio_sample': other_audio[:40],
+                'media_files': media_files,
+            }
+            (staging / 'media-info.json').write_text(json.dumps(media_info, separators=(',', ':')) + '\n', encoding='utf-8')
+
+            slot_summary = []
+            for idx, item in enumerate(project):
+                if isinstance(item, list):
+                    slot_summary.append([idx, 'list', len(item)])
+                elif isinstance(item, dict):
+                    slot_summary.append([idx, 'dict', len(item)])
+                else:
+                    slot_summary.append([idx, type(item).__name__, str(item)[:60]])
+            layouts = []
+            if len(project) > 5 and isinstance(project[5], list):
+                for lay in project[5]:
+                    if isinstance(lay, list) and lay:
+                        layouts.append([lay[0], lay[1] if len(lay) > 1 else None, lay[2] if len(lay) > 2 else None, len(lay[6]) if len(lay) > 6 and isinstance(lay[6], list) else 0])
+            events = []
+            global_vars = []
+            if len(project) > 6 and isinstance(project[6], list):
+                for ev in project[6]:
+                    if isinstance(ev, list) and ev:
+                        events.append([ev[0], len(ev[1]) if len(ev) > 1 and isinstance(ev[1], list) else 0])
+                        def walk_ev(node):
+                            if not isinstance(node, list):
+                                return
+                            # Construct 2 event-sheet global variable entry: [1, name, var_type, init_val, ...]
+                            if len(node) >= 4 and node[0] == 1 and isinstance(node[1], str) and isinstance(node[2], int) and not isinstance(node[3], list):
+                                global_vars.append([ev[0], node[1], node[2], node[3]])
+                                return
+                            for ch in node:
+                                if isinstance(ch, list):
+                                    walk_ev(ch)
+                        if len(ev) > 1:
+                            walk_ev(ev[1])
+            select_types = {}
+            for target_name in ('t236', 't240', 't247', 't267'):
+                t_obj = next((t for t in types if isinstance(t, list) and t and t[0] == target_name), None)
+                if t_obj and len(t_obj) >= 8 and isinstance(t_obj[7], list):
+                    anims = [[a[0], len(a[7]) if len(a) > 7 and isinstance(a[7], list) else 0] for a in t_obj[7] if isinstance(a, list) and a]
+                    select_types[target_name] = {'anim_count': len(anims), 'sample_anims': anims[:80]}
+            # Also find type names referencing fighter select sprites & language strings
+            lang_strings = sorted({
+                s for s in re.findall(r'"([^"\n]{2,64})"', raw_data)
+                if re.search(r'(idioma|english|portug|narrad|announc|voice|audio|fight|lute|round|k\.?o|gogeta|vegito|gogito|selecao)', s, re.I)
+                and not s.endswith('.png')
+            })
+            select_info = {
+                'project_slots': slot_summary,
+                'layout_count': len(layouts),
+                'layouts': layouts,
+                'event_sheet_count': len(events),
+                'event_sheets': events,
+                'global_var_count': len(global_vars),
+                'global_vars': global_vars[:350],
+                'select_types': select_types,
+                'lang_string_sample': lang_strings[:200],
+            }
+            (staging / 'select-info.json').write_text(json.dumps(select_info, indent=2) + '\n', encoding='utf-8')
             del project, types, raw_data
         except Exception as exc:
             print(f'Roster metadata export skipped: {exc}', flush=True)
