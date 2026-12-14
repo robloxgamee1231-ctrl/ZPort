@@ -319,6 +319,59 @@ def main():
                 'all_media_prefixes': sorted({Path(m[0]).stem.split('_')[0] for m in media_files})[:120],
             }
             (staging / 'native-inspect.json').write_text(json.dumps(native_inspect, indent=2) + '\n', encoding='utf-8')
+            # Export exact narrator/announcer/UI audio filenames + t240/t247 atlas geometry + spawn AST samples.
+            from PIL import Image as _Img
+            announcer_re = re.compile(r'(narrad|battlecall|battle_ready|battle_down|battlestart|battlefinish|assistready|na_round|characterselect|characterunlock|derrota|vitoria|_pt_|pt_vgs|gogetafusion|kefla_fusion|fusion|intro_narrator|voice)', re.I)
+            ost_re = re.compile(r'(dragon ball fighterz ost|theme\.ogg|ultimate-tag-team)', re.I)
+            announcer_files = [m for m in media_files if announcer_re.search(m[0]) and not ost_re.search(m[0])]
+            atlas_info = {}
+            for aname in ('images/personagem_select_sprite-sheet0.png', 'images/hud_faceset_sprite-sheet0.png'):
+                ap = staging / aname
+                if ap.is_file():
+                    with _Img.open(ap) as im:
+                        atlas_info[aname] = list(im.size)
+            def last_frames(tname, anim_idx=0, n=6):
+                obj = next((t for t in types if isinstance(t, list) and t and t[0] == tname), None)
+                if not obj or len(obj) < 8 or not obj[7] or anim_idx >= len(obj[7]):
+                    return []
+                return obj[7][anim_idx][7][-n:]
+            # Find AST examples where Jogador is compared to 2 (Gogeta Blue) and spawns type 56
+            def find_events(node, pred, out, limit=6):
+                if len(out) >= limit or not isinstance(node, list):
+                    return
+                if pred(node):
+                    out.append(node)
+                    return
+                for ch in node:
+                    if isinstance(ch, list):
+                        find_events(ch, pred, out, limit)
+            def is_spawn_gogeta(ev):
+                if len(ev) < 7 or ev[0] != 0 or not isinstance(ev[5], list) or not isinstance(ev[6], list):
+                    return False
+                cs = json.dumps(ev[5])
+                ac = json.dumps(ev[6])
+                return '"Jogador"' in cs and '[0,2]' in cs and '56' in ac and len(cs) < 500 and len(ac) < 1200
+            def is_select_gogeta(ev):
+                if len(ev) < 7 or ev[0] != 0 or not isinstance(ev[5], list) or not isinstance(ev[6], list):
+                    return False
+                cs = json.dumps(ev[5])
+                ac = json.dumps(ev[6])
+                return ('240' in cs or '"Jogador"' in ac) and ('[0,45]' in cs or '[0,45]' in ac or '[0,2]' in ac) and len(cs) < 600 and len(ac) < 1200
+            spawn_samples = []
+            find_events(ev_map.get('eCena De Luta', []), is_spawn_gogeta, spawn_samples, 5)
+            select_samples = []
+            find_events(ev_map.get('eNova Selecao De Personagens', []), is_select_gogeta, select_samples, 8)
+            english_info = {
+                'announcer_count': len(announcer_files),
+                'announcer_files': announcer_files,
+                'atlas_sizes': atlas_info,
+                't240_last_frames': last_frames('t240', 0, 6),
+                't247_last_frames': last_frames('t247', 0, 6),
+                'spawn_samples': spawn_samples,
+                'select_samples': select_samples,
+                'menu_music_and_sfx': [m for m in media_files if re.search(r'(narrad|battlecall|na_round|battle_ready|battle_down|battlestart|battlefinish|assistready|characterselect)', m[0], re.I)],
+            }
+            (staging / 'english-audio-and-slots.json').write_text(json.dumps(english_info, separators=(',', ':')) + '\n', encoding='utf-8')
             del project, types, raw_data
         except Exception as exc:
             print(f'Roster metadata export skipped: {exc}', flush=True)
