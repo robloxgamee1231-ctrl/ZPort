@@ -72,8 +72,10 @@ def main():
         import json
         (staging / 'game-setup.js').write_text('window.gameUnlockKeys=' + json.dumps(keys) + ';\n', encoding='utf-8')
         del data
-        for source in ('index.html', 'game.html', 'shell.js', 'pc-controls.js', 'browser.js', 'fan-skins.js', 'resolution.js'):
+        for source in ('index.html', 'game.html', 'shell.js', 'pc-controls.js', 'browser.js', 'fan-skins.js', 'gogito-intro.js', 'resolution.js'):
             shutil.copyfile(ROOT / source, staging / source)
+        if (ROOT / 'assets').is_dir():
+            shutil.copytree(ROOT / 'assets', staging / 'assets', dirs_exist_ok=True)
         if args.full_quality:
             (staging / 'low-memory.js').write_text('window.c2ImageScale={};\n', encoding='utf-8')
         else:
@@ -105,7 +107,7 @@ def main():
         build_id = hashlib.sha256(b''.join(
             (staging / n).read_bytes() for n in (
                 'index.html', 'game.html', 'shell.js', 'pc-controls.js',
-                'browser.js', 'fan-skins.js', 'resolution.js', 'low-memory.js', 'game-setup.js'
+                'browser.js', 'fan-skins.js', 'gogito-intro.js', 'resolution.js', 'low-memory.js', 'game-setup.js'
             )
         )).hexdigest()[:10]
         # Bust browser/CDN caches across deploys on HTML and script references.
@@ -114,11 +116,11 @@ def main():
         index_html = index_html.replace('src="shell.js"', f'src="shell.js?v={build_id}"')
         (staging / 'index.html').write_text(index_html, encoding='utf-8')
         game_html = (staging / 'game.html').read_text(encoding='utf-8')
-        for script_name in ('jquery-3.4.1.min.js', 'low-memory.js', 'c2runtime.js', 'resolution.js', 'fan-skins.js', 'game-setup.js', 'pc-controls.js', 'browser.js'):
+        for script_name in ('jquery-3.4.1.min.js', 'low-memory.js', 'c2runtime.js', 'resolution.js', 'fan-skins.js', 'gogito-intro.js', 'game-setup.js', 'pc-controls.js', 'browser.js'):
             game_html = game_html.replace(f'src="{script_name}"', f'src="{script_name}?v={build_id}"')
         (staging / 'game.html').write_text(game_html, encoding='utf-8')
         scaled_map = json.loads((staging / 'low-memory.js').read_text(encoding='utf-8').split('=', 1)[1].rstrip(';\n '))
-        fan_count = sum(1 for p in (staging / 'fan-sprites').glob('*.png'))
+        fan_count = sum(1 for p in (staging / 'fan-sprites').rglob('*.png'))
         info = {
             'build_id': build_id,
             'quality_mode': 'full' if args.full_quality else 'optimized',

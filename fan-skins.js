@@ -51,6 +51,21 @@
   const baseByType = new Map(BASE_FIGHTERS.map(f => [f.type, f]));
 
   const PRESETS = {
+    gogito: {
+      id: 'gogito',
+      name: 'GOGITO',
+      baseLabel: 'Gogeta Blue or Vegito Blue',
+      type: 't56',
+      types: ['t56', 't57'],
+      prefix: 'gogetassjblue_',
+      prefixes: ['gogetassjblue_', 'vegettossjblue_'],
+      source: 'fan-sprites/gogito',
+      speed: 1.40,
+      jump: 1.18,
+      badge: '#6ef2ff',
+      portrait: 'assets/gogito/gogito-portrait.png',
+      fusionIntro: true
+    },
     lol: { id: 'lol', name: 'Lol', baseLabel: 'Vegito Blue', type: 't57', prefix: 'vegettossjblue_', source: 'fan-sprites', speed: 1, jump: 1 },
     ndx: { id: 'ndx', name: 'Ndx', baseLabel: 'Gogeta Blue', type: 't56', prefix: 'gogetassjblue_', source: 'fan-sprites', speed: 1, jump: 1 },
     'ue-vegito': { id: 'ue-vegito', name: 'Ultra Ego Vegito', baseLabel: 'Vegito Blue', type: 't57', prefix: 'vegettossjblue_', source: 'filter', hue: 78, sat: 165, bright: 96, contrast: 112, speed: 1.18, jump: 1.08, badge: '#c06bff' },
@@ -81,25 +96,50 @@
     return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
   }
 
+  function isStaticSource(src) {
+    return src === 'fan-sprites' || src === 'fan-sprites/gogito';
+  }
+
   function normalizeProfile(raw) {
     if (!raw || typeof raw !== 'object') return null;
     const base = baseByType.get(raw.type);
-    if (!base && !raw.prefix) return null;
+    if (!base && !raw.prefix && !Array.isArray(raw.prefixes)) return null;
+    const types = Array.isArray(raw.types) && raw.types.length ? raw.types.map(String) : [base ? base.type : String(raw.type)];
+    const prefixes = Array.isArray(raw.prefixes) && raw.prefixes.length ? raw.prefixes.map(String) : [base ? base.prefix : String(raw.prefix)];
+    const source = isStaticSource(raw.source) ? raw.source : 'filter';
     return {
       id: String(raw.id || 'custom').slice(0, 64),
       name: String(raw.name || base?.label || 'Custom Fighter').slice(0, 40),
-      baseLabel: base?.label || String(raw.baseLabel || ''),
-      type: base ? base.type : String(raw.type),
-      prefix: base ? base.prefix : String(raw.prefix),
-      source: raw.source === 'fan-sprites' ? 'fan-sprites' : 'filter',
+      baseLabel: raw.baseLabel ? String(raw.baseLabel) : (base?.label || ''),
+      type: types[0],
+      types,
+      prefix: prefixes[0],
+      prefixes,
+      source,
       hue: clamp(raw.hue, -360, 360, 0),
       sat: clamp(raw.sat, 0, 250, 100),
       bright: clamp(raw.bright, 40, 180, 100),
       contrast: clamp(raw.contrast, 50, 180, 100),
       speed: clamp(raw.speed, 0.7, 1.8, 1),
       jump: clamp(raw.jump, 0.7, 1.6, 1),
-      badge: typeof raw.badge === 'string' ? raw.badge : '#8dd0fa'
+      badge: typeof raw.badge === 'string' ? raw.badge : '#8dd0fa',
+      portrait: typeof raw.portrait === 'string' ? raw.portrait : '',
+      fusionIntro: !!raw.fusionIntro
     };
+  }
+
+  function matchesType(profile, typeName) {
+    return !!(profile && typeName && profile.types.includes(typeName));
+  }
+
+  function matchingFilename(profile, textureFile) {
+    if (!profile || !textureFile || !textureFile.endsWith('.png')) return null;
+    for (const prefix of profile.prefixes) {
+      if (prefix && textureFile.startsWith('images/' + prefix)) {
+        return textureFile.slice('images/'.length);
+      }
+    }
+    return null;
   }
 
   function filterString(profile) {
@@ -108,7 +148,7 @@
 
   function needsVisualSwap(profile) {
     if (!profile) return false;
-    if (profile.source === 'fan-sprites') return true;
+    if (isStaticSource(profile.source)) return true;
     return profile.hue !== 0 || profile.sat !== 100 || profile.bright !== 100 || profile.contrast !== 100;
   }
 
@@ -117,10 +157,8 @@
     const frame = instance.curFrame;
     if (!profile || !needsVisualSwap(profile) ||
         instance.runtime.running_layout?.name !== 'Cena De Luta' ||
-        instance.type.name !== profile.type || !frame) return null;
-    const name = frame.texture_file;
-    if (!name || !name.startsWith('images/' + profile.prefix) || !name.endsWith('.png')) return null;
-    return name.slice('images/'.length);
+        !matchesType(profile, instance.type.name) || !frame) return null;
+    return matchingFilename(profile, frame.texture_file);
   }
 
   function paintFiltered(img, profile) {
@@ -160,7 +198,8 @@
         entry.failed = true;
         console.error('Could not load modded fighter sprite:', name);
       };
-      img.src = (profile.source === 'fan-sprites' ? 'fan-sprites/' : 'images/') + name;
+      const folder = isStaticSource(profile.source) ? profile.source + '/' : 'images/';
+      img.src = folder + name;
     }
     return entry.ready ? entry : null;
   }
@@ -205,13 +244,25 @@
       badge = document.createElement('div');
       badge.id = 'zl-mod-badge';
       badge.setAttribute('aria-live', 'polite');
-      badge.style.cssText = 'position:fixed;top:6px;left:50%;transform:translateX(-50%);z-index:4;pointer-events:none;background:rgba(10,18,32,0.8);border:1px solid rgba(180,217,242,0.45);border-radius:999px;padding:3px 11px;font:700 11px system-ui,sans-serif;letter-spacing:.04em;color:#eef4ff;white-space:nowrap;backdrop-filter:blur(4px)';
+      badge.style.cssText = 'position:fixed;top:6px;left:50%;transform:translateX(-50%);z-index:4;pointer-events:none;display:inline-flex;align-items:center;gap:7px;background:rgba(10,18,32,0.86);border:1px solid rgba(180,217,242,0.45);border-radius:999px;padding:3px 12px 3px 6px;font:700 11px system-ui,sans-serif;letter-spacing:.04em;color:#eef4ff;white-space:nowrap;backdrop-filter:blur(5px);box-shadow:0 4px 16px rgba(0,0,0,0.45)';
       document.body.appendChild(badge);
     }
+    while (badge.firstChild) badge.removeChild(badge.firstChild);
+    if (profile.portrait) {
+      const pic = document.createElement('img');
+      pic.src = profile.portrait;
+      pic.alt = '';
+      pic.style.cssText = 'width:22px;height:22px;border-radius:50%;object-fit:cover;border:1px solid rgba(255,255,255,0.6)';
+      badge.appendChild(pic);
+    } else {
+      badge.style.paddingLeft = '12px';
+    }
+    const label = document.createElement('span');
     const stats = [];
     if (profile.speed !== 1) stats.push(`${profile.speed.toFixed(2)}× SPD`);
     if (profile.jump !== 1) stats.push(`${profile.jump.toFixed(2)}× JMP`);
-    badge.textContent = stats.length ? `${profile.name} · ${stats.join(' · ')}` : profile.name;
+    label.textContent = stats.length ? `${profile.name} · ${stats.join(' · ')}` : profile.name;
+    badge.appendChild(label);
     badge.style.borderColor = profile.badge || '#8dd0fa';
     badge.hidden = false;
   }
@@ -225,7 +276,7 @@
       return;
     }
     const spriteInst = runtime.types_by_index?.find(t => t.name === 't403')?.instances?.[0];
-    if (!spriteInst || spriteInst.type?.name !== profile.type) {
+    if (!spriteInst || !matchesType(profile, spriteInst.type?.name)) {
       updateBadge(false);
       return;
     }
