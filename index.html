@@ -4,11 +4,12 @@
 <style>
 :root{color-scheme:dark;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#080d18;color:#eef4ff}
 *{box-sizing:border-box}body{margin:0;min-height:100vh}main{display:flex;min-height:100vh;gap:0;position:relative}.game{flex:1;min-width:0;height:100vh;min-height:420px;background:#000;display:flex;align-items:stretch;position:relative}.game iframe{border:0;width:100%;height:100%;background:#000}
-aside{width:292px;flex:none;display:flex;flex-direction:column;padding:22px 18px;gap:16px;border-left:1px solid #283b53;background:linear-gradient(180deg,#172a40,#0e192a 70%);overflow:auto;max-height:100vh;box-shadow:-8px 0 24px rgba(0,0,0,.35)}
+aside{width:300px;flex:none;display:flex;flex-direction:column;padding:20px 18px;gap:14px;border-left:1px solid #283b53;background:linear-gradient(180deg,#172a40,#0e192a 70%);overflow:auto;max-height:100vh;box-shadow:-8px 0 24px rgba(0,0,0,.35)}
 main.panel-collapsed aside{display:none}
 .panel-toggle{position:fixed;top:10px;right:10px;z-index:20;width:auto;padding:6px 11px;font-size:12px;border:1px solid rgba(180,217,242,.5);background:rgba(18,32,52,.82);color:#eef4ff;border-radius:999px;backdrop-filter:blur(6px);cursor:pointer;font-weight:650}
 .panel-toggle:hover{background:rgba(36,61,92,.95)}
-.brand{font-size:11px;font-weight:800;letter-spacing:.16em;color:#81b4de}h1{font-size:21px;margin:5px 0 4px;line-height:1.15}p{font-size:12px;line-height:1.5;color:#aebed1;margin:0}.section h2{font-size:11px;text-transform:uppercase;letter-spacing:.13em;color:#8da4bb;margin:0 0 9px}.keyrow{display:flex;align-items:center;gap:7px;margin:7px 0;font-size:12px;color:#dce8f5}.keyrow span:last-child{margin-left:auto;text-align:right;color:#afc2d5}kbd{font:700 12px system-ui;display:inline-flex;align-items:center;justify-content:center;min-width:27px;height:26px;padding:0 7px;border:1px solid #61768e;border-bottom:3px solid #54667d;border-radius:5px;background:#253a50;color:#fff}.wide{min-width:75px}hr{width:100%;border:0;border-top:1px solid #304155;margin:0}button.primary{width:100%;border:1px solid #b4d9f2;background:#b8e0fb;color:#10233a;border-radius:7px;padding:9px;font-weight:750;cursor:pointer}button.primary:hover{background:#e4f5ff}.toggle{display:flex;gap:8px;align-items:center;color:#c8d8ea;font-size:12px;margin-top:9px;cursor:pointer}.toggle input{accent-color:#8dd0fa}select{width:100%;background:#253a50;color:#fff;border:1px solid #61768e;border-radius:6px;padding:8px 10px;font:inherit;font-size:13px;cursor:pointer}select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #8dd0fa;outline-offset:2px}.field{margin-top:10px}.skinhelp{margin-top:8px}.tip{margin-top:auto;padding:10px;background:#22344a;border-radius:7px}.status{display:block;font-size:11px;color:#8da4bb;margin-bottom:5px}.aside-head{padding-right:84px}
+.brand{font-size:11px;font-weight:800;letter-spacing:.16em;color:#81b4de}h1{font-size:21px;margin:5px 0 4px;line-height:1.15}p{font-size:12px;line-height:1.45;color:#aebed1;margin:0}.section h2{font-size:11px;text-transform:uppercase;letter-spacing:.13em;color:#8da4bb;margin:0 0 8px}.keyrow{display:flex;align-items:center;gap:7px;margin:6px 0;font-size:12px;color:#dce8f5}.keyrow span:last-child{margin-left:auto;text-align:right;color:#afc2d5}kbd{font:700 12px system-ui;display:inline-flex;align-items:center;justify-content:center;min-width:27px;height:26px;padding:0 7px;border:1px solid #61768e;border-bottom:3px solid #54667d;border-radius:5px;background:#253a50;color:#fff}.wide{min-width:75px}hr{width:100%;border:0;border-top:1px solid #304155;margin:0}button.primary{width:100%;border:1px solid #b4d9f2;background:#b8e0fb;color:#10233a;border-radius:7px;padding:8px 10px;font-weight:750;cursor:pointer}button.primary:hover{background:#e4f5ff}button.danger{width:100%;margin-top:6px;border:1px solid #804452;background:#3a1f28;color:#ffd0d8;border-radius:7px;padding:7px 10px;font-weight:650;cursor:pointer}button.danger:hover{background:#522a37}button[hidden]{display:none}.toggle{display:flex;gap:8px;align-items:center;color:#c8d8ea;font-size:12px;margin-top:8px;cursor:pointer}.toggle input{accent-color:#8dd0fa}select,input[type="text"]{width:100%;background:#253a50;color:#fff;border:1px solid #61768e;border-radius:6px;padding:7px 9px;font:inherit;font-size:13px}select{cursor:pointer}input[type="range"]{width:100%;accent-color:#8dd0fa;cursor:pointer}select:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid #8dd0fa;outline-offset:2px}.field{margin-top:9px}.skinhelp{margin-top:7px}.tip{margin-top:auto;padding:10px;background:#22344a;border-radius:7px}.status{display:block;font-size:11px;color:#8da4bb;margin-bottom:4px}.row-label{display:flex;justify-content:space-between;font-size:11px;color:#afc2d5;margin-bottom:2px}.aside-head{padding-right:84px}
+details.creator{margin-top:10px;border:1px solid #314863;border-radius:8px;padding:8px 10px;background:rgba(15,27,44,.65)}details.creator summary{cursor:pointer;font-size:12px;font-weight:700;color:#b8e0fb;list-style:none}details.creator summary::-webkit-details-marker{display:none}.swatch{height:10px;border-radius:999px;margin-top:6px;border:1px solid rgba(255,255,255,.25);background:linear-gradient(90deg,#3b82f6,#a855f7)}
 @media(max-width:760px){main{display:block;min-height:100vh}.game{height:60vh;min-height:280px}.game iframe{height:100%;min-height:0}aside{width:100%;max-height:none;border-left:0;border-top:1px solid #283b53;box-shadow:none}.section{max-width:500px}.tip{margin-top:0}.panel-toggle{display:none}.aside-head{padding-right:0}}
 </style></head><body><main id="layout">
 <div class="game"><iframe id="game" src="game.html" title="Z Legends 3 game" allow="fullscreen; autoplay" allowfullscreen></iframe></div>
@@ -20,10 +21,44 @@ main.panel-collapsed aside{display:none}
 <div class="field"><label for="texture-filter" class="status">Texture scaling</label>
 <select id="texture-filter"><option value="smooth">HD smooth (anti-aliased)</option><option value="crisp">Crisp pixel art</option><option value="retro">Retro sharp (nearest)</option></select></div>
 <p class="skinhelp">Full-resolution sprites are enabled. Changing quality restarts the game. Hide the side panel or use Fullscreen for the sharpest picture.</p></section><hr>
-<section class="section"><h2>Fan costumes</h2>
-<label for="fan-skin" class="status">Player appearance</label>
-<select id="fan-skin"><option value="original">Original fighters</option><option value="lol">Lol — Vegito (purple)</option><option value="ndx">Ndx — Gogeta (purple)</option></select>
-<p class="skinhelp">Select the matching Vegito Blue or Gogeta Blue in the game. Optional recolors use their original moves; these are not new roster slots.</p></section><hr>
+<section class="section"><h2>Modded &amp; custom fighters</h2>
+<label for="fan-skin" class="status">Active fighter mod (player only)</label>
+<select id="fan-skin">
+<option value="original">Original fighters</option>
+<optgroup label="Classic mods">
+<option value="lol">Lol — Vegito Blue</option>
+<option value="ndx">Ndx — Gogeta Blue</option>
+</optgroup>
+<optgroup label="Modded fighters (stats + palette)">
+<option value="ue-vegito">Ultra Ego Vegito</option>
+<option value="ue-gogeta">Ultra Ego Gogeta</option>
+<option value="black-frieza">Black Frieza</option>
+<option value="golden-cooler">Golden Cooler</option>
+<option value="shadow-ui-goku">Shadow UI Goku</option>
+<option value="ssj5-goku">SSJ5 Goku</option>
+<option value="broly-ssj4-berserk">Broly Berserk</option>
+<option value="xeno-goku-black">Xeno Goku Black</option>
+<option value="gohan-beast-max">Gohan Beast Max</option>
+<option value="kaioken-100">Kaioken ×100 Goku</option>
+<option value="void-jiren">Void Jiren</option>
+<option value="shadow-trunks">Shadow Trunks</option>
+</optgroup>
+<optgroup id="custom-fighters-group" label="Your custom fighters"></optgroup>
+</select>
+<p id="mod-help" class="skinhelp">Uses each base fighter's moveset with custom palette, nameplate, and speed/jump stats.</p>
+<button type="button" id="delete-custom" class="danger" hidden>Delete selected custom fighter</button>
+<details class="creator" id="creator-drawer">
+<summary>+ Create custom fighter</summary>
+<div class="field"><label for="cf-name" class="status">Character name</label><input id="cf-name" type="text" maxlength="40" placeholder="Enter any name"></div>
+<div class="field"><label for="cf-base" class="status">Base moveset (all 45 fighters)</label><select id="cf-base"></select></div>
+<div class="field"><div class="row-label"><span>Color hue</span><span id="cf-hue-val">0°</span></div><input id="cf-hue" type="range" min="-180" max="180" value="0"></div>
+<div class="field"><div class="row-label"><span>Saturation</span><span id="cf-sat-val">130%</span></div><input id="cf-sat" type="range" min="0" max="240" value="130"></div>
+<div class="field"><div class="row-label"><span>Brightness</span><span id="cf-bright-val">100%</span></div><input id="cf-bright" type="range" min="50" max="160" value="100"></div>
+<div id="cf-swatch" class="swatch"></div>
+<div class="field"><div class="row-label"><span>Speed boost</span><span id="cf-speed-val">1.20×</span></div><input id="cf-speed" type="range" min="70" max="180" value="120"></div>
+<div class="field"><div class="row-label"><span>Jump boost</span><span id="cf-jump-val">1.10×</span></div><input id="cf-jump" type="range" min="70" max="160" value="110"></div>
+<div class="field"><button type="button" id="cf-save" class="primary">Save &amp; equip fighter</button></div>
+</details></section><hr>
 <section class="section"><h2>Movement</h2>
 <div class="keyrow"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>Move / jump / crouch</span></div>
 <div class="keyrow"><kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd><span>Move</span></div>

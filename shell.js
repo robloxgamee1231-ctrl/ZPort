@@ -1,9 +1,11 @@
 (() => {
   'use strict';
+  const STORAGE_CUSTOM = 'ZLegendsCustomFighters';
   const frame = document.getElementById('game');
   const layout = document.getElementById('layout');
   const panelToggle = document.getElementById('panel-toggle');
   function controller() { try { return frame.contentWindow?.ZLControls; } catch (_) { return null; } }
+  function skinApi() { try { return frame.contentWindow?.ZLFanSkins; } catch (_) { return null; } }
   function interactive(target) { return !!(target?.closest && target.closest('button,input,select,textarea,[contenteditable="true"]')); }
 
   const reverseX = document.getElementById('reverse-x');
@@ -51,15 +53,158 @@
     frame.contentWindow?.location.reload();
   });
 
+  // Modded & user-created custom fighters
   const fanSkin = document.getElementById('fan-skin');
+  const customGroup = document.getElementById('custom-fighters-group');
+  const modHelp = document.getElementById('mod-help');
+  const deleteCustomBtn = document.getElementById('delete-custom');
+  const cfName = document.getElementById('cf-name');
+  const cfBase = document.getElementById('cf-base');
+  const cfHue = document.getElementById('cf-hue');
+  const cfSat = document.getElementById('cf-sat');
+  const cfBright = document.getElementById('cf-bright');
+  const cfSpeed = document.getElementById('cf-speed');
+  const cfJump = document.getElementById('cf-jump');
+  const cfSwatch = document.getElementById('cf-swatch');
+  const cfSave = document.getElementById('cf-save');
+  const creatorDrawer = document.getElementById('creator-drawer');
+
+  function loadCustomFighters() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(STORAGE_CUSTOM) || '[]');
+      return Array.isArray(parsed) ? parsed.filter(x => x && x.id && x.type && x.name) : [];
+    } catch (_) {
+      return [];
+    }
+  }
+  function saveCustomFighters(list) {
+    try { localStorage.setItem(STORAGE_CUSTOM, JSON.stringify(list)); } catch (_) {}
+  }
+
+  let customFighters = loadCustomFighters();
+
+  function renderCustomOptions() {
+    if (!customGroup) return;
+    while (customGroup.firstChild) customGroup.removeChild(customGroup.firstChild);
+    for (const fighter of customFighters) {
+      const opt = document.createElement('option');
+      opt.value = fighter.id;
+      opt.textContent = `${fighter.name} (${fighter.baseLabel || fighter.type})`;
+      customGroup.appendChild(opt);
+    }
+  }
+
+  function populateBaseFighters() {
+    const bases = skinApi()?.BASE_FIGHTERS;
+    if (!cfBase || !Array.isArray(bases) || cfBase.options?.length === bases.length) return;
+    while (cfBase.firstChild) cfBase.removeChild(cfBase.firstChild);
+    for (const b of bases) {
+      const opt = document.createElement('option');
+      opt.value = b.type;
+      opt.textContent = b.label;
+      cfBase.appendChild(opt);
+    }
+    cfBase.value = 't57';
+  }
+
+  function updateCreatorPreview() {
+    if (!cfHue) return;
+    const h = Number(cfHue.value || 0);
+    const s = Number(cfSat.value || 100);
+    const b = Number(cfBright.value || 100);
+    const sp = Number(cfSpeed.value || 100) / 100;
+    const jp = Number(cfJump.value || 100) / 100;
+    const setTxt = (id, text) => { const n = document.getElementById(id); if (n) n.textContent = text; };
+    setTxt('cf-hue-val', `${h}°`);
+    setTxt('cf-sat-val', `${s}%`);
+    setTxt('cf-bright-val', `${b}%`);
+    setTxt('cf-speed-val', `${sp.toFixed(2)}×`);
+    setTxt('cf-jump-val', `${jp.toFixed(2)}×`);
+    if (cfSwatch?.style) {
+      cfSwatch.style.filter = `hue-rotate(${h}deg) saturate(${s}%) brightness(${b}%)`;
+    }
+  }
+
+  function updateModHelp(id, customProfile) {
+    if (deleteCustomBtn) deleteCustomBtn.hidden = !customProfile;
+    if (!modHelp) return;
+    const preset = customProfile || skinApi()?.PRESETS?.[id];
+    if (!preset) {
+      modHelp.textContent = 'Select a mod above, or create your own fighter with any of the 45 movesets.';
+      return;
+    }
+    const parts = [];
+    if (preset.speed && preset.speed !== 1) parts.push(`${Number(preset.speed).toFixed(2)}× speed`);
+    if (preset.jump && preset.jump !== 1) parts.push(`${Number(preset.jump).toFixed(2)}× jump`);
+    const statsText = parts.length ? ` (${parts.join(', ')})` : '';
+    modHelp.textContent = `Pick ${preset.baseLabel || 'the matching fighter'} in-game to play as ${preset.name}${statsText}.`;
+  }
+
+  function applyFanSkin() {
+    populateBaseFighters();
+    const val = fanSkin.value || 'original';
+    const custom = customFighters.find(f => f.id === val) || null;
+    if (custom) skinApi()?.setProfile(custom);
+    else skinApi()?.set(val);
+    try { localStorage.setItem('ZLegendsFanSkin', val); } catch (_) {}
+    updateModHelp(val, custom);
+  }
+
+  renderCustomOptions();
   try { fanSkin.value = localStorage.getItem('ZLegendsFanSkin') || 'original'; } catch (_) {}
   if (!fanSkin.value) fanSkin.value = 'original';
-  function applyFanSkin() {
-    try { frame.contentWindow?.ZLFanSkins?.set(fanSkin.value); } catch (_) {}
-    try { localStorage.setItem('ZLegendsFanSkin', fanSkin.value); } catch (_) {}
-  }
   fanSkin.addEventListener('change', applyFanSkin);
   frame.addEventListener('load', applyFanSkin);
+
+  for (const input of [cfHue, cfSat, cfBright, cfSpeed, cfJump]) {
+    if (input) input.addEventListener('input', updateCreatorPreview);
+  }
+  updateCreatorPreview();
+
+  if (cfSave) {
+    cfSave.addEventListener('click', () => {
+      const name = String(cfName?.value || '').trim().slice(0, 40);
+      if (!name) { cfName?.focus?.(); return; }
+      const bases = skinApi()?.BASE_FIGHTERS || [];
+      const type = cfBase?.value || 't57';
+      const base = bases.find(b => b.type === type);
+      const id = 'custom-' + Date.now().toString(36);
+      const hue = Number(cfHue?.value || 0);
+      const profile = {
+        id,
+        name,
+        baseLabel: base?.label || type,
+        type,
+        prefix: base?.prefix || '',
+        source: 'filter',
+        hue,
+        sat: Number(cfSat?.value || 100),
+        bright: Number(cfBright?.value || 100),
+        contrast: 112,
+        speed: Number(cfSpeed?.value || 100) / 100,
+        jump: Number(cfJump?.value || 100) / 100,
+        badge: `hsl(${(hue + 210) % 360} 85% 68%)`
+      };
+      customFighters.push(profile);
+      saveCustomFighters(customFighters);
+      renderCustomOptions();
+      fanSkin.value = id;
+      applyFanSkin();
+      if (cfName) cfName.value = '';
+      if (creatorDrawer) creatorDrawer.open = false;
+    });
+  }
+
+  if (deleteCustomBtn) {
+    deleteCustomBtn.addEventListener('click', () => {
+      const id = fanSkin.value;
+      customFighters = customFighters.filter(f => f.id !== id);
+      saveCustomFighters(customFighters);
+      renderCustomOptions();
+      fanSkin.value = 'original';
+      applyFanSkin();
+    });
+  }
 
   function setPanelCollapsed(collapsed) {
     if (!layout || !panelToggle) return;
