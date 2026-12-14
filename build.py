@@ -75,7 +75,28 @@ def main():
         for source in ('index.html', 'game.html', 'shell.js', 'pc-controls.js', 'browser.js', 'fan-skins.js', 'gogito-intro.js', 'resolution.js'):
             shutil.copyfile(ROOT / source, staging / source)
         if (ROOT / 'assets').is_dir():
-            shutil.copytree(ROOT / 'assets', staging / 'assets', dirs_exist_ok=True)
+            for child in (ROOT / 'assets').iterdir():
+                if child.name == 'audio-en':
+                    continue
+                dst = staging / 'assets' / child.name
+                if child.is_dir():
+                    shutil.copytree(child, dst, dirs_exist_ok=True)
+                else:
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(child, dst)
+        # Replace matching announcer/narrator clips directly inside media/ with English Ogg Vorbis audio.
+        en_audio_dir = ROOT / 'assets' / 'audio-en'
+        en_replaced = []
+        en_skipped = []
+        if en_audio_dir.is_dir():
+            for src_audio in sorted(en_audio_dir.glob('*.ogg')):
+                target_audio = staging / 'media' / src_audio.name
+                if target_audio.is_file():
+                    shutil.copyfile(src_audio, target_audio)
+                    en_replaced.append(src_audio.name)
+                else:
+                    en_skipped.append(src_audio.name)
+            print(f'Applied {len(en_replaced)} English announcer audio overrides ({len(en_skipped)} unmatched).', flush=True)
         if args.full_quality:
             (staging / 'low-memory.js').write_text('window.c2ImageScale={};\n', encoding='utf-8')
         else:
@@ -104,12 +125,15 @@ def main():
         def bucket(pred):
             items = [x for x in png_stats if pred(x[0])]
             return {'count': len(items), 'decoded_mb': round(sum(x[4] for x in items), 2)}
+        audio_digest = b''.join(
+            (en_audio_dir / name).read_bytes() for name in en_replaced
+        ) if en_audio_dir.is_dir() else b''
         build_id = hashlib.sha256(b''.join(
             (staging / n).read_bytes() for n in (
                 'index.html', 'game.html', 'shell.js', 'pc-controls.js',
                 'browser.js', 'fan-skins.js', 'gogito-intro.js', 'resolution.js', 'low-memory.js', 'game-setup.js'
             )
-        )).hexdigest()[:10]
+        ) + audio_digest).hexdigest()[:10]
         # Bust browser/CDN caches across deploys on HTML and script references.
         index_html = (staging / 'index.html').read_text(encoding='utf-8')
         index_html = index_html.replace('src="game.html"', f'src="game.html?v={build_id}"')
@@ -131,6 +155,7 @@ def main():
             'largest_file_mb': round(largest.stat().st_size / (1024 * 1024), 2),
             'scaled_textures': len(scaled_map),
             'fan_sprites': fan_count,
+            'english_audio': {'replaced_count': len(en_replaced), 'replaced': en_replaced, 'skipped': en_skipped},
             'png_count': len(png_stats),
             'fighters': bucket(lambda n: n.startswith('images/') and ('_inimigo-' in n or '_jogador-' in n)),
             'stages': bucket(lambda n: n.startswith('images/cenarios_') or n.startswith('images/cenarioselected_')),
