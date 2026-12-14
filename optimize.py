@@ -33,9 +33,9 @@ def optimize(root: Path):
                 continue
             if w * h < 512 * 512 or w % 2 or h % 2:
                 continue
-            # Preserve crisp pixel edges for fusion fighter atlases while keeping
-            # the prior half-size memory budget for the largest textures.
-            sampling = Image.Resampling.NEAREST if name.startswith(sharp_prefixes) else Image.Resampling.LANCZOS
+            # Preserve crisp pixel edges for fighter atlases instead of blurring them.
+            is_pixel_sheet = name.startswith(sharp_prefixes) or '_inimigo-' in name or '_jogador-' in name
+            sampling = Image.Resampling.NEAREST if is_pixel_sheet else Image.Resampling.LANCZOS
             image.resize((w // 2, h // 2), sampling).save(path, optimize=False)
             scaled[name] = 2
     (root / 'low-memory.js').write_text('window.c2ImageScale=' + json.dumps(scaled, separators=(',', ':')) + ';\n', encoding='utf-8')

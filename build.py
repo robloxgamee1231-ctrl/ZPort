@@ -86,6 +86,29 @@ def main():
             with source_path.open('rb') as source, (staging / (name + '.gz')).open('wb') as output:
                 with gzip.GzipFile(filename='', mode='wb', fileobj=output, compresslevel=6, mtime=0) as compressed:
                     shutil.copyfileobj(source, compressed, 1024 * 1024)
+        from PIL import Image
+        all_files = [p for p in staging.rglob('*') if p.is_file()]
+        disk_bytes = sum(p.stat().st_size for p in all_files)
+        largest = max(all_files, key=lambda p: p.stat().st_size)
+        decoded_bytes = 0
+        for p in all_files:
+            if p.suffix.lower() == '.png':
+                with Image.open(p) as im:
+                    decoded_bytes += im.size[0] * im.size[1] * 4
+        scaled_map = json.loads((staging / 'low-memory.js').read_text(encoding='utf-8').split('=', 1)[1].rstrip(';\n '))
+        fan_count = sum(1 for p in (staging / 'fan-sprites').glob('*.png'))
+        info = {
+            'quality_mode': 'full' if args.full_quality else 'optimized',
+            'file_count': len(all_files),
+            'disk_mb': round(disk_bytes / (1024 * 1024), 2),
+            'decoded_rgba_mb': round(decoded_bytes / (1024 * 1024), 2),
+            'largest_file': str(largest.relative_to(staging)),
+            'largest_file_mb': round(largest.stat().st_size / (1024 * 1024), 2),
+            'scaled_textures': len(scaled_map),
+            'fan_sprites': fan_count,
+        }
+        (staging / 'build-info.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
+        print('Build summary:', json.dumps(info), flush=True)
         print('Prepared compressed scripts for faster network loading.', flush=True)
         if OUT.exists(): shutil.rmtree(OUT)
         shutil.move(str(staging), str(OUT))

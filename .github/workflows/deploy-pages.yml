@@ -46,12 +46,19 @@ jobs:
           node tests/fan-skins-unit.cjs
           node tests/resolution-unit.cjs
       - name: Download verified source and build game
-        run: python build.py
+        run: python build.py --full-quality
       - name: Prepare static Pages artifact
         run: |
           touch build/.nojekyll
           # GitHub Pages is not the local precompressed-script server.
           rm -f build/data.js.gz build/c2runtime.js.gz build/jquery-3.4.1.min.js.gz
+          du -sh build
+          cat build/build-info.json
+          SIZE_MB=$(du -sm build | awk '{print $1}')
+          if [ "$SIZE_MB" -ge 950 ]; then
+            echo "Build size ${SIZE_MB} MiB exceeds 950 MiB safety threshold for GitHub Pages" >&2
+            exit 1
+          fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
