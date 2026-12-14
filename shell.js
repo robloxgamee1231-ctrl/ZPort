@@ -1,8 +1,11 @@
 (() => {
   'use strict';
   const frame = document.getElementById('game');
+  const layout = document.getElementById('layout');
+  const panelToggle = document.getElementById('panel-toggle');
   function controller() { try { return frame.contentWindow?.ZLControls; } catch (_) { return null; } }
   function interactive(target) { return !!(target?.closest && target.closest('button,input,select,textarea,[contenteditable="true"]')); }
+
   const reverseX = document.getElementById('reverse-x');
   const reverseY = document.getElementById('reverse-y');
   try {
@@ -17,11 +20,13 @@
   reverseX.addEventListener('change', applyDirections);
   reverseY.addEventListener('change', applyDirections);
   frame.addEventListener('load', applyDirections);
+
   const resolution = document.getElementById('resolution');
-  const validResolutions = new Set(['hd', 'qhd', 'auto', 'balanced']);
+  const validResolutions = new Set(['hd', 'uhd', 'auto', 'balanced']);
   try {
     const savedRes = localStorage.getItem('ZLegendsResolution');
-    resolution.value = (savedRes && validResolutions.has(savedRes)) ? savedRes : 'hd';
+    if (savedRes === 'qhd') resolution.value = 'uhd';
+    else resolution.value = (savedRes && validResolutions.has(savedRes)) ? savedRes : 'hd';
   } catch (_) {
     resolution.value = 'hd';
   }
@@ -30,18 +35,22 @@
     try { localStorage.setItem('ZLegendsResolution', resolution.value); } catch (_) {}
     frame.contentWindow?.location.reload();
   });
-  const crispPixels = document.getElementById('crisp-pixels');
+
+  const textureFilter = document.getElementById('texture-filter');
+  const validFilters = new Set(['smooth', 'crisp', 'retro']);
   try {
-    const savedCrisp = localStorage.getItem('ZLegendsCrispPixels');
-    crispPixels.checked = savedCrisp === null ? true : (savedCrisp !== '0' && savedCrisp !== 'false');
+    const savedFilter = localStorage.getItem('ZLegendsFilter');
+    textureFilter.value = (savedFilter && validFilters.has(savedFilter)) ? savedFilter : 'smooth';
   } catch (_) {
-    crispPixels.checked = true;
+    textureFilter.value = 'smooth';
   }
-  crispPixels.addEventListener('change', () => {
-    try { localStorage.setItem('ZLegendsCrispPixels', crispPixels.checked ? '1' : '0'); } catch (_) {}
-    try { frame.contentWindow?.ZLQuality?.setCrisp(crispPixels.checked); } catch (_) {}
+  if (!textureFilter.value) textureFilter.value = 'smooth';
+  textureFilter.addEventListener('change', () => {
+    try { localStorage.setItem('ZLegendsFilter', textureFilter.value); } catch (_) {}
+    try { frame.contentWindow?.ZLQuality?.setFilter(textureFilter.value); } catch (_) {}
     frame.contentWindow?.location.reload();
   });
+
   const fanSkin = document.getElementById('fan-skin');
   try { fanSkin.value = localStorage.getItem('ZLegendsFanSkin') || 'original'; } catch (_) {}
   if (!fanSkin.value) fanSkin.value = 'original';
@@ -52,6 +61,23 @@
   fanSkin.addEventListener('change', applyFanSkin);
   frame.addEventListener('load', applyFanSkin);
 
+  function setPanelCollapsed(collapsed) {
+    if (!layout || !panelToggle) return;
+    layout.classList.toggle('panel-collapsed', collapsed);
+    panelToggle.setAttribute('aria-expanded', String(!collapsed));
+    panelToggle.textContent = collapsed ? 'Show panel' : 'Hide panel';
+    try { localStorage.setItem('ZLegendsPanelCollapsed', collapsed ? '1' : '0'); } catch (_) {}
+    try { frame.contentWindow?.dispatchEvent(new Event('resize')); } catch (_) {}
+  }
+  if (panelToggle) {
+    let startCollapsed = false;
+    try { startCollapsed = localStorage.getItem('ZLegendsPanelCollapsed') === '1'; } catch (_) {}
+    if (startCollapsed) setPanelCollapsed(true);
+    panelToggle.addEventListener('click', () => {
+      setPanelCollapsed(!layout.classList.contains('panel-collapsed'));
+      frame.contentWindow?.focus?.();
+    });
+  }
 
   window.addEventListener('keydown', e => {
     if (e.ctrlKey || e.altKey || e.metaKey || interactive(e.target)) return;

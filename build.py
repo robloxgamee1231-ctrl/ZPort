@@ -91,13 +91,36 @@ def main():
         disk_bytes = sum(p.stat().st_size for p in all_files)
         largest = max(all_files, key=lambda p: p.stat().st_size)
         decoded_bytes = 0
+        png_stats = []
         for p in all_files:
             if p.suffix.lower() == '.png':
                 with Image.open(p) as im:
-                    decoded_bytes += im.size[0] * im.size[1] * 4
+                    w, h = im.size
+                raw = w * h * 4
+                decoded_bytes += raw
+                png_stats.append((str(p.relative_to(staging)), w, h, round(p.stat().st_size / 1024, 1), round(raw / (1024 * 1024), 2)))
+        def bucket(pred):
+            items = [x for x in png_stats if pred(x[0])]
+            return {'count': len(items), 'decoded_mb': round(sum(x[4] for x in items), 2)}
+        build_id = hashlib.sha256(b''.join(
+            (staging / n).read_bytes() for n in (
+                'index.html', 'game.html', 'shell.js', 'pc-controls.js',
+                'browser.js', 'fan-skins.js', 'resolution.js', 'low-memory.js', 'game-setup.js'
+            )
+        )).hexdigest()[:10]
+        # Bust browser/CDN caches across deploys on HTML and script references.
+        index_html = (staging / 'index.html').read_text(encoding='utf-8')
+        index_html = index_html.replace('src="game.html"', f'src="game.html?v={build_id}"')
+        index_html = index_html.replace('src="shell.js"', f'src="shell.js?v={build_id}"')
+        (staging / 'index.html').write_text(index_html, encoding='utf-8')
+        game_html = (staging / 'game.html').read_text(encoding='utf-8')
+        for script_name in ('jquery-3.4.1.min.js', 'low-memory.js', 'c2runtime.js', 'resolution.js', 'fan-skins.js', 'game-setup.js', 'pc-controls.js', 'browser.js'):
+            game_html = game_html.replace(f'src="{script_name}"', f'src="{script_name}?v={build_id}"')
+        (staging / 'game.html').write_text(game_html, encoding='utf-8')
         scaled_map = json.loads((staging / 'low-memory.js').read_text(encoding='utf-8').split('=', 1)[1].rstrip(';\n '))
         fan_count = sum(1 for p in (staging / 'fan-sprites').glob('*.png'))
         info = {
+            'build_id': build_id,
             'quality_mode': 'full' if args.full_quality else 'optimized',
             'file_count': len(all_files),
             'disk_mb': round(disk_bytes / (1024 * 1024), 2),
@@ -106,6 +129,12 @@ def main():
             'largest_file_mb': round(largest.stat().st_size / (1024 * 1024), 2),
             'scaled_textures': len(scaled_map),
             'fan_sprites': fan_count,
+            'png_count': len(png_stats),
+            'fighters': bucket(lambda n: n.startswith('images/') and ('_inimigo-' in n or '_jogador-' in n)),
+            'stages': bucket(lambda n: n.startswith('images/cenarios_') or n.startswith('images/cenarioselected_')),
+            'hud': bucket(lambda n: n.startswith('images/hud_') or n.startswith('images/personagem_select_')),
+            'cutscenes': bucket(lambda n: n.startswith('images/cutscenes_')),
+            'top_images': sorted(png_stats, key=lambda x: x[4], reverse=True)[:10],
         }
         (staging / 'build-info.json').write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
         print('Build summary:', json.dumps(info), flush=True)
