@@ -659,11 +659,11 @@
   }
 
   function loop() {
-    syncSlots();
+    try { syncSlots(); } catch (_) {}
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(loop);
   }
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(loop);
-  else if (typeof setInterval === 'function') setInterval(syncSlots, 100);
+  else if (typeof setInterval === 'function') setInterval(() => { try { syncSlots(); } catch (_) {} }, 100);
 
   window.ZLInGameSelect = {
     MOD_ORDER,

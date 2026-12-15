@@ -53,7 +53,7 @@ jobs:
           node tests/in-game-select-unit.cjs
           node tests/resolution-unit.cjs
       - name: Download verified source and build game
-        run: python build.py --full-quality
+        run: python build.py
       - name: Prepare static Pages artifact
         run: |
           touch build/.nojekyll
