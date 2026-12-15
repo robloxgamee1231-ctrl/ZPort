@@ -1,4 +1,8 @@
-"""Create real pixel-art modded fighter sprite sheets and portraits from the game's own assets."""
+"""Create real pixel-art modded fighter sprite sheets and portraits from the game's own assets.
+
+Every fighter uses multi-stop RGB palette ramps sampled directly from official Dragon Ball
+artwork / reference designs (never blind CSS hue-rotate filters), preserving alpha, natural
+skin tones, crisp tinted pixel-art outlines, and 1px directional rim highlights."""
 from pathlib import Path
 from PIL import Image, ImageChops
 
@@ -10,11 +14,11 @@ CELL_H = 56
 STEP_X = 42
 STEP_Y = 58
 COLS = 24
+FIRST_MOD_FRAME = 46
 
 
 def _range_mask(band: Image.Image, lo: int, hi: int) -> Image.Image:
-    lut = [255 if lo <= x <= hi else 0 for x in range(256)]
-    return band.point(lut)
+    return band.point([255 if lo <= x <= hi else 0 for x in range(256)])
 
 
 def _hue_ranges_mask(h: Image.Image, ranges) -> Image.Image:
@@ -33,22 +37,35 @@ def _build_zone_mask(h, s, v, h_ranges=None, s_range=(0, 255), v_range=(0, 255))
     return mask
 
 
-def _remap_band(band: Image.Image, fn) -> Image.Image:
-    return band.point([max(0, min(255, int(round(fn(x))))) for x in range(256)])
-
-
-def _apply_sat_hump(s_val: int, v_val: int) -> int:
-    """Classic pixel-art saturation hump: richer midtones, gentler peaks & darks."""
-    # Boost midtones gently (+10%), ease very bright highlights and deep shadows so colors glow, never mud or clip.
-    if v_val >= 228:
-        factor = 0.86
-    elif v_val <= 64:
-        factor = 0.88
-    elif 108 <= v_val <= 204:
-        factor = 1.08
-    else:
-        factor = 1.0
-    return max(0, min(255, int(round(s_val * factor))))
+def _build_ramp_luts(stops, v_lo: int = 36, v_hi: int = 245, steps: int = 0):
+    """Build fast C-speed R, G, B lookup tables mapping luminance [v_lo..v_hi] to a multi-stop RGB ramp."""
+    n = len(stops)
+    span = max(1, v_hi - v_lo)
+    r_lut, g_lut, b_lut = [], [], []
+    for x in range(256):
+        t = (x - v_lo) / span
+        if t < 0.0:
+            t = 0.0
+        elif t > 1.0:
+            t = 1.0
+        if steps > 1:
+            t = round(t * (steps - 1)) / (steps - 1)
+        pos = t * (n - 1)
+        i = int(pos)
+        if i >= n - 1:
+            rgb = stops[-1]
+        else:
+            frac = pos - i
+            a, b = stops[i], stops[i + 1]
+            rgb = (
+                int(round(a[0] + (b[0] - a[0]) * frac)),
+                int(round(a[1] + (b[1] - a[1]) * frac)),
+                int(round(a[2] + (b[2] - a[2]) * frac)),
+            )
+        r_lut.append(max(0, min(255, rgb[0])))
+        g_lut.append(max(0, min(255, rgb[1])))
+        b_lut.append(max(0, min(255, rgb[2])))
+    return r_lut, g_lut, b_lut
 
 
 def _tint_pure_black_outlines(rgba: Image.Image, outline_rgb, v_band=None) -> Image.Image:
@@ -66,7 +83,7 @@ def _tint_pure_black_outlines(rgba: Image.Image, outline_rgb, v_band=None) -> Im
     return out
 
 
-def _apply_pixel_rim_light(rgba: Image.Image, rim_rgb, strength: float = 0.36, skin_mask=None, v_band=None) -> Image.Image:
+def _apply_pixel_rim_light(rgba: Image.Image, rim_rgb, strength: float = 0.32, skin_mask=None, v_band=None) -> Image.Image:
     """Apply crisp 1px top-left directional pixel-art rim highlight along exposed silhouette edges."""
     if not rim_rgb or strength <= 0:
         return rgba
@@ -74,15 +91,14 @@ def _apply_pixel_rim_light(rgba: Image.Image, rim_rgb, strength: float = 0.36, s
     r, g, b, alpha = rgba.split()
     rgb = Image.merge('RGB', (r, g, b))
     opaque = _range_mask(alpha, 200, 255)
-    # Shift opaque mask right by 1px and down by 1px to find opaque pixels with transparent top/left neighbor.
     left_opaque = ImageChops.offset(opaque, 1, 0)
     left_opaque.paste(0, (0, 0, 1, h))
     top_opaque = ImageChops.offset(opaque, 0, 1)
     top_opaque.paste(0, (0, 0, w, 1))
-    exposed_left = ImageChops.subtract(opaque, left_opaque)
-    exposed_top = ImageChops.subtract(opaque, top_opaque)
-    rim_mask = ImageChops.lighter(exposed_left, exposed_top)
-    # Do not overwrite warm skin pixels or dark sprite outlines (keep outlines razor-crisp!).
+    rim_mask = ImageChops.lighter(
+        ImageChops.subtract(opaque, left_opaque),
+        ImageChops.subtract(opaque, top_opaque),
+    )
     if v_band is None or skin_mask is None:
         h_b, s_b, v_b = rgb.convert('HSV').split()
         if v_band is None:
@@ -99,12 +115,11 @@ def _apply_pixel_rim_light(rgba: Image.Image, rim_rgb, strength: float = 0.36, s
     return out
 
 
-def _apply_pixel_sel_outline(portrait: Image.Image, glow_rgb, alpha_val: int = 165) -> Image.Image:
+def _apply_pixel_sel_outline(portrait: Image.Image, glow_rgb, alpha_val: int = 175) -> Image.Image:
     """Stamp a crisp 1px pixel-art energy contour directly on transparent pixels adjacent to the silhouette."""
     w, h = portrait.size
     _, _, _, alpha = portrait.split()
     opaque = _range_mask(alpha, 128, 255)
-    # 4-way cardinal dilation (no diagonals = clean crisp pixel-art outline without chunky corners).
     dilated = Image.new('L', (w, h), 0)
     for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
         shifted = ImageChops.offset(opaque, dx, dy)
@@ -124,40 +139,43 @@ def _apply_pixel_sel_outline(portrait: Image.Image, glow_rgb, alpha_val: int = 1
     return out
 
 
-def _apply_zones(
+def _apply_rgb_ramp_zones(
     image: Image.Image,
     zones,
-    protect_skin=True,
-    protect_outline=True,
+    protect_skin: bool = True,
+    protect_outline: bool = True,
     outline_rgb=None,
     rim_rgb=None,
-    rim_strength=0.34,
-    cool_shift: int = 0,
-    warm_shift: int = 0,
-    sat_hump: bool = True,
+    rim_strength: float = 0.28,
 ) -> Image.Image:
-    """Apply ordered HSV pixel-art palette zones with value-based hue shifting, saturation hump, tinted outlines & 1px rim light."""
+    """Apply ordered semantic zones using hand-tuned multi-stop RGB palette ramps (zero hue-rotate!).
+
+    Each zone dict holds:
+      - h_ranges, s_range, v_range (matching mask on the original pixel)
+      - ramp: tuple/list of (R, G, B) stops from deepest shadow to brightest highlight
+      - v_lo / v_hi: luminance range used to normalize shading (defaults to zone's v_range)
+      - steps: optional discrete pixel-art shading steps (0 = smooth ramp)
+      - protect: True to claim pixels untouched (e.g. keep Frieza's white skin crisp!)
+    """
     rgba = image.convert('RGBA')
     r, g, b, alpha = rgba.split()
     rgb = Image.merge('RGB', (r, g, b))
     h, s, v = rgb.convert('HSV').split()
 
-    # Keep pure dark pixel-art outlines untouched during zone recoloring.
-    blocked = _range_mask(v, 0, 36) if protect_outline else Image.new('L', image.size, 0)
-    # Keep natural human/Saiyan warm peach skin tones untouched when requested (and reuse for rim-light).
-    skin_mask = _build_zone_mask(h, s, v, h_ranges=[(6, 30)], s_range=(35, 178), v_range=(95, 255)) if (protect_skin or rim_rgb is not None) else None
-    if protect_skin and skin_mask is not None:
+    # Use perceptual luminance so colored shadows map cleanly along each RGB ramp.
+    luma = rgb.convert('L')
+
+    blocked = _range_mask(v, 0, 34) if protect_outline else Image.new('L', image.size, 0)
+    skin_mask = (
+        _build_zone_mask(h, s, v, h_ranges=[(6, 30)], s_range=(35, 178), v_range=(95, 255))
+        if (protect_skin or rim_rgb is not None)
+        else Image.new('L', image.size, 0)
+    )
+    if protect_skin:
         blocked = ImageChops.lighter(blocked, skin_mask)
 
-    h_out = h.copy()
-    s_out = s.copy()
-    v_out = v.copy()
-    changed = Image.new('L', image.size, 0)
     claimed = blocked.copy()
-
-    # Optional value-driven cool-shadow / warm-highlight hue shift LUT (classic pixel-art shading ramp).
-    shadow_shift_mask = _range_mask(v, 37, 118) if cool_shift else None
-    light_shift_mask = _range_mask(v, 196, 255) if warm_shift else None
+    out_rgb = rgb.copy()
 
     for zone in zones:
         raw_mask = _build_zone_mask(
@@ -166,409 +184,351 @@ def _apply_zones(
             s_range=zone.get('s_range', (0, 255)),
             v_range=zone.get('v_range', (0, 255)),
         )
-        # First matching zone claims the pixel so zones never fight or bleed over each other.
         mask = ImageChops.subtract(raw_mask, claimed)
-        if 'h_fn' in zone:
-            h_out.paste(_remap_band(h, zone['h_fn']), (0, 0), mask)
-        elif 'h_set' in zone:
-            val = zone['h_set'] % 256
-            h_out.paste(Image.new('L', image.size, val), (0, 0), mask)
-        if 's_fn' in zone:
-            s_out.paste(_remap_band(s, zone['s_fn']), (0, 0), mask)
-        elif 's_set' in zone:
-            s_out.paste(Image.new('L', image.size, max(0, min(255, int(zone['s_set'])))), (0, 0), mask)
-        if 'v_fn' in zone:
-            v_out.paste(_remap_band(v, zone['v_fn']), (0, 0), mask)
-        elif 'v_set' in zone:
-            v_out.paste(Image.new('L', image.size, max(0, min(255, int(zone['v_set'])))), (0, 0), mask)
+        if zone.get('protect'):
+            claimed = ImageChops.lighter(claimed, mask)
+            continue
+        ramp = zone.get('ramp')
+        if ramp:
+            v_range = zone.get('v_range', (36, 245))
+            v_lo = zone.get('v_lo', max(30, v_range[0]))
+            v_hi = zone.get('v_hi', max(v_lo + 1, min(255, v_range[1])))
+            r_lut, g_lut, b_lut = _build_ramp_luts(ramp, v_lo=v_lo, v_hi=v_hi, steps=zone.get('steps', 0))
+            mapped = Image.merge('RGB', (luma.point(r_lut), luma.point(g_lut), luma.point(b_lut)))
+            out_rgb.paste(mapped, (0, 0), mask)
         claimed = ImageChops.lighter(claimed, mask)
-        changed = ImageChops.lighter(changed, mask)
 
-    # Apply subtle hue-shift ramp across recolored shadows (cool) & highlights (warm) plus saturation hump.
-    if shadow_shift_mask is not None:
-        sm = ImageChops.multiply(changed, shadow_shift_mask)
-        h_out.paste(_remap_band(h_out, lambda x: (x + cool_shift) % 256), (0, 0), sm)
-    if light_shift_mask is not None:
-        lm = ImageChops.multiply(changed, light_shift_mask)
-        h_out.paste(_remap_band(h_out, lambda x: (x + warm_shift) % 256), (0, 0), lm)
-    if sat_hump:
-        # Boost midtone chroma and ease peak/shadow clipping without flattening pixel contrast.
-        mid_mask = ImageChops.multiply(changed, _range_mask(v_out, 108, 204))
-        hi_mask = ImageChops.multiply(changed, _range_mask(v_out, 228, 255))
-        lo_mask = ImageChops.multiply(changed, _range_mask(v_out, 37, 68))
-        s_out.paste(_remap_band(s_out, lambda x: x * 1.07), (0, 0), mid_mask)
-        s_out.paste(_remap_band(s_out, lambda x: x * 0.88), (0, 0), hi_mask)
-        s_out.paste(_remap_band(s_out, lambda x: x * 0.90), (0, 0), lo_mask)
-
-    recolored = Image.merge('HSV', (h_out, s_out, v_out)).convert('RGB')
-    result = Image.composite(recolored, rgb, changed).convert('RGBA')
+    result = out_rgb.convert('RGBA')
     result.putalpha(alpha)
     if outline_rgb is not None:
         result = _tint_pure_black_outlines(result, outline_rgb, v_band=v)
     if rim_rgb is not None:
-        result = _apply_pixel_rim_light(result, rim_rgb, strength=rim_strength, skin_mask=skin_mask, v_band=v_out)
+        result = _apply_pixel_rim_light(result, rim_rgb, strength=rim_strength, skin_mask=skin_mask, v_band=luma)
     return result
 
 
+# ---------------------------------------------------------------------------
+# Official-reference-matched multi-stop RGB palette ramps for all 15 fighters
+# ---------------------------------------------------------------------------
+
 def tint_purple(image: Image.Image) -> Image.Image:
-    """Recolor saturated cyan/blue pixels with hue-shifted violet ramp (Lol & Ndx fan costumes)."""
-    return _apply_zones(image, [
+    """Lol & Ndx: dark royal-violet gi/vest with bright amethyst hair & aura (skin/outlines kept sharp)."""
+    return _apply_rgb_ramp_zones(image, [
         {
-            'h_ranges': [(115, 175)],
-            's_range': (70, 255),
-            'v_range': (0, 255),
-            'h_fn': lambda x: 188 + (x - 115) * 0.30,
-        }
-    ], protect_skin=False, protect_outline=False, outline_rgb=None, rim_rgb=None, cool_shift=8, warm_shift=-6, sat_hump=True)
+            'h_ranges': [(112, 178)], 's_range': (65, 255), 'v_range': (145, 255),
+            'ramp': ((92, 32, 178), (156, 76, 236), (216, 158, 255), (242, 212, 255)),
+            'v_lo': 135, 'v_hi': 248,
+        },
+        {
+            'h_ranges': [(112, 178)], 's_range': (55, 255), 'v_range': (35, 144),
+            'ramp': ((24, 12, 52), (58, 28, 124), (104, 54, 186)),
+            'v_lo': 36, 'v_hi': 144,
+        },
+    ], protect_skin=True, protect_outline=True, outline_rgb=(24, 12, 38), rim_rgb=(204, 152, 255), rim_strength=0.24)
 
 
 def tint_gogito(image: Image.Image) -> Image.Image:
-    """Gogito fusion palette: cosmic violet-navy gi, hue-shifted cyan-gold hair, tinted indigo outlines & 1px cyan rim."""
-    return _apply_zones(image, [
-        # Deep blue clothing/gi/gloves -> cosmic royal violet-navy.
+    """Gogito (Gogeta x Vegito): platinum-cyan fusion hair, midnight indigo vest/gi, 24K gold trim."""
+    return _apply_rgb_ramp_zones(image, [
+        # Dark blue vest/gi/gloves -> deep royal midnight indigo.
         {
-            'h_ranges': [(140, 178)],
-            's_range': (60, 255),
-            'v_range': (37, 175),
-            'h_fn': lambda x: 196 + (x - 140) * 0.28,
-            's_fn': lambda x: x * 1.10,
+            'h_ranges': [(138, 182)], 's_range': (55, 255), 'v_range': (35, 162),
+            'ramp': ((16, 18, 52), (38, 44, 118), (82, 92, 192)),
+            'v_lo': 38, 'v_hi': 160,
         },
-        # Bright cyan/blue SSJ Blue hair & energy aura -> electric cosmic cyan-turquoise highlights.
+        # Bright SSJ Blue hair/aura -> luminous electric platinum-cyan.
         {
-            'h_ranges': [(112, 148)],
-            's_range': (60, 255),
-            'v_range': (176, 255),
-            'h_fn': lambda x: 122 + (x - 112) * 0.48,
-            's_fn': lambda x: x * 1.12,
-            'v_fn': lambda x: x * 1.10,
+            'h_ranges': [(110, 156)], 's_range': (55, 255), 'v_range': (155, 255),
+            'ramp': ((24, 116, 188), (72, 212, 255), (178, 248, 255), (238, 255, 255)),
+            'v_lo': 148, 'v_hi': 248,
         },
-        # Saturated orange/amber vest trim & sash -> richer metallic 24K gold (skin protected).
+        # Metamoru pads/sash/Potara trim -> bright 24K fusion gold.
         {
-            'h_ranges': [(20, 42)],
-            's_range': (190, 255),
-            'v_range': (60, 255),
-            'h_fn': lambda x: 32 + (x - 20) * 0.35,
-            'v_fn': lambda x: x * 1.10,
+            'h_ranges': [(18, 46)], 's_range': (175, 255), 'v_range': (55, 255),
+            'ramp': ((132, 84, 10), (228, 174, 30), (255, 232, 118)),
+            'v_lo': 70, 'v_hi': 240,
         },
-    ], protect_skin=True, protect_outline=True, outline_rgb=(18, 16, 36), rim_rgb=(128, 246, 255), rim_strength=0.36, cool_shift=10, warm_shift=-8)
+    ], protect_skin=True, protect_outline=True, outline_rgb=(16, 16, 36), rim_rgb=(132, 246, 255), rim_strength=0.30)
 
 
 def tint_ue_vegito(image: Image.Image) -> Image.Image:
-    """Ultra Ego Vegito: royal magenta-purple Destruction hair/aura, obsidian-violet gi, bright gold trim."""
-    return _apply_zones(image, [
+    """Ultra Ego Vegito (Toyotaro DBS manga violet): vivid magenta-purple hair, obsidian-plum gi, gold Potara trim."""
+    return _apply_rgb_ramp_zones(image, [
+        # Bright cyan hair/aura -> official Ultra Ego magenta-violet ramp.
         {
-            'h_ranges': [(110, 178)],
-            's_range': (60, 255),
-            'v_range': (135, 255),
-            'h_fn': lambda x: 202 + (x - 110) * 0.22,
-            's_fn': lambda x: x * 1.18,
-            'v_fn': lambda x: x * 1.02,
+            'h_ranges': [(110, 176)], 's_range': (55, 255), 'v_range': (130, 255),
+            'ramp': ((52, 12, 92), (132, 34, 204), (198, 86, 255), (242, 182, 255)),
+            'v_lo': 118, 'v_hi': 248,
         },
+        # Deep blue gi -> obsidian-plum battle suit.
         {
-            'h_ranges': [(135, 185)],
-            's_range': (55, 255),
-            'v_range': (37, 134),
-            'h_set': 198,
-            's_fn': lambda x: x * 0.72,
-            'v_fn': lambda x: x * 0.72,
+            'h_ranges': [(135, 185)], 's_range': (50, 255), 'v_range': (35, 132),
+            'ramp': ((18, 12, 32), (46, 26, 74), (88, 52, 132)),
+            'v_lo': 36, 'v_hi': 132,
         },
+        # Potara/gloves/boots trim -> crisp metallic gold.
         {
-            'h_ranges': [(18, 45)],
-            's_range': (185, 255),
-            'h_set': 34,
-            's_fn': lambda x: x * 0.85,
-            'v_fn': lambda x: x * 1.12,
+            'h_ranges': [(18, 46)], 's_range': (175, 255), 'v_range': (55, 255),
+            'ramp': ((138, 92, 12), (232, 180, 34), (255, 236, 132)),
+            'v_lo': 70, 'v_hi': 240,
         },
-    ], protect_skin=True, protect_outline=True, outline_rgb=(28, 12, 38), rim_rgb=(220, 140, 255), rim_strength=0.34, cool_shift=-10, warm_shift=12)
+    ], protect_skin=True, protect_outline=True, outline_rgb=(28, 10, 38), rim_rgb=(218, 128, 255), rim_strength=0.30)
 
 
 def tint_ue_gogeta(image: Image.Image) -> Image.Image:
-    """Ultra Ego Gogeta: vivid Destruction magenta-violet hair, obsidian plum vest, crimson-gold pads."""
-    return _apply_zones(image, [
+    """Ultra Ego Gogeta: intense royal magenta hair, midnight charcoal-plum vest, burnished amber-gold pads."""
+    return _apply_rgb_ramp_zones(image, [
         {
-            'h_ranges': [(110, 178)],
-            's_range': (60, 255),
-            'v_range': (125, 255),
-            'h_fn': lambda x: 208 + (x - 110) * 0.24,
-            's_fn': lambda x: x * 1.24,
-            'v_fn': lambda x: x * 1.02,
+            'h_ranges': [(110, 176)], 's_range': (55, 255), 'v_range': (122, 255),
+            'ramp': ((56, 10, 88), (146, 30, 210), (214, 88, 255), (248, 190, 255)),
+            'v_lo': 112, 'v_hi': 248,
         },
         {
-            'h_ranges': [(135, 185)],
-            's_range': (50, 255),
-            'v_range': (37, 124),
-            'h_set': 205,
-            's_fn': lambda x: x * 0.80,
-            'v_fn': lambda x: x * 0.66,
+            'h_ranges': [(135, 185)], 's_range': (48, 255), 'v_range': (35, 124),
+            'ramp': ((16, 12, 28), (42, 24, 60), (78, 46, 108)),
+            'v_lo': 36, 'v_hi': 124,
         },
         {
-            'h_ranges': [(18, 45)],
-            's_range': (185, 255),
-            'h_set': 18,
-            's_fn': lambda x: x * 1.10,
-            'v_fn': lambda x: x * 1.05,
+            'h_ranges': [(18, 46)], 's_range': (175, 255), 'v_range': (55, 255),
+            'ramp': ((142, 74, 8), (232, 146, 24), (255, 216, 98)),
+            'v_lo': 68, 'v_hi': 240,
         },
-    ], protect_skin=True, protect_outline=True, outline_rgb=(30, 10, 34), rim_rgb=(238, 120, 255), rim_strength=0.36, cool_shift=-10, warm_shift=10)
+    ], protect_skin=True, protect_outline=True, outline_rgb=(30, 10, 34), rim_rgb=(234, 118, 255), rim_strength=0.32)
 
 
 def tint_black_frieza(image: Image.Image) -> Image.Image:
-    """Black Frieza: metallic obsidian bio-body, hue-shifted indigo darks, chrome-violet armor gems & platinum rim."""
-    return _apply_zones(image, [
+    """Black Frieza (official DBS manga colors!): crisp white face/hands/abs, obsidian graphite armor, vivid violet gems."""
+    return _apply_rgb_ramp_zones(image, [
+        # KEEP bright pale white skin/face/chest crisp white like the official manga reveal!
+        {'s_range': (0, 36), 'v_range': (202, 255), 'protect': True},
+        # Mid/dark neutral torso/neck/mask/arm armor -> glossy obsidian graphite (never flat black mud!).
         {
-            's_range': (0, 48),
-            'v_range': (135, 255),
-            'h_set': 194,
-            's_set': 24,
-            'v_fn': lambda x: 28 + (x - 135) * 0.44,
+            's_range': (0, 48), 'v_range': (36, 201),
+            'ramp': ((20, 17, 26), (48, 42, 56), (92, 82, 104)),
+            'v_lo': 40, 'v_hi': 196,
         },
+        # Head dome, shoulder orbs, forearm & shin gems -> vivid royal violet-magenta glossy gems!
         {
-            's_range': (0, 52),
-            'v_range': (50, 134),
-            'h_set': 190,
-            's_set': 30,
-            'v_fn': lambda x: 18 + (x - 50) * 0.30,
+            'h_ranges': [(172, 232)], 's_range': (40, 255), 'v_range': (35, 255),
+            'ramp': ((66, 12, 104), (146, 32, 188), (218, 92, 255), (244, 172, 255)),
+            'v_lo': 48, 'v_hi': 238,
         },
-        {
-            'h_ranges': [(175, 228)],
-            's_range': (45, 255),
-            'h_fn': lambda x: 198 + (x - 175) * 0.25,
-            's_fn': lambda x: x * 0.86,
-            'v_fn': lambda x: x * 0.64,
-        },
-    ], protect_skin=False, protect_outline=True, outline_rgb=(16, 12, 28), rim_rgb=(188, 168, 255), rim_strength=0.42, cool_shift=-8, warm_shift=10)
+    ], protect_skin=False, protect_outline=True, outline_rgb=(18, 14, 24), rim_rgb=(204, 174, 242), rim_strength=0.28)
 
 
 def tint_golden_cooler(image: Image.Image) -> Image.Image:
-    """Golden Cooler: 24K molten gold armor plates, deep bronze-amber body, red eyes & specular gold rim."""
-    return _apply_zones(image, [
+    """Golden Cooler (official SDBH colors!): 24K metallic yellow-gold armor, indigo-purple gems, dusty-pink skin."""
+    return _apply_rgb_ramp_zones(image, [
+        # KEEP exposed magenta-pink skin (hands/mouth/neck) natural warm rose-pink!
         {
-            'h_ranges': [(0, 10), (242, 255)],
-            's_range': (150, 255),
-            'v_range': (120, 255),
-            's_fn': lambda x: x * 1.15,
-            'v_fn': lambda x: x * 1.08,
+            'h_ranges': [(228, 255), (0, 14)], 's_range': (55, 255), 'v_range': (65, 255),
+            'ramp': ((118, 52, 78), (202, 114, 146), (238, 172, 196)),
+            'v_lo': 70, 'v_hi': 238,
         },
+        # KEEP head/chest/forearm/shin gems vivid royal indigo-violet (do NOT turn them yellow!).
         {
-            's_range': (0, 50),
-            'v_range': (60, 255),
-            'h_set': 33,
-            's_set': 190,
-            'v_fn': lambda x: x * 1.02,
+            'h_ranges': [(168, 228)], 's_range': (45, 255), 'v_range': (35, 255),
+            'ramp': ((32, 16, 78), (82, 52, 158), (156, 124, 242)),
+            'v_lo': 44, 'v_hi': 232,
         },
+        # Armor plates, horns & battle mask -> bright metallic yellow-gold!
         {
-            'h_ranges': [(168, 236)],
-            's_range': (38, 255),
-            'h_fn': lambda x: 22 + (x - 168) * 0.16,
-            's_fn': lambda x: x * 1.15,
-            'v_fn': lambda x: x * 0.96,
+            's_range': (0, 56), 'v_range': (42, 255),
+            'ramp': ((112, 74, 8), (212, 160, 28), (248, 224, 86), (255, 246, 182)),
+            'v_lo': 52, 'v_hi': 242,
         },
-    ], protect_skin=False, protect_outline=True, outline_rgb=(34, 20, 8), rim_rgb=(255, 232, 132), rim_strength=0.38, cool_shift=-10, warm_shift=8)
+    ], protect_skin=False, protect_outline=True, outline_rgb=(36, 22, 6), rim_rgb=(255, 236, 128), rim_strength=0.30)
 
 
 def tint_shadow_ui_goku(image: Image.Image) -> Image.Image:
-    """Shadow UI Goku: icy spectral cyan-silver hair, midnight slate-black gi, cobalt shadow boots & frost rim."""
-    return _apply_zones(image, [
+    """Shadow UI Goku: cold spectral silver-blue hair, midnight slate-black gi, cobalt belt & boots."""
+    return _apply_rgb_ramp_zones(image, [
+        # Orange gi -> midnight slate-charcoal.
         {
-            'h_ranges': [(8, 34)],
-            's_range': (180, 255),
-            'h_set': 156,
-            's_fn': lambda x: x * 0.36,
-            'v_fn': lambda x: x * 0.44,
+            'h_ranges': [(8, 34)], 's_range': (165, 255), 'v_range': (40, 255),
+            'ramp': ((18, 22, 34), (48, 56, 76), (88, 100, 126)),
+            'v_lo': 50, 'v_hi': 232,
         },
+        # Blue belt/wristbands/boots -> rich cobalt-cyan.
         {
-            'h_ranges': [(130, 180)],
-            's_range': (60, 255),
-            'h_set': 158,
-            's_fn': lambda x: x * 1.22,
-            'v_fn': lambda x: x * 0.86,
+            'h_ranges': [(128, 182)], 's_range': (55, 255), 'v_range': (35, 255),
+            'ramp': ((18, 40, 104), (46, 94, 202), (108, 168, 248)),
+            'v_lo': 42, 'v_hi': 232,
         },
+        # Silver-white UI hair -> cool spectral ice-silver.
         {
-            's_range': (0, 46),
-            'v_range': (165, 255),
-            'h_set': 134,
-            's_set': 88,
-            'v_fn': lambda x: x * 1.04,
+            's_range': (0, 48), 'v_range': (152, 255),
+            'ramp': ((86, 108, 152), (168, 196, 236), (238, 246, 255)),
+            'v_lo': 142, 'v_hi': 250,
         },
-    ], protect_skin=True, protect_outline=True, outline_rgb=(12, 18, 36), rim_rgb=(162, 224, 255), rim_strength=0.38, cool_shift=10, warm_shift=-8)
+    ], protect_skin=True, protect_outline=True, outline_rgb=(12, 18, 34), rim_rgb=(166, 222, 255), rim_strength=0.30)
 
 
 def tint_ssj5_goku(image: Image.Image) -> Image.Image:
-    """SSJ5 Goku: radiant silver-platinum fur & hair, steel-slate gi, natural skin & moonlight rim."""
-    return _apply_zones(image, [
+    """SSJ5 Goku (Dragon Ball AF silver fur/hair + vibrant orange gi pants + frost-blue sash!)."""
+    return _apply_rgb_ramp_zones(image, [
+        # Red SSJ4 body fur -> radiant pearl silver-white fur (keep h 12..34 orange pants untouched!).
         {
-            'h_ranges': [(0, 32), (234, 255)],
-            's_range': (95, 255),
-            's_fn': lambda x: x * 0.14,
-            'v_fn': lambda x: min(255, x * 1.18 + 20),
+            'h_ranges': [(0, 10), (236, 255)], 's_range': (85, 255), 'v_range': (35, 255),
+            'ramp': ((108, 120, 148), (190, 200, 224), (244, 248, 255)),
+            'v_lo': 44, 'v_hi': 236,
         },
+        # Dark hair/fur mid-neutrals -> bright pearl platinum-silver SSJ5 mane.
         {
-            'h_ranges': [(25, 50)],
-            's_range': (145, 255),
-            's_fn': lambda x: x * 0.16,
-            'v_fn': lambda x: min(255, x * 1.15 + 14),
+            's_range': (0, 48), 'v_range': (36, 160),
+            'ramp': ((138, 148, 174), (214, 222, 238), (250, 252, 255)),
+            'v_lo': 40, 'v_hi': 148,
         },
+        # KEEP orange gi pants vibrant warm amber-orange!
         {
-            'h_ranges': [(128, 182)],
-            's_range': (55, 255),
-            'h_set': 152,
-            's_fn': lambda x: x * 0.30,
-            'v_fn': lambda x: x * 0.88,
+            'h_ranges': [(12, 34)], 's_range': (155, 255), 'v_range': (50, 255),
+            'protect': True,
         },
-    ], protect_skin=True, protect_outline=True, outline_rgb=(18, 22, 34), rim_rgb=(238, 244, 255), rim_strength=0.38, cool_shift=8, warm_shift=-6)
+        # Blue sash/wristbands -> icy frost-blue.
+        {
+            'h_ranges': [(128, 182)], 's_range': (50, 255), 'v_range': (35, 255),
+            'ramp': ((88, 128, 176), (168, 204, 236), (230, 244, 255)),
+            'v_lo': 42, 'v_hi': 235,
+        },
+    ], protect_skin=True, protect_outline=True, outline_rgb=(20, 24, 38), rim_rgb=(236, 244, 255), rim_strength=0.28)
 
 
 def tint_broly_berserk(image: Image.Image) -> Image.Image:
-    """Broly Berserk: furious crimson-red hair & aura, obsidian-red sash, molten bronze armor & ember rim."""
-    return _apply_zones(image, [
+    """Super Saiyan 4 Limit Breaker Broly (SDBH card!): black-core vermilion hair, crimson fur/waist, gold bracers."""
+    return _apply_rgb_ramp_zones(image, [
+        # Green LSSJ hair & aura -> black-core blazing vermilion-crimson streaks!
         {
-            'h_ranges': [(46, 114)],
-            's_range': (62, 255),
-            'h_fn': lambda x: 2 + (x - 46) * 0.14,
-            's_fn': lambda x: x * 1.24,
-            'v_fn': lambda x: x * 1.06,
+            'h_ranges': [(44, 118)], 's_range': (55, 255), 'v_range': (35, 255),
+            'ramp': ((24, 10, 14), (138, 22, 26), (230, 56, 36), (255, 132, 68)),
+            'v_lo': 75, 'v_hi': 240,
         },
+        # Red sash/waistcloth -> deep royal burgundy-maroon.
         {
-            'h_ranges': [(0, 14), (234, 255)],
-            's_range': (100, 255),
-            'h_set': 248,
-            's_fn': lambda x: x * 0.92,
-            'v_fn': lambda x: x * 0.62,
+            'h_ranges': [(0, 14), (230, 255)], 's_range': (88, 255), 'v_range': (35, 255),
+            'ramp': ((60, 10, 28), (118, 22, 50), (182, 46, 86)),
+            'v_lo': 42, 'v_hi': 230,
         },
+        # Gold collar/bracers/boot trim -> polished bright gold.
         {
-            'h_ranges': [(22, 46)],
-            's_range': (178, 255),
-            'h_set': 26,
-            's_fn': lambda x: x * 1.12,
-            'v_fn': lambda x: x * 0.90,
+            'h_ranges': [(20, 46)], 's_range': (165, 255), 'v_range': (50, 255),
+            'ramp': ((138, 92, 12), (232, 180, 32), (255, 232, 118)),
+            'v_lo': 68, 'v_hi': 238,
         },
-    ], protect_skin=True, protect_outline=True, outline_rgb=(32, 10, 14), rim_rgb=(255, 118, 92), rim_strength=0.36, cool_shift=-10, warm_shift=12)
+    ], protect_skin=True, protect_outline=True, outline_rgb=(32, 10, 14), rim_rgb=(255, 108, 74), rim_strength=0.30)
 
 
 def tint_xeno_goku_black(image: Image.Image) -> Image.Image:
-    """Xeno Goku Black: neon scarlet-crimson hair & blade, blood-black gi, vivid crimson sash & rose rim."""
-    return _apply_zones(image, [
+    """Xeno Goku Black (SSJ Rose 3 SDBH): pastel sakura-pink hair -> wine-rose shadow, charcoal-plum coat, crimson cuffs."""
+    return _apply_rgb_ramp_zones(image, [
+        # Rose hair -> authentic soft sakura-pink highlights & deep wine-rose shadows.
         {
-            'h_ranges': [(204, 252)],
-            's_range': (55, 255),
-            'h_set': 246,
-            's_fn': lambda x: x * 1.30,
-            'v_fn': lambda x: x * 1.06,
+            'h_ranges': [(200, 252)], 's_range': (45, 255), 'v_range': (35, 255),
+            'ramp': ((108, 26, 66), (222, 88, 148), (255, 198, 224), (255, 232, 242)),
+            'v_lo': 52, 'v_hi': 242,
         },
+        # Dark gray/black coat & tunic -> rich charcoal-plum.
         {
-            's_range': (0, 56),
-            'v_range': (40, 145),
-            'h_set': 246,
-            's_set': 52,
-            'v_fn': lambda x: x * 0.62,
+            's_range': (0, 56), 'v_range': (36, 152),
+            'ramp': ((20, 14, 28), (52, 34, 62), (98, 68, 114)),
+            'v_lo': 40, 'v_hi': 152,
         },
+        # Sash/cuffs red accents -> vivid crimson.
         {
-            'h_ranges': [(0, 18), (234, 255)],
-            's_range': (120, 255),
-            's_fn': lambda x: x * 1.24,
-            'v_fn': lambda x: x * 1.08,
+            'h_ranges': [(0, 16), (236, 255)], 's_range': (112, 255), 'v_range': (40, 255),
+            'ramp': ((106, 14, 34), (204, 34, 72), (255, 102, 138)),
+            'v_lo': 48, 'v_hi': 234,
         },
-    ], protect_skin=True, protect_outline=True, outline_rgb=(30, 10, 22), rim_rgb=(255, 110, 188), rim_strength=0.36, cool_shift=-10, warm_shift=8)
+    ], protect_skin=True, protect_outline=True, outline_rgb=(28, 10, 20), rim_rgb=(255, 148, 202), rim_strength=0.30)
 
 
 def tint_gohan_beast_max(image: Image.Image) -> Image.Image:
-    """Gohan Beast Max: platinum-crimson hair glow, royal midnight violet gi, scarlet accents & silver-red rim."""
-    return _apply_zones(image, [
+    """Gohan Beast Max (official DBS Super Hero colors!): stark ice-silver hair, deep purple gi, crimson belt, magenta rim."""
+    return _apply_rgb_ramp_zones(image, [
+        # Silver-white Beast hair -> crisp stark ice-silver (never washed pink!).
         {
-            's_range': (0, 44),
-            'v_range': (172, 255),
-            'h_set': 248,
-            's_set': 34,
-            'v_fn': lambda x: min(255, x * 1.08),
+            's_range': (0, 44), 'v_range': (160, 255),
+            'ramp': ((86, 108, 140), (174, 200, 228), (242, 248, 255)),
+            'v_lo': 148, 'v_hi': 250,
         },
+        # Piccolo purple gi -> rich royal indigo-purple.
         {
-            'h_ranges': [(174, 222)],
-            's_range': (44, 255),
-            'h_set': 198,
-            's_fn': lambda x: x * 1.20,
-            'v_fn': lambda x: x * 0.64,
+            'h_ranges': [(170, 226)], 's_range': (38, 255), 'v_range': (35, 255),
+            'ramp': ((40, 18, 84), (92, 46, 158), (148, 92, 214)),
+            'v_lo': 42, 'v_hi': 224,
         },
+        # Belt/sash -> vivid crimson-red.
         {
-            'h_ranges': [(0, 16), (234, 255)],
-            's_range': (95, 255),
-            'h_set': 250,
-            's_fn': lambda x: x * 1.28,
-            'v_fn': lambda x: x * 1.15,
+            'h_ranges': [(0, 16), (234, 255)], 's_range': (88, 255), 'v_range': (35, 255),
+            'ramp': ((118, 16, 36), (218, 36, 66), (255, 106, 134)),
+            'v_lo': 44, 'v_hi': 234,
         },
-    ], protect_skin=True, protect_outline=True, outline_rgb=(26, 12, 24), rim_rgb=(255, 152, 166), rim_strength=0.38, cool_shift=-10, warm_shift=8)
+    ], protect_skin=True, protect_outline=True, outline_rgb=(24, 12, 32), rim_rgb=(244, 104, 224), rim_strength=0.32)
 
 
 def tint_kaioken_100(image: Image.Image) -> Image.Image:
-    """Kaioken x100 Goku: fiery crimson-amber hair/aura, deep scarlet gi, blood-navy boots & solar-red rim."""
-    return _apply_zones(image, [
+    """Kaioken x100 Goku (DBZ Kaioken palette!): black-to-crimson hair, blazing orange gi, royal cobalt belt/boots."""
+    return _apply_rgb_ramp_zones(image, [
+        # Golden SSJ hair -> dark scarlet-crimson Kaioken ramp!
         {
-            'h_ranges': [(26, 58)],
-            's_range': (108, 255),
-            'h_fn': lambda x: 3 + (x - 26) * 0.35,
-            's_fn': lambda x: x * 1.26,
-            'v_fn': lambda x: x * 1.08,
+            'h_ranges': [(24, 58)], 's_range': (95, 255), 'v_range': (40, 255),
+            'ramp': ((66, 10, 16), (186, 24, 34), (255, 92, 68)),
+            'v_lo': 52, 'v_hi': 242,
         },
+        # KEEP orange gi fiery Kaioken-lit orange!
         {
-            'h_ranges': [(8, 28)],
-            's_range': (184, 255),
-            'h_set': 253,
-            's_fn': lambda x: x * 1.20,
-            'v_fn': lambda x: x * 0.78,
+            'h_ranges': [(8, 28)], 's_range': (165, 255), 'v_range': (40, 255),
+            'ramp': ((126, 34, 8), (232, 86, 18), (255, 158, 52)),
+            'v_lo': 52, 'v_hi': 238,
         },
+        # KEEP blue belt/wristbands/boots royal cobalt blue!
         {
-            'h_ranges': [(128, 182)],
-            's_range': (58, 255),
-            'h_set': 228,
-            's_fn': lambda x: x * 0.78,
-            'v_fn': lambda x: x * 0.58,
+            'h_ranges': [(128, 182)], 's_range': (55, 255), 'v_range': (35, 255),
+            'ramp': ((16, 30, 88), (34, 72, 168), (82, 128, 228)),
+            'v_lo': 42, 'v_hi': 228,
         },
-    ], protect_skin=True, protect_outline=True, outline_rgb=(36, 10, 12), rim_rgb=(255, 132, 92), rim_strength=0.40, cool_shift=-10, warm_shift=14)
+    ], protect_skin=True, protect_outline=True, outline_rgb=(36, 10, 12), rim_rgb=(255, 78, 62), rim_strength=0.34)
 
 
 def tint_void_jiren(image: Image.Image) -> Image.Image:
-    """Void Jiren: abyssal obsidian-indigo suit, cool slate-silver skin & magenta-crimson rim."""
-    return _apply_zones(image, [
+    """Void Jiren: crisp pale lavender-white skin (never black mud!), obsidian void suit with glowing crimson trim."""
+    return _apply_rgb_ramp_zones(image, [
+        # Red Pride Trooper uniform -> abyssal obsidian void suit with glowing crimson highlight edge.
         {
-            'h_ranges': [(0, 18), (228, 255)],
-            's_range': (88, 255),
-            'h_set': 194,
-            's_fn': lambda x: x * 0.88,
-            'v_fn': lambda x: x * 0.44,
+            'h_ranges': [(0, 18), (226, 255)], 's_range': (80, 255), 'v_range': (35, 255),
+            'ramp': ((16, 10, 20), (42, 18, 34), (176, 28, 64)),
+            'v_lo': 48, 'v_hi': 236,
         },
+        # Neutral skin -> crisp pale cool lavender-white.
         {
-            's_range': (0, 44),
-            'v_range': (72, 225),
-            'h_set': 162,
-            's_set': 42,
-            'v_fn': lambda x: x * 0.96,
+            's_range': (0, 44), 'v_range': (72, 255),
+            'ramp': ((142, 128, 148), (206, 194, 212), (242, 236, 246)),
+            'v_lo': 76, 'v_hi': 242,
         },
-    ], protect_skin=False, protect_outline=True, outline_rgb=(20, 12, 28), rim_rgb=(255, 118, 152), rim_strength=0.38, cool_shift=-8, warm_shift=10)
+    ], protect_skin=False, protect_outline=True, outline_rgb=(20, 10, 26), rim_rgb=(242, 56, 104), rim_strength=0.32)
 
 
 def tint_shadow_trunks(image: Image.Image) -> Image.Image:
-    """Shadow Trunks: spectral Spirit-Sword cyan hair, shadow onyx-charcoal jacket & ice-cyan rim."""
-    return _apply_zones(image, [
+    """Shadow Trunks (SSJ Rage palette!): Spirit-Sword ice-cyan hair, dark slate-navy jacket, crimson scarf."""
+    return _apply_rgb_ramp_zones(image, [
+        # Yellow SSJ hair -> luminous Spirit-Sword ice-cyan.
         {
-            'h_ranges': [(26, 58)],
-            's_range': (108, 255),
-            'h_fn': lambda x: 128 + (x - 26) * 0.45,
-            's_fn': lambda x: x * 1.22,
-            'v_fn': lambda x: x * 1.08,
+            'h_ranges': [(24, 58)], 's_range': (95, 255), 'v_range': (40, 255),
+            'ramp': ((30, 114, 162), (88, 214, 248), (208, 250, 255)),
+            'v_lo': 52, 'v_hi': 242,
         },
+        # Blue jacket -> dark slate-navy shadow jacket.
         {
-            'h_ranges': [(130, 184)],
-            's_range': (50, 255),
-            'h_set': 155,
-            's_fn': lambda x: x * 0.28,
-            'v_fn': lambda x: x * 0.44,
+            'h_ranges': [(130, 184)], 's_range': (45, 255), 'v_range': (35, 255),
+            'ramp': ((18, 26, 46), (48, 66, 98), (94, 122, 164)),
+            'v_lo': 42, 'v_hi': 224,
         },
+        # Red scarf -> bold vivid crimson scarf.
         {
-            'h_ranges': [(174, 222)],
-            's_range': (35, 255),
-            'h_set': 156,
-            's_fn': lambda x: x * 1.12,
-            'v_fn': lambda x: x * 0.72,
+            'h_ranges': [(0, 16), (232, 255)], 's_range': (88, 255), 'v_range': (35, 255),
+            'ramp': ((112, 14, 28), (208, 34, 52), (255, 92, 104)),
+            'v_lo': 44, 'v_hi': 234,
         },
-    ], protect_skin=True, protect_outline=True, outline_rgb=(12, 22, 34), rim_rgb=(112, 238, 255), rim_strength=0.40, cool_shift=10, warm_shift=-8)
+    ], protect_skin=True, protect_outline=True, outline_rgb=(12, 22, 34), rim_rgb=(112, 238, 255), rim_strength=0.32)
 
 
 TINT_FUNCS = {
@@ -593,22 +553,23 @@ MOD_FIGHTERS = [
     ('gogito', 2, 'gogito-fusion', 'gogito', ('gogetassjblue_', 'vegettossjblue_'), ((110, 242, 255), (255, 210, 77)), (110, 242, 255)),
     ('lol', 3, 'purple', '', ('vegettossjblue_',), ((198, 128, 255), (150, 92, 255)), (192, 107, 255)),
     ('ndx', 2, 'purple', '', ('gogetassjblue_',), ((198, 128, 255), (150, 92, 255)), (192, 107, 255)),
-    ('ue-vegito', 3, 'ue-vegito', 'ue-vegito', ('vegettossjblue_',), ((210, 98, 255), (160, 62, 235)), (192, 107, 255)),
+    ('ue-vegito', 3, 'ue-vegito', 'ue-vegito', ('vegettossjblue_',), ((210, 98, 255), (255, 214, 92)), (192, 107, 255)),
     ('ue-gogeta', 2, 'ue-gogeta', 'ue-gogeta', ('gogetassjblue_',), ((226, 86, 255), (255, 198, 92)), (184, 92, 255)),
-    ('black-frieza', 35, 'black-frieza', 'black-frieza', ('freeza_',), ((170, 140, 255), (96, 82, 138)), (163, 137, 255)),
-    ('golden-cooler', 41, 'golden-cooler', 'golden-cooler', ('cooler_',), ((255, 218, 88), (255, 174, 42)), (255, 210, 77)),
+    ('black-frieza', 35, 'black-frieza', 'black-frieza', ('freeza_',), ((200, 92, 255), (96, 82, 120)), (168, 72, 232)),
+    ('golden-cooler', 41, 'golden-cooler', 'golden-cooler', ('cooler_',), ((255, 224, 86), (138, 104, 242)), (248, 208, 62)),
     ('shadow-ui-goku', 1, 'shadow-ui-goku', 'shadow-ui-goku', ('gokuui_',), ((148, 218, 255), (92, 132, 255)), (153, 184, 255)),
-    ('ssj5-goku', 45, 'ssj5-goku', 'ssj5-goku', ('gokugt_',), ((242, 246, 255), (176, 194, 224)), (232, 237, 247)),
-    ('broly-ssj4-berserk', 9, 'broly-ssj4-berserk', 'broly-ssj4-berserk', ('brolyz_',), ((255, 76, 76), (255, 152, 62)), (255, 82, 82)),
-    ('xeno-goku-black', 19, 'xeno-goku-black', 'xeno-goku-black', ('gokublackrose_',), ((255, 82, 178), (255, 42, 92)), (255, 110, 199)),
-    ('gohan-beast-max', 15, 'gohan-beast-max', 'gohan-beast-max', ('gohanbeast_',), ((255, 108, 128), (242, 240, 255)), (255, 122, 122)),
-    ('kaioken-100', 18, 'kaioken-100', 'kaioken-100', ('gokussj_',), ((255, 58, 58), (255, 184, 64)), (255, 59, 59)),
-    ('void-jiren', 22, 'void-jiren', 'void-jiren', ('jiren_',), ((255, 92, 132), (144, 102, 255)), (255, 107, 107)),
-    ('shadow-trunks', 20, 'shadow-trunks', 'shadow-trunks', ('miraitrunks_',), ((84, 230, 255), (168, 248, 255)), (84, 230, 255)),
+    ('ssj5-goku', 45, 'ssj5-goku', 'ssj5-goku', ('gokugt_',), ((242, 246, 255), (242, 142, 42)), (232, 237, 247)),
+    ('broly-ssj4-berserk', 9, 'broly-ssj4-berserk', 'broly-ssj4-berserk', ('brolyz_',), ((242, 58, 42), (255, 186, 58)), (232, 58, 48)),
+    ('xeno-goku-black', 19, 'xeno-goku-black', 'xeno-goku-black', ('gokublackrose_',), ((255, 132, 192), (218, 42, 82)), (255, 110, 182)),
+    ('gohan-beast-max', 15, 'gohan-beast-max', 'gohan-beast-max', ('gohanbeast_',), ((242, 104, 224), (226, 240, 255)), (242, 104, 224)),
+    ('kaioken-100', 18, 'kaioken-100', 'kaioken-100', ('gokussj_',), ((255, 58, 58), (255, 158, 52)), (255, 59, 59)),
+    ('void-jiren', 22, 'void-jiren', 'void-jiren', ('jiren_',), ((242, 56, 104), (118, 42, 74)), (242, 56, 104)),
+    ('shadow-trunks', 20, 'shadow-trunks', 'shadow-trunks', ('miraitrunks_',), ((84, 230, 255), (224, 52, 68)), (84, 230, 255)),
 ]
 
 # Backward-compatible tuple view for tests and cross-checks.
 MOD_PORTRAITS = [(m[0], m[1], m[2], 0, 100, 100, 100) for m in MOD_FIGHTERS]
+
 
 def crop_select_tile(atlas: Image.Image, fighter_id: int) -> Image.Image:
     """Crop one 40x56 pixel portrait cell from personagem_select_sprite-sheet0.png."""
@@ -620,12 +581,9 @@ def crop_select_tile(atlas: Image.Image, fighter_id: int) -> Image.Image:
 def _add_pixel_aura(portrait: Image.Image, sparks, corner_rgb) -> Image.Image:
     """Stamp crisp 1px sel-out energy contour, pixel ki diamonds, dark rim, and 2px corner brackets."""
     c1, c2 = sparks
-    # 1px cardinal sel-out contour around the real character silhouette (separates cleanly on dark UI slots).
     out = _apply_pixel_sel_outline(portrait, c1, alpha_val=175)
     w, h = out.size
-    # Crisp 1px top-left specular rim on the portrait silhouette itself.
-    out = _apply_pixel_rim_light(out, (255, 255, 255), strength=0.22)
-    # 2x2 diamond / plus-shaped pixel ki spark clusters on empty background pixels.
+    out = _apply_pixel_rim_light(out, (255, 255, 255), strength=0.18)
     spark_coords = [
         (3, 5, c1, 240), (4, 6, c2, 200), (3, 4, (255, 255, 255), 185),
         (w - 4, 5, c2, 240), (w - 5, 7, c1, 200), (w - 4, 4, (255, 255, 255), 185),
@@ -639,13 +597,11 @@ def _add_pixel_aura(portrait: Image.Image, sparks, corner_rgb) -> Image.Image:
     for sx, sy, rgb, a in spark_coords:
         if 0 <= sx < w and 0 <= sy < h and out.getpixel((sx, sy))[3] == 0:
             out.putpixel((sx, sy), (*rgb, a))
-    # Subtle 1px top accent shimmer on empty top edge pixels + dark bottom rim for crisp arcade slot contrast.
     for x in range(3, w - 3):
         if out.getpixel((x, 0))[3] == 0:
-            out.putpixel((x, 0), (*(c1 if x < w // 2 else c2), 160))
+            out.putpixel((x, 0), (*corner_rgb, 115 if x % 2 == 0 else 75))
         if out.getpixel((x, h - 1))[3] == 0:
-            out.putpixel((x, h - 1), (8, 12, 22, 195))
-    # Crisp 2px arcade pixel corner brackets (non-destructive border framing).
+            out.putpixel((x, h - 1), (8, 8, 16, 160))
     corner = (*corner_rgb, 235)
     for cx, cy in (
         (0, 0), (1, 0), (0, 1),
@@ -666,13 +622,11 @@ def build_mod_portrait(
 ) -> Image.Image:
     tint_fn = TINT_FUNCS[mode]
     if mode == 'gogito-fusion':
-        # Real pixel-art split fusion: left half Gogeta Blue (2), right half Vegito Blue (3).
         left = tint_fn(crop_select_tile(atlas, 2)).crop((0, 0, CELL_W // 2, CELL_H))
         right = tint_fn(crop_select_tile(atlas, 3)).crop((CELL_W // 2, 0, CELL_W, CELL_H))
         out = Image.new('RGBA', (CELL_W, CELL_H), (0, 0, 0, 0))
         out.paste(left, (0, 0))
         out.paste(right, (CELL_W // 2, 0))
-        # Crisp 1px cosmic cyan-gold fusion seam in background/border pixels (keeps Gogito's face clean!).
         for y in range(CELL_H):
             seam_color = (110, 242, 255, 210) if y % 2 == 0 else (255, 210, 77, 195)
             cur = out.getpixel((CELL_W // 2, y))
@@ -681,9 +635,6 @@ def build_mod_portrait(
         return _add_pixel_aura(out, sparks, corner_rgb)
     base = tint_fn(crop_select_tile(atlas, fighter_id))
     return _add_pixel_aura(base, sparks, corner_rgb)
-
-
-FIRST_MOD_FRAME = 46
 
 
 def portrait_cell_pos(frame_id: int) -> tuple[int, int]:
@@ -704,7 +655,6 @@ def patch_select_atlas(atlas: Image.Image, portraits: list[tuple[str, Image.Imag
         tile = portrait.convert('RGBA')
         if tile.size != (CELL_W, CELL_H):
             raise ValueError(f'Mod portrait {mod_id} has size {tile.size}, expected {(CELL_W, CELL_H)}')
-        # Clear cell first so stale alpha never bleeds behind, then write exact pixels.
         out.paste(Image.new('RGBA', (CELL_W, CELL_H), (0, 0, 0, 0)), (x, y))
         out.paste(tile, (x, y))
         placed.append({'frame': frame_id, 'id': mod_id, 'x': x, 'y': y, 'w': CELL_W, 'h': CELL_H})
@@ -750,7 +700,6 @@ def build_fan_sprites(root: Path) -> tuple[dict[str, int], list[dict]]:
     output_dir = root / 'fan-sprites'
     output_dir.mkdir(exist_ok=True)
 
-    # Guard legacy fusion set (10 sheets across Gogeta Blue + Vegito Blue).
     legacy_paths = find_fighter_sheets(source_dir, LEGACY_PREFIXES)
     if len(legacy_paths) != 10:
         raise ValueError(f'Expected 10 fusion sprite sheets, found {len(legacy_paths)}')

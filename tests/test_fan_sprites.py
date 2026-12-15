@@ -165,5 +165,46 @@ class FanSpriteTests(unittest.TestCase):
         self.assertEqual(aura_p.getpixel((13, 25))[3], 175)
         self.assertEqual(aura_p.getpixel((0, 0))[3], 235)
 
+    def test_official_character_palette_accuracy(self):
+        # Black Frieza: white skin stays bright white, mid-gray armor turns obsidian, violet dome stays vivid purple.
+        frieza_img = Image.new('RGBA', (6, 3))
+        row = [(245, 246, 250, 255), (245, 246, 250, 255), (120, 120, 130, 255), (120, 120, 130, 255), (165, 92, 210, 255), (165, 92, 210, 255)]
+        frieza_img.putdata(row * 3)
+        f_out = TINT_FUNCS['black-frieza'](frieza_img)
+        self.assertEqual(f_out.getpixel((1, 1)), (245, 246, 250, 255))
+        self.assertLess(sum(f_out.getpixel((3, 1))[:3]), 200)
+        self.assertGreater(f_out.getpixel((5, 1))[2], f_out.getpixel((5, 1))[1])
+
+        # Golden Cooler: white armor turns gold (R,G >> B), purple gems stay indigo (B > R), rose skin stays pink.
+        cooler_img = Image.new('RGBA', (6, 3))
+        c_row = [(225, 228, 234, 255), (225, 228, 234, 255), (130, 82, 205, 255), (130, 82, 205, 255), (210, 124, 156, 255), (210, 124, 156, 255)]
+        cooler_img.putdata(c_row * 3)
+        c_out = TINT_FUNCS['golden-cooler'](cooler_img)
+        gold = c_out.getpixel((1, 1))
+        self.assertGreater(gold[0], 200)
+        self.assertGreater(gold[1], 180)
+        self.assertGreater(gold[0] - gold[2], 60)
+        gem = c_out.getpixel((3, 1))
+        self.assertGreater(gem[2], gem[0])
+        pink = c_out.getpixel((5, 1))
+        self.assertGreater(pink[0], pink[1])
+
+        # SSJ5 Goku: orange gi pants stay vibrant orange, dark hair lifts to bright silver-white.
+        ssj5_img = Image.new('RGBA', (4, 3))
+        s_row = [(242, 116, 20, 255), (242, 116, 20, 255), (50, 50, 58, 255), (50, 50, 58, 255)]
+        ssj5_img.putdata(s_row * 3)
+        s_out = TINT_FUNCS['ssj5-goku'](ssj5_img)
+        self.assertEqual(s_out.getpixel((1, 1)), (242, 116, 20, 255))
+        hair = s_out.getpixel((3, 1))
+        self.assertGreater(sum(hair[:3]) // 3, 140)
+
+        # Void Jiren: pale neutral skin stays light cool-gray/lavender (NOT crushed black), red suit turns dark obsidian.
+        jiren_img = Image.new('RGBA', (4, 3))
+        j_row = [(212, 210, 216, 255), (212, 210, 216, 255), (175, 28, 38, 255), (175, 28, 38, 255)]
+        jiren_img.putdata(j_row * 3)
+        j_out = TINT_FUNCS['void-jiren'](jiren_img)
+        self.assertGreater(sum(j_out.getpixel((1, 1))[:3]) // 3, 180)
+        self.assertLess(sum(j_out.getpixel((3, 1))[:3]) // 3, 85)
+
 if __name__ == '__main__':
     unittest.main()

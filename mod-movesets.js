@@ -432,11 +432,11 @@
           if (typeof beh.g === 'number' && Number.isFinite(beh.g)) orig.g = beh.g;
           savedBeh.set(beh, orig);
         }
-        if (orig.maxspeed !== undefined) beh.maxspeed = orig.maxspeed * speedMult;
-        if (orig.acc !== undefined) beh.acc = orig.acc * speedMult;
-        if (orig.dec !== undefined) beh.dec = orig.dec * decMult;
-        if (orig.jumpstrength !== undefined) beh.jumpstrength = orig.jumpstrength * ms.jump;
-        if (orig.g !== undefined) beh.g = orig.g * gravMult;
+        if (orig.maxspeed !== undefined && Number.isFinite(speedMult)) beh.maxspeed = orig.maxspeed * speedMult;
+        if (orig.acc !== undefined && Number.isFinite(speedMult)) beh.acc = orig.acc * speedMult;
+        if (orig.dec !== undefined && Number.isFinite(decMult)) beh.dec = orig.dec * decMult;
+        if (orig.jumpstrength !== undefined && Number.isFinite(ms.jump)) beh.jumpstrength = orig.jumpstrength * ms.jump;
+        if (orig.g !== undefined && Number.isFinite(gravMult)) beh.g = orig.g * gravMult;
       }
     }
 
@@ -453,12 +453,13 @@
     applyGlobalScale(runtime, 'EsferaDeKiGigante_Dano', effSphereDmg);
 
     // 3) Real per-move animation frame-data speed (attack class + signature + punch clash).
-    if (anim && typeof anim.speed === 'number' && anim.speed > 0) {
+    if (anim && typeof anim.speed === 'number' && Number.isFinite(anim.speed) && anim.speed > 0) {
       if (!savedAnims.has(anim)) savedAnims.set(anim, anim.speed);
       const classSpeed = (ms.animProfile && ms.animProfile[move.category]) || 1;
       const sigSpeed = move.signature?.speed || 1;
       const clashMult = inClash ? (ms.clashSpeed || 1) : 1;
-      anim.speed = savedAnims.get(anim) * classSpeed * sigSpeed * clashMult;
+      const nextSpeed = savedAnims.get(anim) * classSpeed * sigSpeed * clashMult;
+      if (Number.isFinite(nextSpeed) && nextSpeed > 0) anim.speed = nextSpeed;
     }
 
     lastActiveMove = {
@@ -499,7 +500,7 @@
     };
   }
 
-  if (typeof setInterval === 'function') setInterval(tick, 90);
+  if (typeof setInterval === 'function') setInterval(() => { try { tick(); } catch (_) {} }, 90);
 
   window.ZLModMovesets = {
     MOVESETS,
