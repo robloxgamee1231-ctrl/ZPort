@@ -276,7 +276,8 @@
     }
 
     // 2) Scale beam/sphere damage & knockback globals cleanly without compounding.
-    const dmgBoost = (1 + combo) * (odActive ? 1.25 : 1);
+    const ultBonus = window.ZLModCinematics?.getUltBonus?.() || 1;
+    const dmgBoost = (1 + combo) * (odActive ? 1.25 : 1) * ultBonus;
     applyGlobalScale(runtime, 'Kamehameha_Dano', (ms.beamDmg || 1) * dmgBoost);
     applyGlobalScale(runtime, 'Kamehameha_Empurrar', (ms.beamPush || 1) * (odActive ? 1.15 : 1));
     applyGlobalScale(runtime, 'EsferaDeKiGigante_Dano', (ms.sphereDmg || 1) * dmgBoost);
@@ -313,7 +314,7 @@
       : (t >= overdriveReadyAt ? `[F] ${ms.sigName}` : `[F] ${Math.ceil((overdriveReadyAt - t) / 1000)}s`);
     const dashLabel = t >= dashReadyAt ? '[R] Dash' : `[R] ${((dashReadyAt - t) / 1000).toFixed(1)}s`;
     const comboStr = combo > 0 ? ` · +${Math.round(combo * 100)}% DMG` : '';
-    span.textContent = `${info.profile.name} · ${ms.title}${comboStr} · ${odLabel} · ${dashLabel}`;
+    span.textContent = `${info.profile.name} · ${ms.title}${comboStr} · [E] Ult · ${odLabel} · ${dashLabel} · [T] Intro`;
   }
 
   function triggerOverdrive() {

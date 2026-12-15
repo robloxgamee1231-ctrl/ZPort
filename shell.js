@@ -229,14 +229,22 @@
     if (e.ctrlKey || e.altKey || e.metaKey || interactive(e.target)) return;
     try {
       const cw = frame.contentWindow;
-      if (e.code === 'KeyF' && cw?.ZLModMovesets?.triggerOverdrive?.()) { e.preventDefault(); return; }
+      if (e.code === 'KeyF') {
+        cw?.ZLModCinematics?.triggerBurst?.();
+        if (cw?.ZLModMovesets?.triggerOverdrive?.()) { e.preventDefault(); return; }
+      }
       if (e.code === 'KeyR' && cw?.ZLModMovesets?.triggerDash?.()) { e.preventDefault(); return; }
+      if (['KeyE', 'KeyX', 'KeyO', 'KeyT', 'KeyV', 'Space'].includes(e.code) &&
+          cw?.ZLModCinematics?.handleKeyDown?.(e.code)) { e.preventDefault(); return; }
       if (['Tab', 'ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD', 'Enter', 'Space', 'KeyZ', 'KeyJ'].includes(e.code) &&
           cw?.ZLInGameSelect?.handleKey?.(e.code)) { e.preventDefault(); return; }
     } catch (_) {}
     if (controller()?.keyDown(e.code)) e.preventDefault();
   });
-  window.addEventListener('keyup', e => { if (controller()?.keyUp(e.code)) e.preventDefault(); });
+  window.addEventListener('keyup', e => {
+    try { frame.contentWindow?.ZLModCinematics?.handleKeyUp?.(e.code); } catch (_) {}
+    if (controller()?.keyUp(e.code)) e.preventDefault();
+  });
   window.addEventListener('blur', () => controller()?.releaseAll());
   document.addEventListener('visibilitychange', () => { if (document.hidden) controller()?.releaseAll(); });
   document.getElementById('fullscreen').addEventListener('click', () => {
