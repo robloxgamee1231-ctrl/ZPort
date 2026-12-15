@@ -153,6 +153,7 @@ jobs:
                           'auraReady': (m.get('skinStatus') or {}).get('auraReady'),
                           'cutsceneSheet': (m.get('skinStatus') or {}).get('cutsceneSheet'),
                           't247Cur': (m.get('skinStatus') or {}).get('t247Cur'),
+                          'hudTexts': (m.get('skinStatus') or {}).get('hudTexts'),
                           't247Diag': (m.get('skinStatus') or {}).get('t247Diag') if m.get('label') == 'ssj5_gogito' else None,
                           'skinSelected': (m.get('skinStatus') or {}).get('selected'),
                       }

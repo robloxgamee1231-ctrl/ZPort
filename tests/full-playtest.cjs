@@ -334,6 +334,10 @@ async function main() {
         };
         st.t247Cur = p1Hud ? { cf: p1Hud.cur_frame, x: Math.round(p1Hud.x), y: Math.round(p1Hud.y), w: Math.round(p1Hud.width), h: Math.round(p1Hud.height), fr: fInfo(p1Hud.cur_frame) } : null;
         st.t247Diag = { 45: fInfo(45), 50: fInfo(50), 53: fInfo(53), 57: fInfo(57), 196: fInfo(196) };
+        st.hudTexts = r.types_by_index
+          .filter(t => t && Array.isArray(t.instances) && t.instances.some(i => typeof i?.text === 'string'))
+          .flatMap(t => t.instances.filter(i => typeof i.text === 'string' && i.x < 480 && i.y < 140 && i.text.trim()).map(i => ({ type: t.name, text: i.text.trim().slice(0, 32), x: Math.round(i.x), y: Math.round(i.y) })))
+          .slice(0, 8);
         return st;
       });
 

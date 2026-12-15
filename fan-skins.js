@@ -1140,28 +1140,40 @@
       .replace(/[^a-z0-9]/g, '');
   }
 
+  function setInstText(inst, nextText) {
+    if (inst.text === nextText) return false;
+    const setAct = inst.type?.plugin?.acts?.SetText;
+    if (typeof setAct === 'function') {
+      try { setAct.call(inst, nextText); return true; } catch (_) {}
+    }
+    inst.text = nextText;
+    inst.text_changed = true;
+    return true;
+  }
+
   function updateNativeNameplate(runtime, profile) {
     const textPlugin = window.cr?.plugins_?.Text;
-    if (!textPlugin || !Array.isArray(runtime?.types_by_index)) return;
+    const sfPlugin = window.cr?.plugins_?.Spritefont2;
+    if ((!textPlugin && !sfPlugin) || !Array.isArray(runtime?.types_by_index)) return;
     const layout = runtime.running_layout?.name;
     if (layout !== BATTLE_LAYOUT && layout !== SELECT_LAYOUT) return;
     const baseNeedle = profile?.baseLabel ? profile.baseLabel.toLowerCase() : '';
     const baseNorm = profile?.baseLabel ? normName(profile.baseLabel) : '';
     for (const type of runtime.types_by_index) {
-      if (!type || type.plugin !== textPlugin || !Array.isArray(type.instances)) continue;
+      if (!type || (type.plugin !== textPlugin && type.plugin !== sfPlugin) || !Array.isArray(type.instances)) continue;
       for (const inst of type.instances) {
         if (!inst || typeof inst.text !== 'string') continue;
         if (!savedTexts.has(inst)) savedTexts.set(inst, inst.text);
         const orig = savedTexts.get(inst);
         if (!profile || !profile.formIdx) {
-          if (inst.text !== orig) { inst.text = orig; inst.text_changed = true; runtime.redraw = true; }
+          if (setInstText(inst, orig)) runtime.redraw = true;
           continue;
         }
         // Only swap P1 side nameplate (left half of screen in battle) so P2's mirror name stays untouched!
         if (layout === BATTLE_LAYOUT && typeof inst.x === 'number' && inst.x >= 480) continue;
         const origLow = orig.trim().toLowerCase();
         if ((baseNeedle && origLow === baseNeedle) || (baseNorm && normName(orig) === baseNorm)) {
-          if (inst.text !== profile.name) { inst.text = profile.name; inst.text_changed = true; runtime.redraw = true; }
+          if (setInstText(inst, profile.name)) runtime.redraw = true;
         }
       }
     }
