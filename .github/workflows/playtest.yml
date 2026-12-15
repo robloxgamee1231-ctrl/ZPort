@@ -1,0 +1,97 @@
+name: Live Browser Playtest
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  playtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Python build deps
+        run: python -m pip install -r requirements.txt
+      - name: Install Playwright & Chromium
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Build full game
+        run: python build.py --full-quality
+      - name: Run full live Chromium playtest
+        run: |
+          python serve.py --port 8004 &
+          SERVER_PID=$!
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8004/index.html >/dev/null; then break; fi
+            sleep 1
+          done
+          mkdir -p /tmp/playtest
+          PLAYTEST_OUT=/tmp/playtest GAME_URL=http://127.0.0.1:8004/ node tests/full-playtest.cjs || true
+          kill $SERVER_PID || true
+      - name: Build compact JPEG contact sheets and emit base64 screenshots
+        run: |
+          python - <<'PY'
+          import base64, json
+          from pathlib import Path
+          from PIL import Image, ImageDraw
+
+          out = Path('/tmp/playtest')
+          sheets = [
+              ('sheet1_menu_select', [
+                  '01_menu_inicial.png', '02_select_vanilla.png',
+                  '03_select_ssj5_gogito.png', '04_select_ssj5_gokugt.png',
+              ]),
+              ('sheet2_ssj5_gokugt', [
+                  'ssj5_gokugt_intro.png', 'ssj5_gokugt_idle.png',
+                  'ssj5_gokugt_charge.png', 'ssj5_gokugt_p.png',
+              ]),
+              ('sheet3_ssj5_gogito', [
+                  'ssj5_gogito_intro.png', 'ssj5_gogito_idle.png',
+                  'ssj5_gogito_charge.png', 'ssj5_gogito_e.png',
+              ]),
+              ('sheet4_showcase', [
+                  'gogito_fusion_intro.png', 'gogito_potara_idle.png',
+                  'mui_ego_gogeta_idle.png', 'true_mui_goku_idle.png',
+              ]),
+          ]
+          for sname, files in sheets:
+              canvas = Image.new('RGB', (960, 540), (14, 18, 30))
+              d = ImageDraw.Draw(canvas)
+              any_found = False
+              for idx, fn in enumerate(files):
+                  p = out / fn
+                  gx, gy = (idx % 2) * 480, (idx // 2) * 270
+                  if p.is_file():
+                      any_found = True
+                      im = Image.open(p).convert('RGB').resize((480, 270), Image.Resampling.LANCZOS)
+                      canvas.paste(im, (gx, gy))
+                      d.rectangle((gx, gy, gx + 210, gy + 18), fill=(8, 12, 22))
+                      d.text((gx + 5, gy + 4), fn.replace('.png', ''), fill=(110, 242, 255))
+                  else:
+                      d.text((gx + 16, gy + 120), f'MISSING: {fn}', fill=(255, 110, 110))
+              if not any_found:
+                  continue
+              jp = out / f'{sname}.jpg'
+              canvas.save(jp, format='JPEG', quality=68, optimize=True)
+              b64 = base64.b64encode(jp.read_bytes()).decode('ascii')
+              print(f'PLAYTEST_JPEG_BEGIN:{sname}:{jp.stat().st_size}')
+              for i in range(0, len(b64), 1000):
+                  print(f'B64:{sname}:' + b64[i:i+1000])
+              print(f'PLAYTEST_JPEG_END:{sname}')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playtest-screenshots
+          path: /tmp/playtest/
+          retention-days: 7

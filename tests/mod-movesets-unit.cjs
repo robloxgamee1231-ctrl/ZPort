@@ -123,23 +123,50 @@ assert.ok(beh.maxspeed > 120);
 assert.ok(runtime.all_global_vars[0].data > 20);
 assert.ok(anim.speed > 10);
 
-// 4) [E] fires ONLY the character's own real animation chain + native combat tap (ZERO spawned overlay FX!)
+// 4) [E] fires ONLY the character's own real animation chain without conflicting KeyK tap (ZERO fake FX!)
 assert.equal(sandbox.ZLModMovesets.handleKey('KeyE'), true);
-assert.equal(tappedKeys[0], 'KeyK');
+assert.equal(tappedKeys.length, 0, 'Must NOT fire conflicting KeyK tap that cancels custom animation');
 assert.equal(playedAnims[0], ms1.signatures[0].anim);
 assert.equal(spawnedInstances.length, 0, 'Must NOT spawn fake overlay FX instances on [E]');
-// Advance scheduled chain timer (skip 90ms keyUp tap release timer) to prove _Pt2 / _Final plays automatically!
+// Advance scheduled chain timer to prove _Pt2 / _Final plays automatically!
 const nextStep = scheduled.find(s => s.ms >= 150 && s.ms <= 300);
 assert.ok(nextStep, 'Multi-stage chain should schedule next animation part');
 nextStep.fn();
 assert.ok(playedAnims.some(a => /_Final$/.test(a)), 'Multi-stage chain must advance to _Final');
 
-// 5) [T] triggers the fighter's own real Ultimate chain + native KeyP tap + micro hitstop pulse (zero fake FX)
+// 5) [T] triggers the fighter's own real Ultimate chain + micro hitstop pulse (zero fake FX)
 assert.equal(sandbox.ZLModMovesets.handleKey('KeyT'), true);
-assert.ok(tappedKeys.includes('KeyP'));
 assert.equal(runtime.timescale, 0.35);
+assert.equal(sandbox.ZLModMovesets.isHitstopActive(), true);
+// Firing a second pulse while in hitstop must NEVER trap timescale at 0.35!
+const restoreTimer = scheduled[scheduled.length - 1];
+assert.ok(restoreTimer, 'Hitstop must schedule restore timer');
+restoreTimer.fn();
+assert.equal(sandbox.ZLModMovesets.isHitstopActive(), false);
+assert.equal(runtime.timescale, 1, 'Timescale must restore to base speed after hitstop');
 assert.equal(spawnedInstances.length, 0, 'Must NOT spawn fake overlay FX instances on [T]');
 assert.equal(sandbox.ZLModMovesets.activeFxCount(), 0);
+
+// 5b) formIdx 4..6 must NOT be clamped to 3!
+const ms3 = sandbox.ZLModMovesets.buildMovesetFromProfile(Object.assign({}, activeProfile, { id: 'f2-m3', formIdx: 3 }));
+const ms4 = sandbox.ZLModMovesets.buildMovesetFromProfile(Object.assign({}, activeProfile, { id: 'f2-m4', formIdx: 4 }));
+assert.ok(ms4.comboCap > ms3.comboCap, 'formIdx 4 must scale past formIdx 3');
+
+// 5c) BLOQUEAR_CONTROLES === 1 blocks [E]/[R]/[T] so intros/KO cannot be broken
+runtime.all_global_vars.push({ name: 'BLOQUEAR_CONTROLES', data: 1 });
+assert.equal(sandbox.ZLModMovesets.handleKey('KeyR'), false);
+runtime.all_global_vars.pop();
+
+// 5d) Switching back to original cleanly restores mutated behavior speeds & anim speeds!
+const savedMax = beh.maxspeed;
+const savedAnimSpd = anim.speed;
+assert.ok(savedMax > 120 && savedAnimSpd > 10);
+const origProf = activeProfile;
+activeProfile = null;
+sandbox.ZLModMovesets.tick();
+assert.equal(beh.maxspeed, 100, 'maxspeed must restore to vanilla on original');
+assert.equal(anim.speed, 10, 'anim.speed must restore to vanilla on original');
+activeProfile = origProf;
 
 // 6) Verify strict per-fighter isolation: if Jogador switches to Goku (1), Gogeta's f2-m1 moveset does NOT fire!
 runtime.all_global_vars.push({ name: 'Jogador', data: 1 });

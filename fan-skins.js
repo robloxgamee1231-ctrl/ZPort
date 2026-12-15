@@ -349,9 +349,9 @@
     const a1 = Array.isArray(profile.aura1) ? profile.aura1 : [132, 224, 255];
     const a2 = Array.isArray(profile.aura2) ? profile.aura2 : [82, 138, 255];
     const fx = profile.fx || 'sparks';
-    const W = 48, H = 64;
+    const W = 64, H = 80;
     const frames = [];
-    for (let f = 0; f < 4; f++) {
+    for (let f = 0; f < 6; f++) {
       try {
         const canvas = document.createElement('canvas');
         canvas.width = W; canvas.height = H;
@@ -359,71 +359,87 @@
         if (!ctx || typeof ctx.getImageData !== 'function' || typeof ctx.putImageData !== 'function') return null;
         const imgData = ctx.getImageData(0, 0, W, H);
         const d = imgData.data;
-        const phase = f * 1.5707963;
-        const cx = W * 0.5, cy = H * 0.56;
+        const phase = f * 1.0471975;
+        const cx = W * 0.5, cy = H * 0.58;
         for (let y = 0; y < H; y++) {
-          const ny = (y - cy) / (H * 0.44);
+          const ny = (y - cy) / (H * 0.45);
           const heightBias = 1 - y / (H - 1);
           for (let x = 0; x < W; x++) {
             const nx = (x - cx) / (W * 0.42);
             const dist = Math.sqrt(nx * nx + ny * ny);
+            const ang = Math.atan2(ny, nx);
             const idx = (y * W + x) * 4;
-            // Roaring pixel-art DBZ flame silhouette tapering upward behind the fighter
-            const taper = 0.72 + (1 - heightBias) * 0.42;
-            const wave = Math.sin(x * 0.58 + phase + y * 0.19) * 0.14
-              + Math.sin(x * 1.15 - y * 0.28 + phase * 1.7) * 0.09
-              + Math.cos(y * 0.36 - phase) * 0.05;
-            const edge = taper + wave - dist;
-            if (edge <= 0 || heightBias > 0.96 || y > H - 2) {
+            // Sharp upward cel-shaded DBZ flame tongues tapering cleanly into jagged points
+            const spikes = Math.pow(Math.max(0, Math.abs(Math.sin(ang * 4.5 + phase * 0.9))), 1.5) * 0.24
+              + Math.sin(x * 0.65 + phase * 1.3 + y * 0.16) * 0.10
+              + Math.sin(x * 1.35 - y * 0.30 + phase * 2.1) * 0.07;
+            const taper = 0.66 + (1 - heightBias) * 0.46;
+            const edge = taper + spikes - dist;
+            if (edge <= 0 || heightBias > 0.97 || y > H - 2) {
               d[idx + 3] = 0;
               continue;
             }
-            const fadeTop = Math.min(1, (0.96 - heightBias) * 5.0);
-            const fadeBot = Math.min(1, (H - 1 - y) * 0.14);
+            const fadeTop = Math.min(1, (0.97 - heightBias) * 6.5);
+            const fadeBot = Math.min(1, (H - 1 - y) * 0.22);
             const fade = Math.max(0, Math.min(1, fadeTop * fadeBot));
-            if (edge > 0.38) {
-              // Inner hot aura core (aura1 lifted toward white)
-              const hot = Math.min(1, (edge - 0.38) * 1.6);
-              d[idx] = Math.min(255, Math.round(a1[0] + (255 - a1[0]) * hot * 0.55));
-              d[idx + 1] = Math.min(255, Math.round(a1[1] + (255 - a1[1]) * hot * 0.55));
-              d[idx + 2] = Math.min(255, Math.round(a1[2] + (255 - a1[2]) * hot * 0.55));
-              d[idx + 3] = Math.round(fade * (165 + hot * 45));
-            } else if (edge > 0.16) {
+            if (edge > 0.34) {
+              // Crisp white-hot inner anime ki core
+              const hot = Math.min(1, (edge - 0.34) * 2.2);
+              d[idx] = Math.min(255, Math.round(a1[0] + (255 - a1[0]) * (0.28 + hot * 0.60)));
+              d[idx + 1] = Math.min(255, Math.round(a1[1] + (255 - a1[1]) * (0.28 + hot * 0.60)));
+              d[idx + 2] = Math.min(255, Math.round(a1[2] + (255 - a1[2]) * (0.28 + hot * 0.60)));
+              d[idx + 3] = Math.round(fade * (205 + hot * 45));
+            } else if (edge > 0.13) {
+              // Vibrant cel-shaded mid flame band
               d[idx] = a1[0]; d[idx + 1] = a1[1]; d[idx + 2] = a1[2];
-              d[idx + 3] = Math.round(fade * 145);
+              d[idx + 3] = Math.round(fade * 192);
             } else {
+              // Crisp outer form-colored rim band
               d[idx] = a2[0]; d[idx + 1] = a2[1]; d[idx + 2] = a2[2];
-              d[idx + 3] = Math.round(fade * (edge / 0.16) * 130);
+              d[idx + 3] = Math.round(fade * (edge / 0.13) * 180);
             }
           }
         }
+        // Subtle glowing ground shockwave ring beneath the fighter's boots
+        for (let s = 0; s < 32; s++) {
+          const t0 = (s / 32) * Math.PI * 2;
+          const t1 = ((s + 1) / 32) * Math.PI * 2;
+          const rx = 20 + (f % 3) * 1.8;
+          drawAuraSegment(d, W, H, cx + Math.cos(t0) * rx, H - 5 + Math.sin(t0) * 2.8,
+            cx + Math.cos(t1) * rx, H - 5 + Math.sin(t1) * 2.8, a1, 185, a2);
+        }
         if (fx === 'lightning') {
-          const j = (f % 2) * 2 - 1;
-          drawAuraSegment(d, W, H, 8 + f, 14, 13, 24 + j, [255, 255, 255], 235, a1);
-          drawAuraSegment(d, W, H, 13, 24 + j, 7, 36, [255, 255, 255], 225, a1);
-          drawAuraSegment(d, W, H, W - 9 - f, 18, W - 14, 29 - j, [255, 255, 255], 235, a1);
-          drawAuraSegment(d, W, H, W - 14, 29 - j, W - 8, 42, [255, 255, 255], 225, a1);
+          const j = (f % 2) * 3 - 1.5;
+          drawAuraSegment(d, W, H, 10 + f, 14, 17, 29 + j, [255, 255, 255], 245, a1);
+          drawAuraSegment(d, W, H, 17, 29 + j, 8, 45, [255, 255, 255], 240, a2);
+          drawAuraSegment(d, W, H, W - 11 - f, 18, W - 18, 34 - j, [255, 255, 255], 245, a1);
+          drawAuraSegment(d, W, H, W - 18, 34 - j, W - 10, 52, [255, 255, 255], 240, a2);
         } else if (fx === 'halo') {
-          const hx = W * 0.5, hy = 8.5 + (f % 2) * 0.6;
-          for (let s = 0; s < 24; s++) {
-            const t0 = (s / 24) * Math.PI * 2;
-            const t1 = ((s + 1) / 24) * Math.PI * 2;
-            const col = Math.sin(t0) > 0 ? [255, 252, 204] : [255, 210, 56];
-            drawAuraSegment(d, W, H, hx + Math.cos(t0) * 11, hy + Math.sin(t0) * 2.8,
-              hx + Math.cos(t1) * 11, hy + Math.sin(t1) * 2.8, col, 245, [255, 188, 42]);
+          const hx = W * 0.5, hy = 9.5 + (f % 2) * 0.8;
+          for (let s = 0; s < 28; s++) {
+            const t0 = (s / 28) * Math.PI * 2;
+            const t1 = ((s + 1) / 28) * Math.PI * 2;
+            const col = Math.sin(t0) > 0 ? [255, 252, 210] : [255, 214, 58];
+            drawAuraSegment(d, W, H, hx + Math.cos(t0) * 14, hy + Math.sin(t0) * 3.4,
+              hx + Math.cos(t1) * 14, hy + Math.sin(t1) * 3.4, col, 250, [255, 192, 46]);
           }
         }
-        // Rising pixel ki embers
-        const sparks = [[7, 46 - f * 7], [W - 9, 50 - f * 6], [14, 22 - ((f * 5) % 14)], [W - 15, 26 - ((f * 4) % 14)]];
+        // Rising pixel ki streaks & embers
+        const sparks = [
+          [9, 62 - f * 8], [W - 11, 66 - f * 7], [18, 32 - ((f * 6) % 20)],
+          [W - 19, 36 - ((f * 5) % 20)], [24 + (f % 4) * 3, 72 - f * 9],
+        ];
         for (const [sx0, sy0] of sparks) {
           const sx = Math.max(1, Math.min(W - 2, sx0));
-          const sy = Math.max(1, Math.min(H - 2, sy0));
+          const sy = Math.max(2, Math.min(H - 2, sy0));
           const si = (sy * W + sx) * 4;
-          d[si] = 255; d[si + 1] = 255; d[si + 2] = 255; d[si + 3] = 235;
-          for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
-            const ni = ((sy + dy) * W + (sx + dx)) * 4;
-            if (d[ni + 3] < 160) {
-              d[ni] = a1[0]; d[ni + 1] = a1[1]; d[ni + 2] = a1[2]; d[ni + 3] = 175;
+          d[si] = 255; d[si + 1] = 255; d[si + 2] = 255; d[si + 3] = 245;
+          for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1], [0, -2]]) {
+            const ny = sy + dy, nx = sx + dx;
+            if (ny < 0 || ny >= H || nx < 0 || nx >= W) continue;
+            const ni = (ny * W + nx) * 4;
+            if (d[ni + 3] < 175) {
+              d[ni] = a1[0]; d[ni + 1] = a1[1]; d[ni + 2] = a1[2]; d[ni + 3] = 190;
             }
           }
         }
@@ -458,7 +474,7 @@
     const frames = getAuraFrames(profile);
     if (!frames || !frames.length) return;
     const now = Date.now();
-    const frameIdx = Math.floor(now / 95) % frames.length;
+    const frameIdx = Math.floor(now / 78) % frames.length;
     const rec = frames[frameIdx];
     if (rec.failed) return;
     if (!rec.texture) {
@@ -475,15 +491,16 @@
     const spanW = Math.max(Math.abs(q.trx - q.tlx), Math.abs(q.brx - q.blx), Math.abs(instance.width || 0));
     const spanH = Math.max(Math.abs(q.bly - q.tly), Math.abs(q.bry - q.try_), Math.abs(instance.height || 0));
     if (!(spanW > 4 && spanH > 4)) return;
-    const pulse = 1 + 0.04 * Math.sin(now * 0.011);
-    const hw = spanW * 0.78 * pulse;
-    const hh = spanH * 0.74 * pulse;
-    const yLift = spanH * 0.09;
-    const alpha = Math.min(0.32, (instance.opacity ?? 1) * (0.22 + 0.08 * Math.sin(now * 0.015)));
+    const pulse = 1 + 0.05 * Math.sin(now * 0.014);
+    const hw = spanW * 0.84 * pulse;
+    const hh = spanH * 0.79 * pulse;
+    const yLift = spanH * 0.10;
+    const alpha = Math.min(0.54, (instance.opacity ?? 1) * (0.38 + 0.12 * Math.sin(now * 0.018)));
     try {
       glw.setTexture(rec.texture);
       glw.setOpacity(alpha);
       glw.quad(cx - hw, cy - hh - yLift, cx + hw, cy - hh - yLift, cx + hw, cy + hh - yLift, cx - hw, cy + hh - yLift);
+      glw.setOpacity(instance.opacity ?? 1);
     } catch (_) {}
   }
 
@@ -492,12 +509,12 @@
     const frames = getAuraFrames(profile);
     if (!frames || !frames.length) return;
     const now = Date.now();
-    const rec = frames[Math.floor(now / 95) % frames.length];
-    const w = Math.abs(instance.width || 64) * 1.54;
-    const h = Math.abs(instance.height || 80) * 1.44;
+    const rec = frames[Math.floor(now / 78) % frames.length];
+    const w = Math.abs(instance.width || 64) * 1.66;
+    const h = Math.abs(instance.height || 80) * 1.56;
     const oldAlpha = ctx.globalAlpha;
     try {
-      ctx.globalAlpha = (oldAlpha ?? 1) * 0.24;
+      ctx.globalAlpha = (oldAlpha ?? 1) * 0.42;
       ctx.drawImage(rec.source, instance.x - w * 0.5, instance.y - h * 0.62, w, h);
     } catch (_) {}
     finally { ctx.globalAlpha = oldAlpha; }
@@ -821,8 +838,8 @@
       activeCutsceneSheet = bakedCut;
       const bent = queueBakedTex(bakedCut, instance?.runtime?.glwrap);
       if (bent?.ready) return bent;
-      if (bent?.failed) return buildDynamicCutsceneEntry(profile, animName, instance.runtime);
-      return null;
+      // Never flash original vanilla t267 frame while baked cutscene sheet is still loading!
+      return buildDynamicCutsceneEntry(profile, animName, instance.runtime);
     }
     // Replace original vanilla cutscene with a crisp custom anime slash cut-in for ANY modded fighter!
     return buildDynamicCutsceneEntry(profile, animName, instance.runtime);
