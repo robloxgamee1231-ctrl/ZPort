@@ -27,9 +27,11 @@
   const originalTrigger = cr.runtime.prototype.trigger;
   cr.runtime.prototype.trigger = function (condition, instance, value) {
     if (releasingKeyboardTap) {
-      const touch = cr.plugins_.Touch.prototype.cnds;
-      if (condition === touch.OnDoubleTapGesture) condition = touch.OnTapGesture;
-      else if (condition === touch.OnDoubleTapGestureObject) condition = touch.OnTapGestureObject;
+      const touch = cr.plugins_?.Touch?.prototype?.cnds;
+      if (touch) {
+        if (condition === touch.OnDoubleTapGesture) condition = touch.OnTapGesture;
+        else if (condition === touch.OnDoubleTapGestureObject) condition = touch.OnTapGestureObject;
+      }
     }
     return originalTrigger.call(this, condition, instance, value);
   };
@@ -68,10 +70,19 @@
       if (!overlaps) { candidate = {x, y}; break findPoint; }
     }
     if (!candidate) return null;
-    const cx = inst.layer.layerToCanvas(candidate.x, candidate.y, true);
-    const cy = inst.layer.layerToCanvas(candidate.x, candidate.y, false);
+    let cx = inst.layer.layerToCanvas(candidate.x, candidate.y, true);
+    let cy = inst.layer.layerToCanvas(candidate.x, candidate.y, false);
     const canvas = hud.runtime.canvas;
     const rect = canvas.getBoundingClientRect();
+    // Convert backing-store pixels back to CSS pixels when HD/UHD/Retina DPR scaling is active.
+    if (rect.width > 0 && rect.height > 0 && canvas.width > 0 && canvas.height > 0) {
+      const probe0 = inst.layer.layerToCanvas(0, 290, true);
+      const probe1 = inst.layer.layerToCanvas(542, 290, true);
+      if (Number.isFinite(probe1 - probe0) && Math.abs(probe1 - probe0) > rect.width * 0.6) {
+        cx *= rect.width / canvas.width;
+        cy *= rect.height / canvas.height;
+      }
+    }
     if (![cx, cy, rect.left, rect.top, rect.width, rect.height].every(Number.isFinite) ||
         cx < 0 || cy < 0 || cx >= rect.width || cy >= rect.height) return null;
     return {canvas, x: rect.left + cx, y: rect.top + cy};

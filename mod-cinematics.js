@@ -536,7 +536,7 @@
   function triggerIntro(opts) { return startSequence('intro', opts); }
   function triggerUltimate(opts) { return startSequence('ultimate', opts); }
   function triggerVictory(opts) { return startSequence('victory', opts); }
-  function triggerBurst(opts) { return startSequence('burst', { force: true, ...(opts || {}) }); }
+  function triggerBurst(opts) { return startSequence('burst', opts || {}); }
 
   // ---- Crisp Pixel-Art Drawing Primitives (542x290 arcade buffer) ----
   function pxRect(ctx, x, y, w, h, color, alpha = 1) {
@@ -677,71 +677,63 @@
     ctx.restore();
   }
 
-  function drawIntro(ctx, cur, runtime, p) {
-    const { player } = getFighters(runtime);
-    const pos = toFxPoint(runtime, player, 150, 212);
+  function drawIntro(ctx, cur) {
+    // Rock-still pixel-art intro box ONLY — zero motion, fading, shaking, background tint, lightning, or clutter.
     const { cine, modId, profile } = cur;
-    const tSec = (now() - cur.startAt) / 1000;
-    const fade = p < 0.14 ? p / 0.14 : (p > 0.82 ? (1 - p) / 0.18 : 1);
+    const h = 48;
+    const x = 18;
+    const y = FX_H - 60;
+    const w = FX_W - 36;
+    const pCol = cine.primary || '#6ef2ff';
+    const sCol = cine.secondary || '#ffd24d';
 
-    // Subtle dark stage tint so the aura pops
-    pxRect(ctx, 0, 0, FX_W, FX_H, '#050914', 0.34 * fade);
+    ctx.save();
+    ctx.globalAlpha = 1;
+    // Outer dark pixel sel-out frame
+    ctx.fillStyle = '#090d18';
+    ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
+    // Solid opaque arcade box interior
+    ctx.fillStyle = '#0d1424';
+    ctx.fillRect(x, y, w, h);
+    // Crisp 2px primary pixel border
+    ctx.fillStyle = pCol;
+    ctx.fillRect(x, y, w, 2);
+    ctx.fillRect(x, y + h - 2, w, 2);
+    ctx.fillRect(x, y, 2, h);
+    ctx.fillRect(x + w - 2, y, 2, h);
+    // Crisp 2px secondary pixel corner caps (stationary)
+    ctx.fillStyle = sCol;
+    ctx.fillRect(x, y, 6, 2); ctx.fillRect(x, y, 2, 6);
+    ctx.fillRect(x + w - 6, y, 6, 2); ctx.fillRect(x + w - 2, y, 2, 6);
+    ctx.fillRect(x, y + h - 2, 6, 2); ctx.fillRect(x, y + h - 6, 2, 6);
+    ctx.fillRect(x + w - 6, y + h - 2, 6, 2); ctx.fillRect(x + w - 2, y + h - 6, 2, 6);
 
-    // Unique per-fighter start animation choreography
-    if (cine.introStyle === 'fusion-split') {
-      drawLightningBolt(ctx, pos.x - 105, 0, pos.x, pos.y - 24, cine.primary, tSec * 11, 3);
-      drawLightningBolt(ctx, pos.x + 105, 0, pos.x, pos.y - 24, cine.secondary, tSec * 13 + 2, 3);
-      const colW = Math.round(32 + Math.sin(p * Math.PI) * 34);
-      pxRect(ctx, pos.x - colW, 0, colW, FX_H, cine.primary, 0.28 * fade);
-      pxRect(ctx, pos.x, 0, colW, FX_H, cine.secondary, 0.28 * fade);
-      if (p > 0.30 && p < 0.48) pxRect(ctx, 0, 0, FX_W, FX_H, '#ffffff', (0.48 - p) * 2.8);
-    } else if (cine.introStyle === 'imperial-flash') {
-      pxRect(ctx, 0, 0, FX_W, FX_H, '#07040f', 0.55 * fade);
-      pxRect(ctx, pos.x - 42, pos.y - 38, 84, 2, cine.secondary, fade);
-      pxRect(ctx, pos.x - 16, pos.y - 42, 32, 10, cine.primary, 0.65 * fade);
-      drawShockRing(ctx, pos.x, pos.y - 10, 20 + p * 185, 8 + p * 44, cine.primary, 0.85 * fade, 3);
-    } else if (cine.introStyle === 'scythe-rift' || cine.introStyle === 'eclipse-slash') {
-      ctx.save();
-      ctx.globalAlpha = 0.88 * fade;
-      ctx.strokeStyle = cine.primary;
-      ctx.lineWidth = Math.max(2, Math.round(14 * Math.sin(p * Math.PI)));
-      ctx.beginPath();
-      ctx.moveTo(pos.x - 110, pos.y - 110);
-      ctx.lineTo(pos.x + 140, pos.y + 40);
-      ctx.stroke();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.restore();
-    } else if (cine.introStyle === 'kaioken-triple') {
-      const pulse = 1 + (Math.floor(p * 6) % 3) * 0.45;
-      drawAura(ctx, pos.x, pos.y, cine, tSec * 1.6, pulse);
-      pxRect(ctx, 0, 0, FX_W, FX_H, cine.primary, 0.16 * (Math.floor(p * 6) % 2));
-    } else if (cine.introStyle === 'berserk-quake' || cine.introStyle === 'gravity-slam') {
-      const pillarW = Math.round(28 + Math.sin(p * Math.PI) * 52);
-      pxRect(ctx, pos.x - pillarW / 2, 0, pillarW, FX_H, cine.primary, 0.36 * fade);
-      drawLightningBolt(ctx, pos.x - 45, FX_H, pos.x - 10, 0, cine.secondary, tSec * 9, 2);
-      drawLightningBolt(ctx, pos.x + 45, FX_H, pos.x + 10, 0, cine.primary, tSec * 10 + 4, 2);
-    } else {
-      const colW = Math.round(18 + Math.sin(p * Math.PI) * 40);
-      pxRect(ctx, pos.x - colW / 2, 0, colW, FX_H, cine.primary, 0.30 * fade);
-      drawShockRing(ctx, pos.x, pos.y - 4, 20 + p * 120, 6 + p * 22, cine.secondary, 0.72 * fade, 2);
+    // Framed pixel-art portrait inside the box (no overhang, no bounce)
+    const boxX = x + 6;
+    const boxY = y + 4;
+    ctx.fillStyle = '#070b14';
+    ctx.fillRect(boxX, boxY, 32, 40);
+    ctx.fillStyle = sCol;
+    ctx.fillRect(boxX, boxY, 32, 1);
+    ctx.fillRect(boxX, boxY + 39, 32, 1);
+    ctx.fillRect(boxX, boxY, 1, 40);
+    ctx.fillRect(boxX + 31, boxY, 1, 40);
+    const entry = loadPortrait(modId);
+    if (entry?.ready) {
+      ctx.drawImage(entry.img, 0, 0, 40, 56, boxX + 2, boxY + 2, 28, 36);
     }
 
-    drawAura(ctx, pos.x, pos.y, cine, tSec, 1.15);
-    drawShockRing(ctx, pos.x, pos.y, 18 + p * 95, 5 + p * 18, cine.primary, 0.8 * fade, 2);
-
-    // Classic arcade intro title strip near bottom
-    drawBanner(
-      ctx,
-      loadPortrait(modId),
-      `${profile.name.toUpperCase()} — ${cine.introName}`,
-      cine.introQuote,
-      cine.primary,
-      cine.secondary,
-      FX_H - 58,
-      Math.min(1, fade * 1.15)
-    );
+    // Crisp stationary fighter nameplate, intro title, and quote
+    const tx = boxX + 42;
+    ctx.font = 'bold 13px monospace';
+    ctx.fillStyle = '#05080f';
+    ctx.fillText(`${profile.name.toUpperCase()} — ${cine.introName}`, tx + 1, y + 20);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(`${profile.name.toUpperCase()} — ${cine.introName}`, tx, y + 19);
+    ctx.font = 'bold 9px monospace';
+    ctx.fillStyle = pCol;
+    ctx.fillText(cine.introQuote, tx, y + 35);
+    ctx.restore();
   }
 
   function drawUltimateAttack(ctx, cur, runtime, pAttack) {
@@ -993,8 +985,10 @@
         fxCanvas.style.transform = '';
       }
     } else if (state.kind === 'intro') {
-      drawIntro(ctx, state, runtime, p);
+      if (fxCanvas) fxCanvas.style.transform = '';
+      drawIntro(ctx, state);
     } else if (state.kind === 'victory') {
+      if (fxCanvas) fxCanvas.style.transform = '';
       drawVictory(ctx, state, runtime, p);
     } else if (state.kind === 'burst' && player) {
       const pos = toFxPoint(runtime, player, 180, 200);
@@ -1120,15 +1114,17 @@
 
   function handleKeyDown(code) {
     if (code === 'Space') {
-      chargingKi = true;
-      if (!rafId && typeof requestAnimationFrame === 'function') rafId = requestAnimationFrame(loop);
+      const runtime = window.cr_getC2Runtime?.();
+      if (activeInfo() && runtime?.running_layout?.name === BATTLE_LAYOUT) {
+        chargingKi = true;
+        if (!rafId && typeof requestAnimationFrame === 'function') rafId = requestAnimationFrame(loop);
+      }
       return false; // Let Construct 2 keep native Spacebar Ki Charge!
     }
     if (code === 'KeyE' || code === 'KeyX') return triggerUltimate();
     if (code === 'KeyO') { triggerUltimate(); return false; } // Fire BOTH native Ultimate & custom cut-in!
     if (code === 'KeyT') return triggerIntro();
     if (code === 'KeyV') return triggerVictory();
-    if (code === 'KeyF') { triggerBurst(); return false; }
     return false;
   }
 

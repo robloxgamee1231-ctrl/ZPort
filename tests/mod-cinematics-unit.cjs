@@ -118,15 +118,30 @@ for (const [id, c] of Object.entries(api.CINEMATICS)) {
   assert.ok(c.winQuote && c.t267Filter && c.introSound && c.ultSound && c.winSound, `${id} missing victory/audio/filter`);
 }
 
-// 1) Entering Cena De Luta auto-plays fighter's Start Animation + fusion SFX
+// 1) Entering Cena De Luta auto-plays fighter's STILL intro box ONLY — zero motion, zero extra effects!
 runtime.running_layout.name = 'Cena De Luta';
+let strokeCount = 0;
+let ellipseCount = 0;
+mockCtx.stroke = () => { strokeCount++; };
+mockCtx.ellipse = () => { ellipseCount++; };
 api.tick();
 assert.equal(api.getState().kind, 'intro');
 assert.ok(playedSounds.includes('media/gogetafusiondancesound.ogg'));
 assert.ok(drawOps.some(op => op.includes('FUSION BORN')));
+assert.equal(strokeCount, 0); // no lightning/slash strokes during intro
+assert.equal(ellipseCount, 0); // no shockwave rings during intro
+assert.equal(fxCanvas.style.transform || '', ''); // no shake/transform during intro
+const frame1Ops = drawOps.slice();
+// Advance mid-way through intro -> exact same stationary box, zero slide/fade/shake!
+drawOps.length = 0;
+fakeNow += 1200;
+api.tick();
+assert.deepEqual(drawOps, frame1Ops);
+assert.equal(strokeCount, 0);
+assert.equal(ellipseCount, 0);
 
 // Finish intro
-fakeNow += 2500;
+fakeNow += 1500;
 api.tick();
 assert.equal(api.getState(), null);
 
