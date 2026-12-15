@@ -124,6 +124,26 @@ class NativeModTest(unittest.TestCase):
             self.assertTrue(fi['left']['idle'])
             self.assertTrue(fi['right']['idle'])
 
+            # Regression guard: reject 2x2 foreign dummy placeholders and huge splash frames
+            dummy_types = [
+                ['t57', 0, False, [], 0, False, None, [
+                    ['Intro_Pt1', 5, False, 1, 0, False, 0, [
+                        ['images/brolyikari_inimigo-sheet0.png', 10, 0, 0, 2, 2, 0, 0.5, 0.5],
+                        ['images/vegettossjblue_-sheet0.png', 10, 0, 0, 357, 209, 0, 0.5, 0.5],
+                    ]],
+                    ['Idle', 5, False, 1, 0, False, 0, [
+                        ['images/vegettossjblue_-sheet0.png', 10, 0, 0, 30, 56, 0, 0.5, 1.0],
+                    ]],
+                ]],
+            ]
+            (img_dir / 'brolyikari_inimigo-sheet0.png').write_bytes(b'\x89PNG')
+            cleaned = native_mod._extract_fighter_frames(
+                dummy_types, root, 't57', (r'^Intro_Pt1$', r'^Idle$'), 4, 'vegettossjblue_'
+            )
+            self.assertEqual(len(cleaned), 1)
+            self.assertEqual(cleaned[0]['file'], 'images/vegettossjblue_-sheet0.png')
+            self.assertEqual((cleaned[0]['w'], cleaned[0]['h']), (30, 56))
+
             # Confirm data.js keeps original Z Legends 3 title, credit text, and ZERO t_ml3_logo/t414 objects!
             patched = json.loads(data_path.read_text(encoding='utf-8'))
             self.assertEqual(patched['project'][26], 'Z Legends 3')
