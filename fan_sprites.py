@@ -529,19 +529,26 @@ def crop_select_tile(atlas: Image.Image, fighter_id: int) -> Image.Image:
 
 
 def _add_pixel_aura(portrait: Image.Image, sparks, corner_rgb) -> Image.Image:
-    """Stamp crisp 1-pixel arcade ki sparks on transparent pixels and 2px corner ticks."""
+    """Stamp crisp 1-pixel arcade ki sparks on transparent pixels, inner rim shadow, and 2px corner ticks."""
     out = portrait.copy()
     w, h = out.size
     c1, c2 = sparks
     spark_coords = [
-        (3, 5, c1, 225), (4, 6, c2, 180), (w - 4, 5, c2, 225), (w - 5, 7, c1, 185),
-        (2, 18, c2, 200), (w - 3, 21, c1, 200), (5, 11, c1, 190), (w - 6, 13, c2, 190),
-        (3, 33, c1, 180), (w - 4, 36, c2, 180), (7, 3, c2, 210), (w - 8, 3, c1, 210),
+        (3, 5, c1, 235), (4, 6, c2, 195), (w - 4, 5, c2, 235), (w - 5, 7, c1, 195),
+        (2, 18, c2, 210), (w - 3, 21, c1, 210), (5, 11, c1, 200), (w - 6, 13, c2, 200),
+        (3, 33, c1, 190), (w - 4, 36, c2, 190), (7, 3, c2, 220), (w - 8, 3, c1, 220),
+        (6, 2, c1, 175), (w - 7, 2, c2, 175),
     ]
     for sx, sy, rgb, a in spark_coords:
         if 0 <= sx < w and 0 <= sy < h and out.getpixel((sx, sy))[3] == 0:
             out.putpixel((sx, sy), (*rgb, a))
-    # Subtle 2px arcade pixel corner brackets (non-destructive border framing).
+    # Subtle 1px top accent shimmer on empty top edge pixels + dark bottom rim for crisp arcade slot contrast.
+    for x in range(3, w - 3):
+        if out.getpixel((x, 0))[3] == 0:
+            out.putpixel((x, 0), (*(c1 if x < w // 2 else c2), 140))
+        if out.getpixel((x, h - 1))[3] == 0:
+            out.putpixel((x, h - 1), (8, 12, 22, 175))
+    # Crisp 2px arcade pixel corner brackets (non-destructive border framing).
     corner = (*corner_rgb, 235)
     for cx, cy in (
         (0, 0), (1, 0), (0, 1),

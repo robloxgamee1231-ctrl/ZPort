@@ -1,4 +1,4 @@
-/* Native Character Select integration for Gogito & all 14 modded fighters inside Construct 2's t240 roster bar (frames 46..60). No DOM tile bar or overlay buttons. */
+/* Native Character Select integration for Gogito & all 14 modded fighters inside Construct 2's t240 roster bar (frames 46..60). Fixes click/tap lifecycle swallowing, exact layer.canvasToLayer hit-testing, JogadorSelecionado highlight, t239 ready button, and keyboard paging. */
 (() => {
   'use strict';
   const SELECT_LAYOUT = 'Nova Selecao De Personagens';
@@ -26,16 +26,18 @@
     0: [0, 6, 7, 36, 1, 45, 5, 40],
     5: [34, 33, 39, 37, 35, 41, -1, -1]
   };
-  const LEFT_ARROW = { x: 215, y: 513, hw: 34, hh: 40 };
-  const RIGHT_ARROW = { x: 871, y: 513, hw: 34, hh: 40 };
-  const SLOT_HW = 34.5;
-  const SLOT_HH = 42;
+  const LEFT_ARROW = { x: 215, y: 513, hw: 38, hh: 44 };
+  const RIGHT_ARROW = { x: 871, y: 513, hw: 38, hh: 44 };
+  const SLOT_HW = 35;
+  const SLOT_HH = 45;
 
   let modPage = null;        // null = native pages 0..5 | 6 = MODS 1/2 (46..53) | 7 = MODS 2/2 (54..60)
   let gogitoBase = 2;        // Toggle between Gogeta Blue (2) and Vegito Blue (3) on repeat click
   let activeModSlot = -1;    // Track highlighted slot index on pages 5/6/7
+  let pickedModId = '';      // Last modded fighter explicitly picked in Character Select
   let lastNativePage = 0;
   let lastTapAt = 0;
+  let swallowUpUntil = 0;    // Suppress matching pointerup/mouseup/touchend/click after intercepting a tap
   let pill = null;
 
   function setGlobal(runtime, name, val) {
@@ -50,20 +52,48 @@
   function getSlots(runtime) {
     const t240 = runtime?.types_by_index?.find(t => t && t.name === 't240');
     if (!t240 || !Array.isArray(t240.instances)) return [];
-    return t240.instances.slice().sort((a, b) => a.x - b.x);
+    // Filter to the 8 bottom row roster slots around y ~= 510 (guards against stray/offscreen clones).
+    const row = t240.instances.filter(inst => Math.abs((inst.y || 510) - 510) < 40);
+    const list = row.length >= 8 ? row : t240.instances;
+    return list.slice().sort((a, b) => a.x - b.x).slice(0, 8);
+  }
+
+  function getArrowBox(runtime, fallback) {
+    const t229 = runtime?.types_by_index?.find(t => t && t.name === 't229');
+    if (t229 && Array.isArray(t229.instances)) {
+      const hit = t229.instances.find(inst => Math.abs((inst.x || 0) - fallback.x) < 45 && Math.abs((inst.y || 0) - fallback.y) < 35);
+      if (hit) {
+        hit.update_bbox?.();
+        const b = hit.bbox;
+        if (b && Number.isFinite(b.left) && Number.isFinite(b.right) && b.right > b.left) {
+          return { x: (b.left + b.right) * 0.5, y: (b.top + b.bottom) * 0.5, hw: Math.max(30, (b.right - b.left) * 0.5 + 8), hh: Math.max(34, (b.bottom - b.top) * 0.5 + 8), inst: hit };
+        }
+      }
+    }
+    return fallback;
   }
 
   function getSelectorBox(runtime) {
     const t231 = runtime?.types_by_index?.find(t => t && t.name === 't231');
     if (!t231 || !Array.isArray(t231.instances)) return null;
-    // The slot highlight box sits on row y ~= 510 with width ~= 62.4 (select-layout.json).
-    return t231.instances.find(inst => Math.abs((inst.y || 0) - 509.6) < 12 && (inst.width || 0) < 95) || null;
+    return t231.instances.find(inst => Math.abs((inst.y || 0) - 509.6) < 18 && (inst.width || 0) < 105) || null;
   }
 
   function getPageController(runtime) {
     const t230 = runtime?.types_by_index?.find(t => t && t.name === 't230');
     if (!t230 || !Array.isArray(t230.instances)) return null;
     return t230.instances.find(inst => (inst.width || 0) > 300) || t230.instances[0] || null;
+  }
+
+  function showReadyButton(runtime) {
+    const t239 = runtime?.types_by_index?.find(t => t && t.name === 't239');
+    if (t239 && Array.isArray(t239.instances)) {
+      for (const inst of t239.instances) {
+        inst.visible = true;
+        inst.opacity = 1;
+      }
+    }
+    setGlobal(runtime, 'BLOQUEAR_CONTROLES', 0);
   }
 
   function getNativePage(slots, runtime) {
@@ -84,10 +114,10 @@
   }
 
   function overrideFrameForSlot(slotIdx, nativePage) {
-    if (modPage === 6) return FIRST_MOD_FRAME + slotIdx;            // 46..53 (all 8 slots)
-    if (modPage === 7) return slotIdx < 7 ? FIRST_MOD_FRAME + 8 + slotIdx : -1; // 54..60 (slot 7 empty)
+    if (modPage === 6) return FIRST_MOD_FRAME + slotIdx;
+    if (modPage === 7) return slotIdx < 7 ? FIRST_MOD_FRAME + 8 + slotIdx : -1;
     if (nativePage === 5 && (slotIdx === 6 || slotIdx === 7)) {
-      return slotIdx === 6 ? FIRST_MOD_FRAME : FIRST_MOD_FRAME + 1; // Gogito & Lol fill Page 5's 2 empty slots
+      return slotIdx === 6 ? FIRST_MOD_FRAME : FIRST_MOD_FRAME + 1;
     }
     return null;
   }
@@ -97,7 +127,13 @@
     return (idx >= 0 && idx < MOD_ORDER.length) ? MOD_ORDER[idx] : null;
   }
 
-  function setFrameOnInstance(inst, frameIdx) {
+  function setFrameOnInstance(inst, frameIdx, animName) {
+    if (animName && inst?.type && Array.isArray(inst.type.animations)) {
+      const targetAnim = inst.type.animations.find(a => a && a.name === animName);
+      if (targetAnim && Array.isArray(targetAnim.frames) && frameIdx < targetAnim.frames.length) {
+        inst.cur_animation = targetAnim;
+      }
+    }
     const frames = inst?.cur_animation?.frames;
     if (!frames || frameIdx < 0 || frameIdx >= frames.length) return false;
     inst.cur_frame = frameIdx;
@@ -117,8 +153,9 @@
     if (!t236 || !targetName || !Array.isArray(t236.instances)) return;
     const setAnim = t236.plugin?.acts?.SetAnim || window.cr?.plugins_?.Sprite?.prototype?.acts?.SetAnim;
     for (const inst of t236.instances) {
-      // Only update the Player 1 left podium preview (x < 542).
       if ((inst.x || 0) >= 542) continue;
+      inst.visible = true;
+      inst.opacity = 1;
       if (typeof setAnim === 'function') {
         try { setAnim.call(inst, targetName, 1); } catch (_) {}
       } else if (Array.isArray(t236.animations)) {
@@ -142,7 +179,7 @@
       pill = document.createElement('div');
       pill.id = 'zl-select-pill';
       pill.setAttribute?.('aria-live', 'polite');
-      pill.style.cssText = 'position:fixed;top:6px;left:50%;transform:translateX(-50%);z-index:6;pointer-events:none;background:rgba(10,18,32,0.88);border:1px solid #ffd24d;border-radius:999px;padding:3px 12px;font:700 11px system-ui,sans-serif;letter-spacing:.04em;color:#eef4ff;white-space:nowrap;box-shadow:0 4px 16px rgba(0,0,0,0.45)';
+      pill.style.cssText = 'position:fixed;top:6px;left:50%;transform:translateX(-50%);z-index:6;pointer-events:none;background:rgba(10,18,32,0.90);border:2px solid #ffd24d;border-radius:999px;padding:4px 14px;font:700 11px system-ui,sans-serif;letter-spacing:.03em;color:#eef4ff;white-space:nowrap;box-shadow:0 4px 16px rgba(0,0,0,0.55)';
       document.body.appendChild(pill);
     }
     pill.textContent = text;
@@ -156,19 +193,29 @@
     if (!skins || !preset) return false;
     let fighterId = preset.fighterId;
     if (modId === 'gogito') {
-      if (skins.status?.()?.selected === 'gogito') gogitoBase = gogitoBase === 2 ? 3 : 2;
+      if (pickedModId === 'gogito') gogitoBase = gogitoBase === 2 ? 3 : 2;
       else gogitoBase = 2;
       fighterId = gogitoBase;
     }
+    pickedModId = modId;
     skins.set(modId);
     if (runtime && typeof fighterId === 'number' && fighterId >= 1 && fighterId <= 45) {
       setGlobal(runtime, 'Jogador', fighterId);
       setPreviewFighterAnim(runtime, fighterId);
+      showReadyButton(runtime);
     }
     try { window.localStorage?.setItem('ZLegendsFanSkin', modId); } catch (_) {}
     if (slot) {
+      const slots = getSlots(runtime);
+      for (const s of slots) {
+        const frameIdx = s === slot ? (overrideFrameForSlot(slots.indexOf(s), lastNativePage) ?? s.cur_frame) : s.cur_frame;
+        if (s === slot) setFrameOnInstance(s, frameIdx >= 0 ? frameIdx : s.cur_frame, 'JogadorSelecionado');
+        else if (s.cur_animation?.name === 'JogadorSelecionado') setFrameOnInstance(s, s.cur_frame, 'Default');
+      }
       const box = getSelectorBox(runtime);
       if (box) {
+        box.visible = true;
+        box.opacity = 1;
         box.x = slot.x;
         box.y = slot.y;
         box.set_bbox_changed?.();
@@ -187,6 +234,7 @@
     const skins = window.ZLFanSkins;
     const sel = skins?.status?.()?.selected || 'original';
     const preset = skins?.PRESETS?.[sel];
+    const ms = window.ZLModMovesets?.MOVESETS?.[sel];
     const pageLabel = modPage === 6 ? 'MODS 1/2' : (modPage === 7 ? 'MODS 2/2' : '');
     if (!pageLabel && !preset) {
       updateStatusPill('');
@@ -195,12 +243,13 @@
     const parts = [];
     if (pageLabel) parts.push(pageLabel);
     if (preset) {
-      const moveHint = sel === 'gogito' ? ` (${gogitoBase === 2 ? 'Gogeta' : 'Vegito'} moveset · click again to swap)` : '';
-      parts.push(`${preset.name}${moveHint}`);
+      const moveHint = sel === 'gogito' ? ` (${gogitoBase === 2 ? 'Gogeta' : 'Vegito'} form)` : '';
+      parts.push(`SELECTED: ${preset.name}${moveHint}`);
+      if (ms?.title) parts.push(ms.title);
       if (preset.speed && preset.speed !== 1) parts.push(`${preset.speed.toFixed(2)}× SPD`);
-      if (preset.jump && preset.jump !== 1) parts.push(`${preset.jump.toFixed(2)}× JMP`);
+      parts.push('Press Start!');
     } else {
-      parts.push('Click any fighter · < > arrows for more');
+      parts.push('Click any fighter portrait · < > arrows to browse · [Enter] pick');
     }
     updateStatusPill(parts.join(' · '), preset?.badge || '#6ef2ff');
   }
@@ -212,7 +261,8 @@
       const f = list[i];
       if (f >= 0) {
         slots[i].visible = true;
-        setFrameOnInstance(slots[i], f);
+        slots[i].opacity = 1;
+        setFrameOnInstance(slots[i], f, 'Default');
       } else {
         slots[i].visible = false;
       }
@@ -243,7 +293,6 @@
   function syncSlots() {
     const runtime = window.cr_getC2Runtime?.();
     if (!runtime) return;
-    // Ensure Jogador never enters battle stuck on a mod frame index (46..60).
     clampModJogador(runtime);
     if (runtime.running_layout?.name !== SELECT_LAYOUT) {
       if (modPage !== null) {
@@ -256,6 +305,7 @@
     const slots = getSlots(runtime);
     if (slots.length < 8) return;
     const nativePage = modPage === null ? getNativePage(slots, runtime) : lastNativePage;
+    const sel = window.ZLFanSkins?.status?.()?.selected || 'original';
     for (let i = 0; i < 8; i++) {
       const ov = overrideFrameForSlot(i, nativePage);
       if (ov === null) continue;
@@ -263,11 +313,14 @@
       if (ov === -1) {
         if (slot.visible) { slot.visible = false; runtime.redraw = true; }
       } else {
+        const modId = modIdForFrame(ov);
+        const wantAnim = (modId && modId === sel && (activeModSlot === i || modPage !== null)) ? 'JogadorSelecionado' : 'Default';
         const frames = slot.cur_animation?.frames;
         if (frames && ov < frames.length) {
-          if (!slot.visible || slot.cur_frame !== ov) {
+          if (!slot.visible || slot.opacity !== 1 || slot.cur_frame !== ov || (wantAnim === 'JogadorSelecionado' && slot.cur_animation?.name !== wantAnim)) {
             slot.visible = true;
-            setFrameOnInstance(slot, ov);
+            slot.opacity = 1;
+            setFrameOnInstance(slot, ov, wantAnim);
             runtime.redraw = true;
           }
         }
@@ -277,6 +330,8 @@
       const box = getSelectorBox(runtime);
       const target = slots[activeModSlot];
       if (box && target && target.visible) {
+        box.visible = true;
+        box.opacity = 1;
         box.x = target.x;
         box.y = target.y;
         box.set_bbox_changed?.();
@@ -289,15 +344,22 @@
     if (!canvas || typeof canvas.getBoundingClientRect !== 'function') return null;
     const r = canvas.getBoundingClientRect();
     if (!r.width || !r.height) return null;
-    const layer = runtime?.running_layout?.layers?.[1] || runtime?.running_layout?.layers?.[0];
+    const cx = clientX - r.left;
+    const cy = clientY - r.top;
+    // Use Construct 2's own layer.canvasToLayer (matches pc-controls.js exactly across HD/UHD/DPR/letterbox).
+    const layers = runtime?.running_layout?.layers || [];
+    const layer = layers[1] || layers[0];
+    if (layer && typeof layer.canvasToLayer === 'function') {
+      const lx = layer.canvasToLayer(cx, cy, true);
+      const ly = layer.canvasToLayer(cx, cy, false);
+      if (Number.isFinite(lx) && Number.isFinite(ly)) return { x: lx, y: ly };
+    }
     if (layer && Number.isFinite(layer.viewLeft) && Number.isFinite(layer.viewRight) &&
         Number.isFinite(layer.viewTop) && Number.isFinite(layer.viewBottom) &&
         layer.viewRight > layer.viewLeft && layer.viewBottom > layer.viewTop) {
-      const nx = (clientX - r.left) / r.width;
-      const ny = (clientY - r.top) / r.height;
       return {
-        x: layer.viewLeft + nx * (layer.viewRight - layer.viewLeft),
-        y: layer.viewTop + ny * (layer.viewBottom - layer.viewTop)
+        x: layer.viewLeft + (cx / r.width) * (layer.viewRight - layer.viewLeft),
+        y: layer.viewTop + (cy / r.height) * (layer.viewBottom - layer.viewTop)
       };
     }
     const ow = runtime?.original_width || 1084;
@@ -307,14 +369,30 @@
     const drawH = oh * scale;
     const offX = (r.width - drawW) * 0.5;
     const offY = (r.height - drawH) * 0.5;
-    const lx = (clientX - r.left - offX) / scale;
-    const ly = (clientY - r.top - offY) / scale;
+    const lx = (cx - offX) / scale;
+    const ly = (cy - offY) / scale;
     if (lx < 0 || ly < 0 || lx > ow || ly > oh) return null;
     return { x: lx, y: ly };
   }
 
   function inBox(pt, box) {
+    if (box.inst?.contains_pt) {
+      try { if (box.inst.contains_pt(pt.x, pt.y)) return true; } catch (_) {}
+    }
     return Math.abs(pt.x - box.x) <= box.hw && Math.abs(pt.y - box.y) <= box.hh;
+  }
+
+  function slotHit(slot, pt) {
+    if (slot.contains_pt) {
+      try {
+        slot.update_bbox?.();
+        if (slot.contains_pt(pt.x, pt.y)) return true;
+      } catch (_) {}
+    }
+    if (slot.bbox && Number.isFinite(slot.bbox.left) && Number.isFinite(slot.bbox.right) && slot.bbox.right > slot.bbox.left) {
+      return pt.x >= slot.bbox.left - 4 && pt.x <= slot.bbox.right + 4 && pt.y >= slot.bbox.top - 4 && pt.y <= slot.bbox.bottom + 4;
+    }
+    return Math.abs(pt.x - slot.x) <= SLOT_HW && Math.abs(pt.y - slot.y) <= SLOT_HH;
   }
 
   function handleLayoutPoint(runtime, pt) {
@@ -323,11 +401,13 @@
     if (slots.length < 8) return false;
     const nativePage = modPage === null ? getNativePage(slots, runtime) : lastNativePage;
 
-    // 1) Left '<' arrow: Page 0 -> MODS 1/2 (6), MODS 1/2 -> Page 5, MODS 2/2 -> MODS 1/2.
-    if (inBox(pt, LEFT_ARROW)) {
+    const leftBox = getArrowBox(runtime, LEFT_ARROW);
+    const rightBox = getArrowBox(runtime, RIGHT_ARROW);
+
+    if (inBox(pt, leftBox)) {
       if (modPage === null && nativePage === 0) {
         modPage = 6;
-        activeModSlot = -1;
+        activeModSlot = 0;
         syncSlots();
         return true;
       }
@@ -342,24 +422,23 @@
       }
       if (modPage === 7) {
         modPage = 6;
-        activeModSlot = -1;
+        activeModSlot = 0;
         syncSlots();
         return true;
       }
       return false;
     }
 
-    // 2) Right '>' arrow: Page 5 -> MODS 1/2 (6), MODS 1/2 -> MODS 2/2 (7), MODS 2/2 -> Page 0.
-    if (inBox(pt, RIGHT_ARROW)) {
+    if (inBox(pt, rightBox)) {
       if (modPage === null && nativePage === 5) {
         modPage = 6;
-        activeModSlot = -1;
+        activeModSlot = 0;
         syncSlots();
         return true;
       }
       if (modPage === 6) {
         modPage = 7;
-        activeModSlot = -1;
+        activeModSlot = 0;
         syncSlots();
         return true;
       }
@@ -375,10 +454,9 @@
       return false;
     }
 
-    // 3) Clicking one of the 8 native t240 portrait slots.
     for (let i = 0; i < 8; i++) {
       const slot = slots[i];
-      if (!inBox(pt, { x: slot.x, y: slot.y, hw: SLOT_HW, hh: SLOT_HH })) continue;
+      if (!slotHit(slot, pt)) continue;
       const ov = overrideFrameForSlot(i, nativePage);
       if (ov !== null && ov >= FIRST_MOD_FRAME) {
         const modId = modIdForFrame(ov);
@@ -389,7 +467,7 @@
         }
       }
       if (modPage !== null) return true; // Ignore empty slot 7 on MODS 2/2.
-      // Normal roster pick: revert preset mods (keep user custom-* fighters intact).
+      pickedModId = '';
       const sel = window.ZLFanSkins?.status?.()?.selected || 'original';
       if (sel !== 'original' && !sel.startsWith('custom-')) {
         window.ZLFanSkins.set('original');
@@ -401,23 +479,80 @@
     return false;
   }
 
+  function blockEvent(e) {
+    e.preventDefault?.();
+    e.stopImmediatePropagation?.();
+    e.stopPropagation?.();
+  }
+
   function onPointer(e) {
     const runtime = window.cr_getC2Runtime?.();
     if (!runtime || runtime.running_layout?.name !== SELECT_LAYOUT) return;
-    const now = Date.now();
-    if (e.type === 'mousedown' && now - lastTapAt < 250) return;
-    if (e.type === 'touchstart') lastTapAt = now;
+    const t = Date.now();
+    // Swallow matching pointerup/mouseup/touchend/click so C2's Touch "On Tap" never reverts our pick!
+    if (e.type === 'pointerup' || e.type === 'mouseup' || e.type === 'touchend' || e.type === 'click') {
+      if (t <= swallowUpUntil) blockEvent(e);
+      return;
+    }
+    if (e.type === 'mousedown' && t - lastTapAt < 300) {
+      if (t <= swallowUpUntil) blockEvent(e);
+      return;
+    }
+    if (e.type === 'touchstart' || e.type === 'pointerdown') lastTapAt = t;
     const touch = e.touches?.[0] || e.changedTouches?.[0] || e;
     const canvas = runtime.canvas || document.getElementById('c2canvas');
     const pt = clientToLayout(runtime, canvas, touch.clientX, touch.clientY);
     if (handleLayoutPoint(runtime, pt)) {
-      e.preventDefault?.();
-      e.stopImmediatePropagation?.();
-      e.stopPropagation?.();
+      swallowUpUntil = t + 500;
+      blockEvent(e);
     }
   }
 
-  // Chain cleanly onto Construct 2 Sprite drawGL/draw so t240 renders frames 46..60 natively with zero flicker.
+  function onKey(e) {
+    if (e.ctrlKey || e.altKey || e.metaKey) return false;
+    const runtime = window.cr_getC2Runtime?.();
+    if (!runtime || runtime.running_layout?.name !== SELECT_LAYOUT) return false;
+    if (e.code === 'Tab') {
+      e.preventDefault?.();
+      modPage = modPage === null ? 6 : (modPage === 6 ? 7 : null);
+      if (modPage === null) {
+        activeModSlot = -1;
+        setNativePageVar(runtime, 0);
+        restoreNativePage(getSlots(runtime), 0);
+      } else {
+        activeModSlot = 0;
+      }
+      syncSlots();
+      return true;
+    }
+    if (modPage === null) return false;
+    const slots = getSlots(runtime);
+    const maxSlot = modPage === 6 ? 7 : 6;
+    if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+      e.preventDefault?.();
+      if (activeModSlot < maxSlot) activeModSlot = Math.max(0, activeModSlot + 1);
+      else if (modPage === 6) { modPage = 7; activeModSlot = 0; }
+      else { modPage = null; activeModSlot = -1; setNativePageVar(runtime, 0); restoreNativePage(slots, 0); }
+      syncSlots();
+      return true;
+    } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+      e.preventDefault?.();
+      if (activeModSlot > 0) activeModSlot -= 1;
+      else if (modPage === 7) { modPage = 6; activeModSlot = 7; }
+      else { modPage = null; activeModSlot = -1; setNativePageVar(runtime, 5); restoreNativePage(slots, 5); }
+      syncSlots();
+      return true;
+    } else if (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyZ' || e.code === 'KeyJ') {
+      e.preventDefault?.();
+      const idx = Math.max(0, Math.min(maxSlot, activeModSlot));
+      const ov = overrideFrameForSlot(idx, lastNativePage);
+      const modId = ov !== null ? modIdForFrame(ov) : null;
+      if (modId) selectModById(runtime, modId, slots[idx]);
+      return true;
+    }
+    return false;
+  }
+
   const spriteProto = window.cr?.plugins_?.Sprite?.prototype?.Instance?.prototype ||
     (typeof cr !== 'undefined' ? cr?.plugins_?.Sprite?.prototype?.Instance?.prototype : null);
   if (spriteProto) {
@@ -451,9 +586,12 @@
   }
 
   if (typeof window.addEventListener === 'function') {
-    window.addEventListener('pointerdown', onPointer, true);
-    window.addEventListener('mousedown', onPointer, true);
+    for (const evt of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click']) {
+      window.addEventListener(evt, onPointer, true);
+    }
     window.addEventListener('touchstart', onPointer, { capture: true, passive: false });
+    window.addEventListener('touchend', onPointer, { capture: true, passive: false });
+    window.addEventListener('keydown', onKey, true);
   }
 
   function loop() {
@@ -468,7 +606,9 @@
     FIRST_MOD_FRAME,
     refresh: syncSlots,
     getPage: () => modPage,
-    setModPage: p => { modPage = (p === 6 || p === 7) ? p : null; activeModSlot = -1; syncSlots(); return modPage; },
-    handlePoint: (x, y) => handleLayoutPoint(window.cr_getC2Runtime?.(), { x, y })
+    setModPage: p => { modPage = (p === 6 || p === 7) ? p : null; activeModSlot = modPage ? 0 : -1; syncSlots(); return modPage; },
+    handlePoint: (x, y) => handleLayoutPoint(window.cr_getC2Runtime?.(), { x, y }),
+    handleKey: code => onKey({ code, preventDefault() {} }),
+    onPointerEvent: onPointer
   };
 })();

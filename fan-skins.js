@@ -272,6 +272,7 @@
       return;
     }
     updateBadge(true, profile);
+    if (window.ZLModMovesets) return;
     if (profile.speed === 1 && profile.jump === 1) return;
     const hitbox = runtime.types_by_index?.find(t => t.name === 't384')?.instances?.[0];
     const behaviors = hitbox?.behavior_insts;
