@@ -334,6 +334,7 @@
     }
     const { sprite } = getPlayerObjects(runtime);
     if (sprite) pushGhost(sprite, info.moveset.trailAlt || info.moveset.trailColor);
+    window.ZLModCinematics?.triggerBurst?.();
     tick();
     runtime.redraw = true;
     return true;

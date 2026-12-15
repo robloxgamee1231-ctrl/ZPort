@@ -184,11 +184,13 @@
     if (!name) return null;
     const profile = activeProfile;
     let entry = cache.get(name);
+    if (entry?.failed) return null;
     if (!entry) {
       const img = new Image();
       entry = { img, source: img, ready: false, texture: null, failed: false };
       cache.set(name, entry);
       img.onload = () => {
+        if (activeProfile !== profile || entry.failed) return;
         entry.source = profile.source === 'filter' ? paintFiltered(img, profile) : img;
         entry.ready = true;
         instance.runtime.redraw = true;

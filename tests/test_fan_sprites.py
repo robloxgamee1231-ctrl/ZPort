@@ -134,13 +134,36 @@ class FanSpriteTests(unittest.TestCase):
                 self.assertEqual(out.size, sample.size)
                 # Transparency preserved
                 self.assertEqual(out.getpixel((len(swatches) - 1, 0))[3], 0)
-                # Skin & outlines preserved on human/Saiyan mods
+                # Skin preserved exactly & dark outlines tinted cleanly (rich sel-out dark, never blown out!)
                 if mode not in ('purple', 'black-frieza', 'golden-cooler', 'void-jiren'):
                     self.assertEqual(out.getpixel((0, 0)), swatches[0], f'{mod_id} altered skin')
-                    self.assertEqual(out.getpixel((1, 0)), swatches[1], f'{mod_id} altered outline')
+                    ol = out.getpixel((1, 0))
+                    self.assertEqual(ol[3], 255, f'{mod_id} outline alpha changed')
+                    self.assertLessEqual(max(ol[:3]), 42, f'{mod_id} outline became too bright: {ol}')
                 # At least one palette swatch actually changed
                 changed = sum(1 for i in range(len(swatches) - 1) if out.getpixel((i, 0)) != swatches[i])
                 self.assertGreaterEqual(changed, 2, f'{mod_id} barely altered palette')
+
+    def test_pixel_art_sel_out_and_rim_light(self):
+        # Build a tiny silhouette with transparent margin so 1px sel-out & top-left rim light can be verified.
+        from fan_sprites import _add_pixel_aura, _apply_pixel_rim_light, _tint_pure_black_outlines
+        sil = Image.new('RGBA', (40, 56), (0, 0, 0, 0))
+        for y in range(16, 40):
+            for x in range(14, 26):
+                sil.putpixel((x, y), (40, 175, 255, 255))
+        # Dark outline pixel inside silhouette
+        sil.putpixel((18, 25), (10, 10, 14, 255))
+        tinted = _tint_pure_black_outlines(sil, (24, 14, 38))
+        self.assertEqual(tinted.getpixel((18, 25)), (24, 14, 38, 255))
+        rimmed = _apply_pixel_rim_light(tinted, (128, 246, 255), strength=0.45)
+        # Top-left exposed pixel is brightened with cyan rim; interior pixel stays untouched.
+        self.assertNotEqual(rimmed.getpixel((14, 16)), (40, 175, 255, 255))
+        self.assertEqual(rimmed.getpixel((20, 28)), (40, 175, 255, 255))
+        # Portrait sel-out stamps crisp 1px energy contour on empty neighbor pixel (13, 25).
+        aura_p = _add_pixel_aura(sil, ((110, 242, 255), (255, 210, 77)), (110, 242, 255))
+        self.assertEqual(aura_p.getpixel((13, 25))[:3], (110, 242, 255))
+        self.assertEqual(aura_p.getpixel((13, 25))[3], 175)
+        self.assertEqual(aura_p.getpixel((0, 0))[3], 235)
 
 if __name__ == '__main__':
     unittest.main()
