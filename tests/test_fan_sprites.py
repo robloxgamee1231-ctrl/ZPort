@@ -4,8 +4,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from PIL import Image
 from fan_sprites import (
-    tint_purple, tint_gogito, build_fan_sprites, build_mod_portraits,
-    MOD_FIGHTERS, MOD_PORTRAITS, TINT_FUNCS, CELL_W, CELL_H, STEP_X, STEP_Y, COLS
+    tint_purple, tint_gogito, build_fan_sprites, build_mod_portraits, patch_select_atlas,
+    MOD_FIGHTERS, MOD_PORTRAITS, TINT_FUNCS, CELL_W, CELL_H, STEP_X, STEP_Y, COLS, FIRST_MOD_FRAME, portrait_cell_pos
 )
 
 class FanSpriteTests(unittest.TestCase):
@@ -55,8 +55,19 @@ class FanSpriteTests(unittest.TestCase):
                 tile = Image.new('RGBA', (CELL_W, CELL_H), color)
                 atlas.paste(tile, (x0, y0))
             atlas.save(images / 'personagem_select_sprite-sheet0.png')
-            count = build_mod_portraits(root)
+            count, placed = build_mod_portraits(root, patch_atlas=True)
             self.assertEqual(count, len(MOD_PORTRAITS))
+            self.assertEqual(len(placed), len(MOD_FIGHTERS))
+            # Verify frames 46..60 were stamped into the real 1024x1024 select atlas with exact spacing.
+            patched_atlas = Image.open(root / 'images' / 'personagem_select_sprite-sheet0.png')
+            self.assertEqual(patched_atlas.size, (1024, 1024))
+            self.assertEqual(placed[0]['frame'], FIRST_MOD_FRAME)
+            self.assertEqual((placed[0]['x'], placed[0]['y']), portrait_cell_pos(46))
+            self.assertEqual(placed[-1]['frame'], FIRST_MOD_FRAME + len(MOD_FIGHTERS) - 1)
+            # Corner pixel bracket of Gogito frame 46 exists directly inside the game atlas.
+            self.assertEqual(patched_atlas.getpixel((placed[0]['x'], placed[0]['y']))[3], 235)
+            # Original fighter frame 1 untouched at (43, 1).
+            self.assertEqual(patched_atlas.getpixel((43, 1)), (5, 160, 220, 255))
             gogito = Image.open(root / 'mod-portraits' / 'gogito.png')
             self.assertEqual(gogito.size, (CELL_W, CELL_H))
             # Center seam exists on real Gogito pixel-art split portrait.
@@ -108,8 +119,9 @@ class FanSpriteTests(unittest.TestCase):
                 atlas.paste(Image.new('RGBA', (CELL_W, CELL_H), (40, 190, 255, 255)), (x0, y0))
             atlas.save(images / 'personagem_select_sprite-sheet0.png')
 
-            counts = build_fan_sprites(root)
+            counts, placed = build_fan_sprites(root)
             self.assertEqual(len(counts), len(MOD_FIGHTERS))
+            self.assertEqual(len(placed), len(MOD_FIGHTERS))
             self.assertEqual(counts['gogito'], 10)
             self.assertEqual(counts['lol'], 5)
             self.assertEqual(counts['ndx'], 5)

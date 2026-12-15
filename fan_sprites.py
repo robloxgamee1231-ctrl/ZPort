@@ -577,19 +577,58 @@ def build_mod_portrait(
     return _add_pixel_aura(base, sparks, corner_rgb)
 
 
-def build_mod_portraits(root: Path) -> int:
+FIRST_MOD_FRAME = 46
+
+
+def portrait_cell_pos(frame_id: int) -> tuple[int, int]:
+    """Return (x, y) top-left coordinate of a 40x56 frame inside personagem_select_sprite-sheet0.png."""
+    return ((frame_id % COLS) * STEP_X + 1, (frame_id // COLS) * STEP_Y + 1)
+
+
+def patch_select_atlas(atlas: Image.Image, portraits: list[tuple[str, Image.Image]]) -> tuple[Image.Image, list[dict]]:
+    """Paste modded pixel-art portraits into unused frames 46..60 of the real 1024x1024 Character Select atlas."""
+    out = atlas.convert('RGBA').copy()
+    w, h = out.size
+    placed = []
+    for idx, (mod_id, portrait) in enumerate(portraits):
+        frame_id = FIRST_MOD_FRAME + idx
+        x, y = portrait_cell_pos(frame_id)
+        if x + CELL_W > w or y + CELL_H > h:
+            raise ValueError(f'Mod portrait frame {frame_id} ({mod_id}) exceeds atlas bounds {w}x{h}')
+        tile = portrait.convert('RGBA')
+        if tile.size != (CELL_W, CELL_H):
+            raise ValueError(f'Mod portrait {mod_id} has size {tile.size}, expected {(CELL_W, CELL_H)}')
+        # Clear cell first so stale alpha never bleeds behind, then write exact pixels.
+        out.paste(Image.new('RGBA', (CELL_W, CELL_H), (0, 0, 0, 0)), (x, y))
+        out.paste(tile, (x, y))
+        placed.append({'frame': frame_id, 'id': mod_id, 'x': x, 'y': y, 'w': CELL_W, 'h': CELL_H})
+    return out, placed
+
+
+def build_mod_portraits(root: Path, patch_atlas: bool = True) -> tuple[int, list[dict]]:
     atlas_path = root / 'images' / 'personagem_select_sprite-sheet0.png'
     if not atlas_path.is_file():
         print('Skipping mod portraits: personagem_select_sprite-sheet0.png not found.', flush=True)
-        return 0
+        return 0, []
     out_dir = root / 'mod-portraits'
     out_dir.mkdir(exist_ok=True)
+    rendered: list[tuple[str, Image.Image]] = []
     with Image.open(atlas_path) as atlas:
+        atlas_rgba = atlas.convert('RGBA')
         for mod_id, fighter_id, mode, _, _, sparks, corner_rgb in MOD_FIGHTERS:
-            portrait = build_mod_portrait(atlas, mode, fighter_id, sparks=sparks, corner_rgb=corner_rgb)
+            portrait = build_mod_portrait(atlas_rgba, mode, fighter_id, sparks=sparks, corner_rgb=corner_rgb)
             portrait.save(out_dir / f'{mod_id}.png', optimize=False)
+            rendered.append((mod_id, portrait))
+        placed: list[dict] = []
+        if patch_atlas:
+            patched, placed = patch_select_atlas(atlas_rgba, rendered)
+        else:
+            patched = None
+    if patched is not None:
+        patched.save(atlas_path, optimize=False, compress_level=4)
+        print(f'Patched {len(placed)} modded fighter portraits directly into personagem_select_sprite-sheet0.png (frames {FIRST_MOD_FRAME}..{FIRST_MOD_FRAME + len(placed) - 1}).', flush=True)
     print(f'Created {len(MOD_FIGHTERS)} real pixel-art modded portraits in mod-portraits/.', flush=True)
-    return len(MOD_FIGHTERS)
+    return len(MOD_FIGHTERS), placed
 
 
 def find_fighter_sheets(source_dir: Path, prefixes) -> list[Path]:
@@ -599,7 +638,7 @@ def find_fighter_sheets(source_dir: Path, prefixes) -> list[Path]:
     )
 
 
-def build_fan_sprites(root: Path) -> dict[str, int]:
+def build_fan_sprites(root: Path) -> tuple[dict[str, int], list[dict]]:
     """Bake real pixel-art PNG sprite sheets for all 15 modded fighters directly from game sheets."""
     source_dir = root / 'images'
     output_dir = root / 'fan-sprites'
@@ -625,7 +664,7 @@ def build_fan_sprites(root: Path) -> dict[str, int]:
         counts[mod_id] = len(sheets)
         print(f'  {mod_id}: baked {len(sheets)} pixel-art sheets -> {target_dir.relative_to(root)}/', flush=True)
 
-    portrait_count = build_mod_portraits(root)
+    portrait_count, placed = build_mod_portraits(root, patch_atlas=True)
     total_sheets = sum(counts.values())
     print(f'Created {total_sheets} real pixel-art modded sprite sheets across {len(counts)} fighters and {portrait_count} portraits.', flush=True)
-    return counts
+    return counts, placed
