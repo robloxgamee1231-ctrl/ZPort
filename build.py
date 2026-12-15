@@ -106,9 +106,21 @@ def main():
         from fan_sprites import build_fan_sprites
         mod_sheet_counts, placed_select_frames = build_fan_sprites(staging, scale_map=scaled_map)
         # Apply real Construct 2 data.js mods (t240 select, t247 HUD faceset, English default, real move manifest).
-        from native_mod import apply_native_mods
+        from native_mod import apply_native_mods, patch_c2runtime_loader
         native_mod_report = apply_native_mods(staging, placed_select_frames)
         native_select_info = native_mod_report['native_select']
+        audio_digest = b''.join(
+            (en_audio_dir / name).read_bytes() for name in en_replaced
+        ) if en_audio_dir.is_dir() else b''
+        build_id = hashlib.sha256(b''.join(
+            (staging / n).read_bytes() for n in (
+                'index.html', 'game.html', 'shell.js', 'pc-controls.js',
+                'browser.js', 'pixel-fx.js', 'fan-skins.js', 'game-mod.js', 'mod-movesets.js',
+                'in-game-select.js', 'resolution.js', 'low-memory.js', 'game-setup.js'
+            )
+        ) + (ROOT / 'mod_data.py').read_bytes() + (ROOT / 'fan_sprites.py').read_bytes() + (ROOT / 'native_mod.py').read_bytes() + audio_digest).hexdigest()[:10]
+        loader_patch_info = patch_c2runtime_loader(staging, build_id)
+        print('Applied runtime loader patch:', json.dumps(loader_patch_info), flush=True)
         for name in ('data.js', 'c2runtime.js', 'jquery-3.4.1.min.js'):
             source_path = staging / name
             with source_path.open('rb') as source, (staging / (name + '.gz')).open('wb') as output:
@@ -130,16 +142,6 @@ def main():
         def bucket(pred):
             items = [x for x in png_stats if pred(x[0])]
             return {'count': len(items), 'decoded_mb': round(sum(x[4] for x in items), 2)}
-        audio_digest = b''.join(
-            (en_audio_dir / name).read_bytes() for name in en_replaced
-        ) if en_audio_dir.is_dir() else b''
-        build_id = hashlib.sha256(b''.join(
-            (staging / n).read_bytes() for n in (
-                'index.html', 'game.html', 'shell.js', 'pc-controls.js',
-                'browser.js', 'pixel-fx.js', 'fan-skins.js', 'game-mod.js', 'mod-movesets.js',
-                'in-game-select.js', 'resolution.js', 'low-memory.js', 'game-setup.js'
-            )
-        ) + (ROOT / 'mod_data.py').read_bytes() + (ROOT / 'fan_sprites.py').read_bytes() + (ROOT / 'native_mod.py').read_bytes() + audio_digest).hexdigest()[:10]
         # Bust browser/CDN caches across deploys on HTML and script references.
         index_html = (staging / 'index.html').read_text(encoding='utf-8')
         index_html = index_html.replace('src="game.html"', f'src="game.html?v={build_id}"')
@@ -175,6 +177,7 @@ def main():
                 'project_title': native_mod_report.get('project_title', {}),
                 'menu_logo': native_mod_report.get('menu_logo', {}),
                 'c2runtime_patch': native_mod_report.get('c2runtime_patch', {}),
+                'loader_patch': loader_patch_info,
                 'baked_sheets': native_mod_report.get('baked_sheets', {}),
                 'sheet_size_sync': native_mod_report.get('sheet_size_sync', {}),
                 'hud_faceset': native_mod_report['hud_faceset'],

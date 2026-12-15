@@ -168,6 +168,125 @@ class NativeModTest(unittest.TestCase):
             menu_insts = out['project'][5][0][6][0][14]
             self.assertEqual(len(menu_insts), 1)
 
+    def test_patch_c2runtime_loader_hardens_caching_and_errors(self):
+        import shutil
+        import subprocess
+        sample_js = r'''
+function GLWrap_() {}
+GLWrap_.prototype.loadTexture = function (img, tiling, linearsampling, pixelformat, tiletype, nomip) {
+  var tex_key = img.src + "," + tiling + "," + linearsampling + (tiling ? ("," + tiletype) : "");
+  return tex_key;
+};
+function Runtime() {}
+Runtime.prototype.requestProjectData = function () {
+  var self = this;
+  var xhr = new XMLHttpRequest();
+  var datajs_filename = "data.js";
+  xhr.open("GET", datajs_filename, true);
+  var supportsJsonResponse = true;
+  if (this.isWindowsPhone8) {
+    xhr.onreadystatechange = function () {
+      if (xhr.readyState !== 4) return;
+      self.loadProject(JSON.parse(xhr["responseText"]));
+    };
+  } else {
+    xhr.onload = function () {
+      if (supportsJsonResponse) {
+        self.loadProject(xhr["response"]);
+      } else {
+        self.loadProject(JSON.parse(xhr["responseText"]));
+      }
+    };
+    xhr.onerror = function (e) {
+      cr.logerror("Error requesting " + datajs_filename + ":");
+      cr.logerror(e);
+    };
+  }
+  xhr.send();
+};
+Runtime.prototype.waitForImageLoad = function (img_, src_) {
+  this.queueImageLoad(img_, src_);
+};
+Runtime.prototype.areAllTexturesAndSoundsLoaded = function () {
+  var completedsize = 0, filesize = 10, ret = true;
+  var img = this.wait_for_textures[0];
+  if (!!img.src && (img.complete || img["loaded"]) && !img.c2error)
+    completedsize += filesize;
+  else
+    ret = false;
+  return ret;
+};
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rt = root / 'c2runtime.js'
+            rt.write_text(sample_js, encoding='utf-8')
+            info = native_mod.patch_c2runtime_loader(root, 'abc123def0')
+            self.assertTrue(info['patched'])
+            self.assertEqual(info['build_id'], 'abc123def0')
+            self.assertEqual(info['applied']['datajs_cache_bust'], 1)
+            self.assertEqual(info['applied']['datajs_json_guard'], 1)
+            self.assertEqual(info['applied']['datajs_text_guard'], 2)
+            self.assertEqual(info['applied']['datajs_error_report'], 1)
+            self.assertEqual(info['applied']['nonblocking_c2error'], 1)
+            self.assertEqual(info['applied']['image_cache_bust'], 1)
+            self.assertEqual(info['applied']['empty_tex_guard'], 1)
+            patched = rt.read_text(encoding='utf-8')
+            self.assertIn('var datajs_filename = "data.js?v=abc123def0";', patched)
+            self.assertIn('img.c2error', patched)
+            self.assertIn('this.createEmptyTexture(1, 1, false, false, false)', patched)
+            self.assertIn('ZLReportLoadError', patched)
+            if shutil.which('node'):
+                proc = subprocess.run(['node', '--check', str(rt)], capture_output=True, text=True)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                # Execute key patched behaviors in Node vm.
+                check_js = r'''
+const fs = require('fs');
+const vm = require('vm');
+const src = fs.readFileSync(process.argv[1], 'utf8');
+const reports = [];
+let loadedProj = null;
+let queued = [];
+let emptyTexCalls = 0;
+class FakeXHR {
+  open(m, u) { this.url = u; }
+  send() { FakeXHR.last = this; }
+}
+const ctx = {
+  XMLHttpRequest: FakeXHR,
+  cr: { logerror: () => {} },
+  window: { ZLReportLoadError: m => reports.push(m) },
+};
+vm.runInNewContext(src, ctx);
+const rt = new ctx.Runtime();
+rt.loadProject = p => { loadedProj = p; };
+rt.queueImageLoad = (img, src) => queued.push(src);
+rt.requestProjectData();
+if (FakeXHR.last.url !== 'data.js?v=abc123def0') throw new Error('data.js not cache-busted: ' + FakeXHR.last.url);
+FakeXHR.last.status = 404; FakeXHR.last.response = null; FakeXHR.last.onload();
+if (!reports.some(r => r.includes('HTTP 404'))) throw new Error('missing 404 report: ' + reports);
+FakeXHR.last.status = 200; FakeXHR.last.response = null; FakeXHR.last.onload();
+if (!reports.some(r => r.includes('failed to load'))) throw new Error('missing null json report: ' + reports);
+FakeXHR.last.status = 200; FakeXHR.last.response = { project: [] }; FakeXHR.last.onload();
+if (!loadedProj) throw new Error('valid project did not load');
+rt.waitForImageLoad({}, 'images/test.png');
+rt.waitForImageLoad({}, 'images/already.png?v=1');
+rt.waitForImageLoad({}, 'data:image/png;base64,AA');
+if (queued[0] !== 'images/test.png?v=abc123def0') throw new Error('img not cache-busted: ' + queued[0]);
+if (queued[1] !== 'images/already.png?v=1') throw new Error('existing query altered: ' + queued[1]);
+if (queued[2] !== 'data:image/png;base64,AA') throw new Error('data URI altered: ' + queued[2]);
+rt.wait_for_textures = [{ src: 'images/missing.png', complete: true, c2error: true }];
+if (!rt.areAllTexturesAndSoundsLoaded()) throw new Error('c2error still deadlocks loader');
+const glw = new ctx.GLWrap_();
+glw.createEmptyTexture = () => { emptyTexCalls++; return { empty: true }; };
+const res = glw.loadTexture({ src: 'images/missing.png', c2error: true }, false, false, 0);
+if (!res.empty || emptyTexCalls !== 1) throw new Error('missing empty texture guard');
+console.log('LOADER_BEHAVIOR_OK');
+'''
+                proc2 = subprocess.run(['node', '-e', check_js, str(rt)], capture_output=True, text=True)
+                self.assertEqual(proc2.returncode, 0, proc2.stdout + proc2.stderr)
+                self.assertIn('LOADER_BEHAVIOR_OK', proc2.stdout)
+
 
 if __name__ == '__main__':
     unittest.main()
