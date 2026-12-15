@@ -150,6 +150,10 @@
     try { localStorage.setItem('ZLegendsFanSkin', val); } catch (_) {}
     updateModHelp(val, custom);
   }
+  window.ZLUpdateModHelp = (val) => {
+    const custom = customFighters.find(f => f.id === val) || null;
+    updateModHelp(val, custom);
+  };
 
   renderCustomOptions();
   try { fanSkin.value = localStorage.getItem('ZLegendsFanSkin') || 'original'; } catch (_) {}
