@@ -1,12 +1,15 @@
 """Generate 180 real-art modded fighter portraits (45 base + 135 modded forms) + mod-roster.json.
 
-Transforms the game's REAL hand-drawn 40x56 pixel portraits from personagem_select_sprite-sheet0.png
-using 4-zone Hair / Gi / Trim / Skin material remapping (matching pixel-fx.js identically!), sel-out
-dark outlines, specular hair-top sheen, layered ki aura crown flames, rim lighting, halos,
-lightning arcs, and energy sparks — preserving 100% of the original artist's linework & anatomy."""
+Transforms the game's REAL hand-drawn 40x56 pixel portraits and full Construct 2 spritesheets
+using 5-zone Hair / Dominant Gi / Secondary Trim / Skin (or translucent Aura Skin Tint) / Glowing
+Iris remapping (matching pixel-fx.js identically!), crisp sel-out dark ink outlines, 4-stop anime
+cel-shaded S-curve contrast ramps, specular hair-top sheen, roaring multi-octave ki aura flames,
+2-layer silhouette glow, tilted golden angel halos, branching jagged lightning arcs, and 4-point
+star sparkles — preserving 100% of the original artist's linework & anatomy."""
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from PIL import Image, ImageChops
 
@@ -43,12 +46,32 @@ def _lerp_rgb(a, b, t: float):
     )
 
 
+def _cel_curve(t: float) -> float:
+    """Crisp anime cel-shaded smoothstep S-curve so hair spikes and cloth folds pop."""
+    t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
+    return t * t * (3.0 - 2.0 * t)
+
+
 def _sample_ramp(stops, lum_byte: int):
+    """Sample a 3-stop or 4-stop RGB ramp with crisp cel-shaded contrast."""
+    n = len(stops)
+    v = max(0.0, min(1.0, lum_byte / 255.0))
+    if n >= 4:
+        # 4-stop DBZ anime ramp: deep_shadow -> mid_shadow -> vibrant_base -> peak_lit
+        if v < 0.28:
+            return _lerp_rgb(stops[0], stops[1], _cel_curve(v / 0.28))
+        if v < 0.62:
+            return _lerp_rgb(stops[1], stops[2], _cel_curve((v - 0.28) / 0.34))
+        return _lerp_rgb(stops[2], stops[3], _cel_curve((v - 0.62) / 0.38))
     dark, mid, lit = stops[0], stops[1], stops[2]
-    lum = lum_byte / 255.0
-    if lum < 0.55:
-        return _lerp_rgb(dark, mid, lum / 0.55)
-    return _lerp_rgb(mid, lit, (lum - 0.55) / 0.45)
+    if v < 0.52:
+        return _lerp_rgb(dark, mid, _cel_curve(v / 0.52))
+    return _lerp_rgb(mid, lit, _cel_curve((v - 0.52) / 0.48))
+
+
+def _is_ink_outline(r: int, g: int, b: int, lum_byte: int, mx: int, mn: int) -> bool:
+    """Detect dark anime ink linework while preserving dark navy cloth & black hair shading."""
+    return lum_byte <= 24 or (mx <= 34 and (mx - mn) <= 12)
 
 
 def _is_skin_rgb(r: int, g: int, b: int) -> bool:
@@ -61,8 +84,11 @@ def _is_skin_rgb(r: int, g: int, b: int) -> bool:
     return b >= 58 and 24 <= (r - b) <= 128 and 8 <= (r - g) <= 92 and (g - b) <= 78
 
 
-def _is_hair_pixel(r: int, g: int, b: int, lum_byte: int, mx: int, mn: int, base_hair: str, y_frac: float) -> bool:
+def _is_hair_pixel(r: int, g: int, b: int, lum_byte: int, mx: int, mn: int, base_hair: str, y_frac: float, is_portrait: bool = False) -> bool:
     if not base_hair or base_hair in ('bald', 'horn'):
+        return False
+    # On bust portraits, keep hair detection above the collar/chest so matching blue/gold gis never turn into hair!
+    if is_portrait and y_frac > 0.64:
         return False
     sat = (mx - mn) / mx if mx > 0 else 0.0
     if base_hair == 'gold':
@@ -80,33 +106,106 @@ def _is_hair_pixel(r: int, g: int, b: int, lum_byte: int, mx: int, mn: int, base
     if base_hair in ('silver', 'white'):
         return sat <= 0.26 and 108 <= lum_byte < 232
     if base_hair == 'black':
-        return y_frac <= 0.56 and mx > 28 and lum_byte <= 96 and sat <= 0.44
+        # Tight gate prevents dark boots, muscle creases & warm shadows from turning neon.
+        return y_frac <= (0.54 if is_portrait else 1.0) and 22 < lum_byte <= 84 and sat <= 0.36 and r <= g + 16
     return False
 
 
-def _is_trim_pixel(r: int, g: int, b: int, mx: int, mn: int, base_hair: str) -> bool:
+def _hue_bucket(r: int, g: int, b: int, mx: int, mn: int) -> str:
+    """Classify a chromatic cloth pixel into a coarse hue family for dominant-gi vs trim detection."""
     sat = (mx - mn) / mx if mx > 0 else 0.0
-    if sat < 0.38:
+    if sat < 0.30 or mx < 58:
+        return 'neutral'
+    if (r - b) > 36 and r >= g - 12 and r > 86:
+        return 'warm'
+    if (b - r) > 36 and b > 86 and g <= b + 18:
+        return 'cool'
+    if r > 96 and b > 86 and g < min(r, b) * 0.85:
+        return 'magenta'
+    if g > r + 18 and g > b + 12 and g > 84:
+        return 'green'
+    return 'neutral'
+
+
+def _is_trim_pixel(r: int, g: int, b: int, mx: int, mn: int, base_hair: str, gi_bucket: str | None = None) -> bool:
+    sat = (mx - mn) / mx if mx > 0 else 0.0
+    if sat < 0.34:
         return False
-    if base_hair not in ('gold', 'red') and (r - b) > 38 and r > 90:
+    hb = _hue_bucket(r, g, b, mx, mn)
+    if gi_bucket:
+        if hb == 'neutral':
+            return False
+        return hb != gi_bucket
+    # Fallback when no dominant gi bucket was computed
+    if base_hair not in ('gold', 'red') and hb == 'warm':
         return True
-    if base_hair != 'blue' and (b - r) > 42 and b > 95:
+    if base_hair != 'blue' and hb == 'cool':
         return True
-    if base_hair not in ('pink', 'purple') and r > 110 and b > 90 and g < 85:
+    if base_hair not in ('pink', 'purple') and hb == 'magenta':
         return True
     return False
+
+
+def _detect_gi_bucket_portrait(sp, w: int, h: int, base_hair: str, keep_skin: bool) -> str | None:
+    """Find the fighter's dominant outfit hue bucket so outer gi and inner sash/shirt never collapse."""
+    counts: dict[str, int] = {'warm': 0, 'cool': 0, 'magenta': 0, 'green': 0}
+    for y in range(h):
+        y_frac = y / max(1, h)
+        for x in range(w):
+            r, g, b, a = sp[x, y]
+            if a < 16:
+                continue
+            mx = max(r, g, b)
+            mn = min(r, g, b)
+            lum = (r * 77 + g * 150 + b * 29) >> 8
+            if _is_ink_outline(r, g, b, lum, mx, mn):
+                continue
+            if lum >= 232 and (mx - mn) <= 30:
+                continue
+            if keep_skin and _is_skin_rgb(r, g, b):
+                continue
+            if _is_hair_pixel(r, g, b, lum, mx, mn, base_hair, y_frac, is_portrait=True):
+                continue
+            hb = _hue_bucket(r, g, b, mx, mn)
+            if hb in counts:
+                counts[hb] += 1
+    best_key, best_val = max(counts.items(), key=lambda kv: kv[1])
+    total_chrom = sum(counts.values())
+    if best_val >= 8 and total_chrom >= 16:
+        return best_key
+    return None
+
+
+def _apply_skin_tint(rgb: tuple[int, int, int], skin_tint) -> tuple[int, int, int]:
+    if not skin_tint or len(skin_tint) < 4:
+        return rgb
+    tr, tg, tb, amt = skin_tint[0], skin_tint[1], skin_tint[2], float(skin_tint[3])
+    return _lerp_rgb(rgb, (tr, tg, tb), amt)
+
+
+def _hair_luminance_boost(lum_byte: int, base_hair: str) -> int:
+    if base_hair == 'black':
+        return min(255, int(lum_byte * 2.15 + 62))
+    if base_hair in ('silver', 'white'):
+        return min(255, int((lum_byte - 90) * 1.45 + 75))
+    return min(255, int(lum_byte * 1.12 + 12))
 
 
 def remap_portrait_pixels(tile: Image.Image, mode_name: str, base_hair: str = 'black') -> Image.Image:
-    """4-zone material remapper (HAIR / GI / TRIM / SKIN / EYE-WHITE / SEL-OUT) matching pixel-fx.js."""
+    """5-zone material remapper (HAIR / GI / TRIM / SKIN or TINT / EYE-GLOW / SEL-OUT INK)."""
     pal = PALETTE_MODES[mode_name]
     gi_stops = pal.get('gi') or [pal['dark'], pal['mid'], pal['lit']]
     hair_stops = pal.get('hair') or [pal['dark'], pal['lit'], pal.get('rim', pal['lit'])]
     trim_stops = pal.get('trim_ramp') or [pal['dark'], pal['trim'], pal['lit']]
     hair_glow = tuple(pal.get('hair_glow') or pal['rim'])
+    eye_glow = tuple(pal.get('eye_glow') or pal['rim'])
     outline = tuple(pal['outline'])
     keep_skin = bool(pal.get('keep_skin', True))
+    skin_tint = pal.get('skin_tint')
     split_r = pal.get('split_right')
+    split_r_hair = (split_r.get('hair') if isinstance(split_r, dict) else None) or (
+        [pal['dark'], split_r['mid'], split_r['lit']] if split_r else None
+    )
 
     w, h = tile.size
     src = tile.convert('RGBA')
@@ -114,8 +213,54 @@ def remap_portrait_pixels(tile: Image.Image, mode_name: str, base_hair: str = 'b
     sp = src.load()
     op = out.load()
 
+    gi_bucket = _detect_gi_bucket_portrait(sp, w, h, base_hair, keep_skin)
+
+    # First pass: locate sclera pixels so dark pupils adjacent to eye-whites glow cleanly.
+    sclera_mask = [[False] * w for _ in range(h)]
+    skin_mask = [[False] * w for _ in range(h)]
+    for y in range(h):
+        for x in range(w):
+            r, g, b, a = sp[x, y]
+            if a < 16:
+                continue
+            mx = max(r, g, b)
+            mn = min(r, g, b)
+            lum = (r * 77 + g * 150 + b * 29) >> 8
+            if lum >= 224 and (mx - mn) <= 34:
+                sclera_mask[y][x] = True
+            elif _is_skin_rgb(r, g, b):
+                skin_mask[y][x] = True
+
+    def _is_eye_iris(x: int, y: int, lum: int) -> bool:
+        y_frac = y / max(1, h)
+        x_frac = x / max(1, w)
+        if not (0.30 <= y_frac <= 0.58 and 0.22 <= x_frac <= 0.78):
+            return False
+        if lum > 125:
+            return False
+        # Require true iris position INSIDE the eye aperture (never outer black eyeliner touching skin!).
+        # Count surrounding sclera vs skin; an inner pupil sits next to >=2 sclera pixels (or between left/right sclera)
+        # and is NOT directly flanked on left or right by pure skin.
+        sclera_cnt = 0
+        skin_card = 0
+        for dy in (-1, 0, 1):
+            ny = y + dy
+            if 0 <= ny < h:
+                for dx in (-1, 0, 1):
+                    nx = x + dx
+                    if 0 <= nx < w and (dx != 0 or dy != 0):
+                        if sclera_mask[ny][nx]:
+                            sclera_cnt += 1
+        for dx, dy in ((-1, 0), (1, 0)):
+            nx = x + dx
+            if 0 <= nx < w and skin_mask[y][nx]:
+                skin_card += 1
+        return sclera_cnt >= 2 and skin_card == 0
+
     for y in range(h):
         y_frac = y / max(1, h)
+        # Organic spike-following split curve for fusion forms (hair only — never slices torso!).
+        split_cx = w * 0.5 + math.sin(y * 0.28) * 1.9 - (y - 14) * 0.08
         for x in range(w):
             r, g, b, a = sp[x, y]
             if a < 16:
@@ -124,30 +269,40 @@ def remap_portrait_pixels(tile: Image.Image, mode_name: str, base_hair: str = 'b
             mx = max(r, g, b)
             mn = min(r, g, b)
             lum_byte = (r * 77 + g * 150 + b * 29) >> 8
-            sat = (mx - mn) / mx if mx > 0 else 0.0
 
-            # 1) Crisp sel-out dark outlines
-            if mx <= 30:
-                op[x, y] = (*outline, a)
-                continue
-            # 2) Preserve bright sclera / teeth / specular flashes
+            # 1) Preserve bright sclera / teeth / specular flashes
             if lum_byte >= 232 and (mx - mn) <= 30:
                 op[x, y] = (r, g, b, a)
                 continue
-            # 3) Natural warm peach anime skin preserved on keep_skin forms
+            # 2) Glowing anime iris accent (inside sclera aperture only!)
+            if _is_eye_iris(x, y, lum_byte):
+                op[x, y] = (*_lerp_rgb(eye_glow, (255, 255, 255), 0.16), a)
+                continue
+            # 3) Crisp sel-out dark ink outlines (keeps linework razor-sharp!)
+            if _is_ink_outline(r, g, b, lum_byte, mx, mn):
+                op[x, y] = (*outline, a)
+                continue
+            # 4) Natural warm peach skin preserved (with optional translucent aura blush for Kaioken/Orange/Gold!)
             if keep_skin and _is_skin_rgb(r, g, b):
-                op[x, y] = (r, g, b, a)
+                op[x, y] = (*_apply_skin_tint((r, g, b), skin_tint), a)
                 continue
 
-            if split_r and x >= w // 2:
-                rgb = _sample_ramp([pal['dark'], split_r['mid'], split_r['lit']], lum_byte)
-            elif _is_hair_pixel(r, g, b, lum_byte, mx, mn, base_hair, y_frac):
-                h_lum = min(255, lum_byte * 2 + 64) if base_hair == 'black' else lum_byte
+            if _is_hair_pixel(r, g, b, lum_byte, mx, mn, base_hair, y_frac, is_portrait=True):
+                h_lum = _hair_luminance_boost(lum_byte, base_hair)
                 rgb = _sample_ramp(hair_stops, h_lum)
-                # Subtle specular hair-strand highlight along top edge of real sprite hair pixels
+                if split_r_hair:
+                    dx = x - split_cx
+                    if dx >= 1.2:
+                        rgb = _sample_ramp(split_r_hair, h_lum)
+                    elif dx > -1.2:
+                        blend = (dx + 1.2) / 2.4
+                        rgb = _lerp_rgb(rgb, _sample_ramp(split_r_hair, h_lum), blend)
+                # Specular hair-strand crown highlight along top edge of real hair spikes
                 if y > 0 and sp[x, y - 1][3] < 120:
-                    rgb = _lerp_rgb(rgb, hair_glow, 0.38)
-            elif _is_trim_pixel(r, g, b, mx, mn, base_hair):
+                    rgb = _lerp_rgb(rgb, hair_glow, 0.48)
+                elif y > 1 and sp[x, y - 2][3] < 100 and h_lum >= 150:
+                    rgb = _lerp_rgb(rgb, (255, 255, 255), 0.25)
+            elif _is_trim_pixel(r, g, b, mx, mn, base_hair, gi_bucket=gi_bucket):
                 rgb = _sample_ramp(trim_stops, lum_byte)
             else:
                 rgb = _sample_ramp(gi_stops, lum_byte)
@@ -156,16 +311,47 @@ def remap_portrait_pixels(tile: Image.Image, mode_name: str, base_hair: str = 'b
     return out
 
 
-def _apply_rim_and_aura(portrait: Image.Image, mode_name: str, aura1, aura2, fx: str, form_idx: int) -> Image.Image:
-    """Stamp layered rising ki flame crown, 1px sel-out aura glow, top-left rim light, halo/lightning/sparks."""
+def _draw_segment(op, w: int, h: int, x0: float, y0: float, x1: float, y1: float, rgb, alpha: int, glow_rgb=None, glow_alpha: int = 0):
+    """Draw a crisp 1px pixel segment with optional soft 1px aura glow halo."""
+    steps = max(1, int(max(abs(x1 - x0), abs(y1 - y0)) * 1.4))
+    for s in range(steps + 1):
+        t = s / steps
+        px = int(round(x0 + (x1 - x0) * t))
+        py = int(round(y0 + (y1 - y0) * t))
+        if glow_rgb is not None and glow_alpha > 0:
+            for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                gx, gy = px + dx, py + dy
+                if 0 <= gx < w and 0 <= gy < h:
+                    cr, cg, cb, ca = op[gx, gy]
+                    if ca < 250 or cr + cg + cb < sum(glow_rgb):
+                        op[gx, gy] = (*_lerp_rgb((cr, cg, cb), glow_rgb, glow_alpha / 255.0), max(ca, 238))
+        if 0 <= px < w and 0 <= py < h:
+            cr, cg, cb, ca = op[px, py]
+            op[px, py] = (*_lerp_rgb((cr, cg, cb), rgb, alpha / 255.0), max(ca, 248))
+
+
+def _apply_rim_and_aura(
+    portrait: Image.Image,
+    mode_name: str,
+    aura1,
+    aura2,
+    fx: str,
+    form_idx: int,
+    seed: int = 1,
+) -> Image.Image:
+    """Layered DBZ pixel-art portrait compositor: radial ki core, roaring sinusoidal flame aura,
+    2-ring silhouette glow, dual-edge inner rim light, curved golden halo, branching jagged
+    lightning bolts, diamond ki embers, and star sparkles."""
     pal = PALETTE_MODES[mode_name]
     rim_rgb = tuple(pal['rim'])
+    hair_glow = tuple(pal.get('hair_glow') or rim_rgb)
     c1 = tuple(aura1)
     c2 = tuple(aura2)
     w, h = portrait.size
 
+    # 1) Build silhouette glow rings & dual-edge inner rim light
     r, g, b, alpha = portrait.split()
-    opaque = alpha.point([255 if v >= 180 else 0 for v in range(256)])
+    opaque = alpha.point([255 if v >= 160 else 0 for v in range(256)])
     n = ImageChops.offset(opaque, 0, -1); n.paste(0, (0, h - 1, w, h))
     s = ImageChops.offset(opaque, 0, 1);  s.paste(0, (0, 0, w, 1))
     e = ImageChops.offset(opaque, 1, 0);  e.paste(0, (0, 0, 1, h))
@@ -174,79 +360,126 @@ def _apply_rim_and_aura(portrait: Image.Image, mode_name: str, aura1, aura2, fx:
         ImageChops.lighter(ImageChops.lighter(n, s), ImageChops.lighter(e, w_sh)),
         opaque,
     )
-    # 2nd soft outer flame halo around real character silhouette
     n2 = ImageChops.offset(ring1, 0, -1); n2.paste(0, (0, h - 1, w, h))
+    s2 = ImageChops.offset(ring1, 0, 1);  s2.paste(0, (0, 0, w, 1))
     e2 = ImageChops.offset(ring1, 1, 0);  e2.paste(0, (0, 0, 1, h))
     w2 = ImageChops.offset(ring1, -1, 0); w2.paste(0, (w - 1, 0, w, h))
     ring2 = ImageChops.subtract(
-        ImageChops.lighter(ImageChops.lighter(n2, e2), w2),
+        ImageChops.lighter(ImageChops.lighter(n2, s2), ImageChops.lighter(e2, w2)),
         ImageChops.lighter(opaque, ring1),
     )
 
-    ul = ImageChops.lighter(
+    # Top-left + top edge strong aura rim; right edge softer secondary bounce rim
+    top_left_edge = ImageChops.lighter(
         ImageChops.subtract(opaque, ImageChops.offset(opaque, 1, 0)),
         ImageChops.subtract(opaque, ImageChops.offset(opaque, 0, 1)),
     )
+    right_edge = ImageChops.subtract(opaque, ImageChops.offset(opaque, -1, 0))
     rgb = Image.merge('RGB', (r, g, b))
-    rgb = Image.composite(Image.blend(rgb, Image.new('RGB', (w, h), rim_rgb), 0.34), rgb, ul)
+    rgb = Image.composite(Image.blend(rgb, Image.new('RGB', (w, h), c2), 0.28), rgb, right_edge)
+    rgb = Image.composite(Image.blend(rgb, Image.new('RGB', (w, h), hair_glow), 0.44), rgb, top_left_edge)
     fg = rgb.convert('RGBA')
     fg.putalpha(alpha)
 
-    out = Image.new('RGBA', (w, h), (0, 0, 0, 0))
+    # 2) Rich radial ki power core backdrop + roaring multi-octave sinusoidal flame tongues
+    out = Image.new('RGBA', (w, h), (0, 0, 0, 255))
     bp = out.load()
+    phase = (seed * 1.73 + form_idx * 2.19) % (math.pi * 2.0)
+    cx = w * 0.5
+    cy = h * 0.58
+    dark_base = _lerp_rgb((7, 7, 15), c2, 0.16)
     for yy in range(h):
-        t = yy / max(1, h - 1)
-        bg_c = _lerp_rgb((8, 12, 22), _lerp_rgb(c2, (10, 10, 22), 0.56), t)
+        ny = (yy - cy) / (h * 0.62)
+        up_bias = max(0.0, 1.0 - yy / max(1, h - 1))
         for xx in range(w):
-            bp[xx, yy] = (*bg_c, 225)
-    # Rising ki flame streaks behind the real fighter bust
-    for k in range(-1, 5):
-        for step in range(h):
-            sx = k * 9 + int(step * 0.25)
-            sy = h - 1 - step
-            if 0 <= sx < w and 0 <= sy < h:
-                cur = bp[sx, sy]
-                bp[sx, sy] = (*_lerp_rgb(cur[:3], c1 if k % 2 == 0 else c2, 0.26), 238)
+            nx = (xx - cx) / (w * 0.56)
+            dist = math.sqrt(nx * nx + ny * ny)
+            radial = max(0.0, 1.0 - dist)
+            # Base deep vignette + radiant aura core right behind hair/shoulders
+            col = _lerp_rgb(dark_base, _lerp_rgb(c2, (16, 16, 28), 0.28), (radial ** 1.45) * 0.92)
+            # Roaring layered flame tongues rising from bottom behind the fighter
+            ang_wobble = math.sin(xx * 0.52 + phase + yy * 0.14) * 0.55 + math.sin(xx * 1.15 - yy * 0.24 + phase * 1.7) * 0.45
+            flame_env = math.sin(xx * 0.28 + phase * 0.6) * 0.25 + (1.0 - abs(nx) * 0.72)
+            flame_field = (flame_env + ang_wobble * 0.42) * (0.35 + (1.0 - up_bias) * 0.95)
+            if flame_field > 0.72:
+                col = _lerp_rgb(col, c1, min(0.78, (flame_field - 0.72) * 1.15))
+            elif flame_field > 0.42:
+                col = _lerp_rgb(col, c2, min(0.58, (flame_field - 0.42) * 1.25))
+            # Hot inner core flare at very base behind torso/neck
+            if radial > 0.58:
+                col = _lerp_rgb(col, _lerp_rgb(c1, (255, 255, 255), 0.42), (radial - 0.58) * 0.85)
+            # Subtle bottom vignette keeps portrait grounded inside select slot
+            edge_v = max(abs(xx - cx) / (w * 0.5), abs(yy - h * 0.5) / (h * 0.5))
+            if edge_v > 0.86:
+                col = _lerp_rgb(col, (6, 6, 14), min(0.55, (edge_v - 0.86) * 3.8))
+            bp[xx, yy] = (*col, 245)
 
+    # 3) Back FX layer (sharp electric lightning behind shoulders / curved halo behind crown)
+    if fx == 'lightning':
+        bolts = [
+            [(1 + (seed % 3), 5), (5, 11), (2, 16), (6, 24), (3, 33)],
+            [(w - 2 - (seed % 2), 7), (w - 6, 15), (w - 3, 21), (w - 7, 30), (w - 4, 41)],
+            [(4, h - 18), (7, h - 11), (3, h - 4)],
+            [(w - 5, h - 20), (w - 8, h - 12), (w - 4, h - 5)],
+        ]
+        for pts in bolts:
+            for i in range(len(pts) - 1):
+                _draw_segment(bp, w, h, pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1],
+                              (255, 255, 255), 210, glow_rgb=c1, glow_alpha=110)
+    elif fx == 'halo':
+        # Authentic curved tilted golden angel halo ellipse floating cleanly above head
+        hx, hy, rx, ry = w * 0.5, 3.2, 9.6, 2.5
+        segs = 32
+        for i in range(segs):
+            a0 = (i / segs) * math.pi * 2.0
+            a1 = ((i + 1) / segs) * math.pi * 2.0
+            x0, y0 = hx + math.cos(a0) * rx, hy + math.sin(a0) * ry
+            x1, y1 = hx + math.cos(a1) * rx, hy + math.sin(a1) * ry
+            is_front = math.sin(a0) > 0
+            halo_col = (255, 252, 206) if is_front else (255, 208, 58)
+            _draw_segment(bp, w, h, x0, y0, x1, y1, halo_col, 242, glow_rgb=(255, 186, 36), glow_alpha=115)
+
+    # 4) 2-ring blazing silhouette aura hugging real spiky hair + character body
     aura_outer = Image.new('RGBA', (w, h), (0, 0, 0, 0))
-    aura_outer.paste((*c2, 130), mask=ring2)
+    aura_outer.paste((*c2, 165), mask=ring2)
     aura_inner = Image.new('RGBA', (w, h), (0, 0, 0, 0))
-    aura_inner.paste((*c1, 220), mask=ring1)
+    aura_inner.paste((*_lerp_rgb(c1, (255, 255, 255), 0.25), 235), mask=ring1)
     out = Image.alpha_composite(out, aura_outer)
     out = Image.alpha_composite(out, aura_inner)
     out = Image.alpha_composite(out, fg)
 
+    # 5) Foreground sparks & tiny embers (never covering the face!)
     op = out.load()
-    if fx == 'halo':
-        for xx in range(w // 2 - 7, w // 2 + 8):
-            if 0 <= xx < w:
-                op[xx, 2] = (255, 232, 92, 245)
-                if xx in (w // 2 - 7, w // 2 + 7):
-                    op[xx, 3] = (255, 232, 92, 235)
-                op[xx, 4] = (255, 214, 62, 215)
-    elif fx == 'lightning':
-        for lx, ly in (
-            (3, 8), (4, 9), (3, 10), (4, 11), (5, 12),
-            (w - 4, 14), (w - 5, 15), (w - 4, 16), (w - 5, 17),
-            (5, 34), (4, 35), (5, 36), (w - 5, 32), (w - 6, 33), (w - 5, 34),
-        ):
-            if 0 <= lx < w and 0 <= ly < h:
-                op[lx, ly] = (255, 255, 255, 245) if (lx + ly) % 2 == 0 else (*c1, 235)
-    for sx, sy, col in (
-        (2, 6, c1), (3, 18, c2), (w - 3, 7, c2), (w - 4, 21, c1),
-        (3, 42, c1), (w - 4, 44, c2),
-    ):
-        if 0 <= sx < w and 0 <= sy < h:
-            op[sx, sy] = (*col, 240)
+    star_spots = [
+        (3, 8, c1),
+        (w - 4, 10, c2),
+        (4, 39, c1),
+        (w - 5, 36, c1),
+    ]
+    if fx == 'sparks':
+        star_spots.extend([(6, 22, (255, 255, 255)), (w - 6, 24, c2), (3, 49, c2), (w - 4, 50, (255, 255, 255))])
+    for sx, sy, scol in star_spots:
+        sx = (sx + ((seed + sx) % 3) - 1)
+        sx = max(1, min(w - 2, sx))
+        sy = max(1, min(h - 2, sy))
+        if alpha.getpixel((sx, sy)) > 120:
+            continue
+        op[sx, sy] = (255, 255, 255, 248)
+        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            nx, ny = sx + dx, sy + dy
+            if 0 <= nx < w and 0 <= ny < h and alpha.getpixel((nx, ny)) < 120:
+                cr, cg, cb, ca = op[nx, ny]
+                op[nx, ny] = (*_lerp_rgb((cr, cg, cb), scol, 0.80), max(ca, 232))
 
-    bracket = c1 if form_idx == 1 else (c2 if form_idx == 2 else (255, 224, 92))
-    for px, py in (
-        (0, 0), (1, 0), (0, 1),
-        (w - 1, 0), (w - 2, 0), (w - 1, 1),
-        (0, h - 1), (1, h - 1), (0, h - 2),
-        (w - 1, h - 1), (w - 2, h - 1), (w - 1, h - 2),
-    ):
-        op[px, py] = (*bracket, 255)
+    # Crisp 1px subtle tinted inner border (clean card polish — zero clunky L-brackets!)
+    edge_hi = _lerp_rgb(c1, (255, 255, 255), 0.18)
+    edge_lo = _lerp_rgb(c2, (16, 16, 28), 0.35)
+    for xx in range(w):
+        op[xx, 0] = (*_lerp_rgb(op[xx, 0][:3], edge_hi, 0.55), 255)
+        op[xx, h - 1] = (*_lerp_rgb(op[xx, h - 1][:3], edge_lo, 0.65), 255)
+    for yy in range(h):
+        op[0, yy] = (*_lerp_rgb(op[0, yy][:3], edge_lo, 0.45), 255)
+        op[w - 1, yy] = (*_lerp_rgb(op[w - 1, yy][:3], edge_lo, 0.45), 255)
     return out
 
 
@@ -289,7 +522,10 @@ def _crop_exact_tile(root: Path, atlas_cache: dict[str, Image.Image], rects: dic
 
 def build_form_portrait_from_tile(base: Image.Image, form: dict, base_hair: str = 'black') -> Image.Image:
     remapped = remap_portrait_pixels(base, form['paletteMode'], base_hair=base_hair)
-    return _apply_rim_and_aura(remapped, form['paletteMode'], form['aura1'], form['aura2'], form['fx'], form['formIdx'])
+    seed = int(form.get('fighterId', 1)) * 7 + int(form.get('formIdx', 1)) * 13
+    return _apply_rim_and_aura(
+        remapped, form['paletteMode'], form['aura1'], form['aura2'], form['fx'], form['formIdx'], seed=seed
+    )
 
 
 def build_form_portrait(atlas: Image.Image, fighter_id: int, form: dict, base_hair: str = 'black') -> Image.Image:
@@ -297,24 +533,34 @@ def build_form_portrait(atlas: Image.Image, fighter_id: int, form: dict, base_ha
 
 
 def _build_ramp_lut_np(np_mod, stops):
-    dark, mid, lit = stops[0], stops[1], stops[2]
     v = np_mod.arange(256, dtype=np_mod.float32) / 255.0
     lut = np_mod.empty((256, 3), dtype=np_mod.uint8)
-    lo = v < 0.55
-    t_lo = np_mod.clip(v[lo] / 0.55, 0.0, 1.0)[:, None]
-    t_hi = np_mod.clip((v[~lo] - 0.55) / 0.45, 0.0, 1.0)[:, None]
-    d = np_mod.array(dark, dtype=np_mod.float32)
-    m = np_mod.array(mid, dtype=np_mod.float32)
-    l = np_mod.array(lit, dtype=np_mod.float32)
-    lut[lo] = np_mod.clip(np_mod.rint(d + (m - d) * t_lo), 0, 255).astype(np_mod.uint8)
-    lut[~lo] = np_mod.clip(np_mod.rint(m + (l - m) * t_hi), 0, 255).astype(np_mod.uint8)
+
+    def _seg(mask, s0, s1, lo, span):
+        t = np_mod.clip((v[mask] - lo) / span, 0.0, 1.0)
+        t = (t * t * (3.0 - 2.0 * t))[:, None]
+        a = np_mod.array(s0, dtype=np_mod.float32)
+        b = np_mod.array(s1, dtype=np_mod.float32)
+        lut[mask] = np_mod.clip(np_mod.rint(a + (b - a) * t), 0, 255).astype(np_mod.uint8)
+
+    if len(stops) >= 4:
+        m0 = v < 0.28
+        m1 = (v >= 0.28) & (v < 0.62)
+        m2 = v >= 0.62
+        _seg(m0, stops[0], stops[1], 0.0, 0.28)
+        _seg(m1, stops[1], stops[2], 0.28, 0.34)
+        _seg(m2, stops[2], stops[3], 0.62, 0.38)
+    else:
+        lo = v < 0.52
+        _seg(lo, stops[0], stops[1], 0.0, 0.52)
+        _seg(~lo, stops[1], stops[2], 0.52, 0.48)
     return lut
 
 
 def remap_sheet_image(sheet: Image.Image, mode_name: str, base_hair: str = 'black') -> Image.Image:
-    """Directly bake 4-zone Hair/Gi/Trim/Skin/Eye-White/Sel-Out pixel art into a full Construct 2
-    fighter spritesheet (identical dimensions, preserving 100% of original UVs, hitboxes & linework).
-    Uses vectorized NumPy when available (~0.05s per 2048x2048 sheet), with pure-Pillow fallback."""
+    """Directly bake 5-zone Hair / Dominant Gi / Secondary Trim / Skin (or Tint) / Sel-Out ink +
+    crisp 2-layer inner aura rim glow into a full Construct 2 fighter spritesheet (identical
+    dimensions, preserving 100% of original UVs, hitboxes & linework, zero cross-frame bleeding)."""
     pal = PALETTE_MODES[mode_name]
     gi_stops = pal.get('gi') or [pal['dark'], pal['mid'], pal['lit']]
     hair_stops = pal.get('hair') or [pal['dark'], pal['lit'], pal.get('rim', pal['lit'])]
@@ -323,16 +569,17 @@ def remap_sheet_image(sheet: Image.Image, mode_name: str, base_hair: str = 'blac
     rim = pal['rim']
     hair_glow = pal.get('hair_glow') or rim
     keep_skin = bool(pal.get('keep_skin', True))
+    skin_tint = pal.get('skin_tint')
 
     rgba = sheet.convert('RGBA')
     try:
         import numpy as np
     except ImportError:
-        # Pure-Python fallback (used only for small unit tests without NumPy).
         w, h = rgba.size
         out = Image.new('RGBA', (w, h), (0, 0, 0, 0))
         sp = rgba.load()
         op = out.load()
+        gi_bucket = _detect_gi_bucket_portrait(sp, w, h, base_hair, keep_skin)
         for y in range(h):
             for x in range(w):
                 r, g, b, a = sp[x, y]
@@ -341,16 +588,16 @@ def remap_sheet_image(sheet: Image.Image, mode_name: str, base_hair: str = 'blac
                 mx = max(r, g, b)
                 mn = min(r, g, b)
                 lum = (r * 77 + g * 150 + b * 29) >> 8
-                if mx <= 30:
+                if lum >= 232 and (mx - mn) <= 30:
+                    op[x, y] = (r, g, b, a)
+                elif _is_ink_outline(r, g, b, lum, mx, mn):
                     op[x, y] = (*outline, a)
-                elif lum >= 232 and (mx - mn) <= 30:
-                    op[x, y] = (r, g, b, a)
                 elif keep_skin and _is_skin_rgb(r, g, b):
-                    op[x, y] = (r, g, b, a)
+                    op[x, y] = (*_apply_skin_tint((r, g, b), skin_tint), a)
                 elif _is_hair_pixel(r, g, b, lum, mx, mn, base_hair, 0.25):
-                    h_lum = min(255, lum * 2 + 64) if base_hair == 'black' else lum
+                    h_lum = _hair_luminance_boost(lum, base_hair)
                     op[x, y] = (*_sample_ramp(hair_stops, h_lum), a)
-                elif _is_trim_pixel(r, g, b, mx, mn, base_hair):
+                elif _is_trim_pixel(r, g, b, mx, mn, base_hair, gi_bucket=gi_bucket):
                     op[x, y] = (*_sample_ramp(trim_stops, lum), a)
                 else:
                     op[x, y] = (*_sample_ramp(gi_stops, lum), a)
@@ -367,8 +614,8 @@ def remap_sheet_image(sheet: Image.Image, mode_name: str, base_hair: str = 'blac
     lum = ((r * 77 + g * 150 + b * 29) >> 8).astype(np.uint8)
     sat = np.where(mx > 0, (mx - mn) / np.maximum(1, mx), 0.0)
 
-    is_ol = vis & (mx <= 30)
-    is_eye = vis & (~is_ol) & (lum >= 232) & ((mx - mn) <= 30)
+    is_eye = vis & (lum >= 232) & ((mx - mn) <= 30)
+    is_ol = vis & (~is_eye) & ((lum <= 24) | ((mx <= 34) & ((mx - mn) <= 12)))
     if keep_skin:
         is_skin = (
             vis & (~is_ol) & (~is_eye)
@@ -383,7 +630,7 @@ def remap_sheet_image(sheet: Image.Image, mode_name: str, base_hair: str = 'blac
 
     remap_mask = vis & (~is_ol) & (~is_eye) & (~is_skin)
 
-    # 4-zone Hair mask (matching pixel-fx.js identically on full spritesheets: no y_frac cutoff!)
+    # Tighter 4-zone Hair mask matching pixel-fx.js
     if not base_hair or base_hair in ('bald', 'horn'):
         is_hair = np.zeros_like(vis)
     elif base_hair == 'gold':
@@ -401,19 +648,36 @@ def remap_sheet_image(sheet: Image.Image, mode_name: str, base_hair: str = 'blac
     elif base_hair in ('silver', 'white'):
         is_hair = remap_mask & (sat <= 0.26) & (lum >= 108) & (lum < 232)
     elif base_hair == 'black':
-        is_hair = remap_mask & (mx > 28) & (lum <= 96) & (sat <= 0.44)
+        is_hair = remap_mask & (lum > 22) & (lum <= 84) & (sat <= 0.36) & (r <= g + 16)
     else:
         is_hair = np.zeros_like(vis)
 
-    # Trim mask (belt/sash/wristbands/boots)
-    trim_base = remap_mask & (~is_hair) & (sat >= 0.38)
-    is_trim = np.zeros_like(vis)
-    if base_hair not in ('gold', 'red'):
-        is_trim |= trim_base & ((r - b) > 38) & (r > 90)
-    if base_hair != 'blue':
-        is_trim |= trim_base & ((b - r) > 42) & (b > 95)
-    if base_hair not in ('pink', 'purple'):
-        is_trim |= trim_base & (r > 110) & (b > 90) & (g < 85)
+    # Smart body-dominant hue detection so outer gi and secondary sash/undershirt NEVER collapse!
+    body_chrom = remap_mask & (~is_hair) & (sat >= 0.30) & (mx >= 58)
+    b_warm = body_chrom & ((r - b) > 36) & (r >= g - 12) & (r > 86)
+    b_cool = body_chrom & ((b - r) > 36) & (b > 86) & (g <= b + 18)
+    b_mag = body_chrom & (~b_warm) & (~b_cool) & (r > 96) & (b > 86) & (g < np.minimum(r, b) * 0.85)
+    b_grn = body_chrom & (~b_warm) & (~b_cool) & (~b_mag) & (g > r + 18) & (g > b + 12) & (g > 84)
+    bucket_counts = {
+        'warm': int(np.count_nonzero(b_warm)),
+        'cool': int(np.count_nonzero(b_cool)),
+        'magenta': int(np.count_nonzero(b_mag)),
+        'green': int(np.count_nonzero(b_grn)),
+    }
+    best_bucket, best_cnt = max(bucket_counts.items(), key=lambda kv: kv[1])
+    total_cnt = sum(bucket_counts.values())
+    if best_cnt >= 24 and total_cnt >= 48:
+        bucket_masks = {'warm': b_warm, 'cool': b_cool, 'magenta': b_mag, 'green': b_grn}
+        is_trim = (b_warm | b_cool | b_mag | b_grn) & (~bucket_masks[best_bucket]) & (sat >= 0.34)
+    else:
+        trim_base = remap_mask & (~is_hair) & (sat >= 0.36)
+        is_trim = np.zeros_like(vis)
+        if base_hair not in ('gold', 'red'):
+            is_trim |= trim_base & ((r - b) > 38) & (r > 90)
+        if base_hair != 'blue':
+            is_trim |= trim_base & ((b - r) > 42) & (b > 95)
+        if base_hair not in ('pink', 'purple'):
+            is_trim |= trim_base & (r > 110) & (b > 90) & (g < 85)
 
     is_gi = remap_mask & (~is_hair) & (~is_trim)
 
@@ -422,6 +686,11 @@ def remap_sheet_image(sheet: Image.Image, mode_name: str, base_hair: str = 'blac
     trim_lut = _build_ramp_lut_np(np, trim_stops)
 
     out = arr.copy()
+    if skin_tint and len(skin_tint) >= 4 and np.any(is_skin):
+        amt = float(skin_tint[3])
+        tc = np.array(skin_tint[:3], dtype=np.float32)
+        sr = out[is_skin, :3].astype(np.float32)
+        out[is_skin, :3] = np.clip(np.rint(sr * (1.0 - amt) + tc * amt), 0, 255).astype(np.uint8)
     if np.any(is_ol):
         out[is_ol, :3] = np.array(outline, dtype=np.uint8)
     if np.any(is_gi):
@@ -429,22 +698,33 @@ def remap_sheet_image(sheet: Image.Image, mode_name: str, base_hair: str = 'blac
     if np.any(is_trim):
         out[is_trim, :3] = trim_lut[lum[is_trim]]
     if np.any(is_hair):
-        h_lum = np.minimum(255, lum[is_hair].astype(np.int16) * 2 + 64).astype(np.uint8) if base_hair == 'black' else lum[is_hair]
+        if base_hair == 'black':
+            h_lum = np.minimum(255, np.rint(lum[is_hair].astype(np.float32) * 2.15 + 62)).astype(np.uint8)
+        elif base_hair in ('silver', 'white'):
+            h_lum = np.clip(np.rint((lum[is_hair].astype(np.float32) - 90) * 1.45 + 75), 0, 255).astype(np.uint8)
+        else:
+            h_lum = np.minimum(255, np.rint(lum[is_hair].astype(np.float32) * 1.12 + 12)).astype(np.uint8)
         out[is_hair, :3] = hair_lut[h_lum]
 
-    # Subtle crisp 1px top-left rim light on opaque silhouette edges
-    opaque = a >= 190
-    edge = np.zeros_like(opaque)
-    edge[:, 1:] |= opaque[:, 1:] & (a[:, :-1] < 120)
-    edge[1:, :] |= opaque[1:, :] & (a[:-1, :] < 120)
-    rim_gi = edge & (is_gi | is_trim)
-    rim_hair = edge & is_hair
+    # Crisp 2-layer inner aura rim light + top hair specular sheen (stays 100% inside alpha bounds!)
+    opaque = a >= 180
+    edge_tl = np.zeros_like(opaque)
+    edge_tl[:, 1:] |= opaque[:, 1:] & (a[:, :-1] < 110)
+    edge_tl[1:, :] |= opaque[1:, :] & (a[:-1, :] < 110)
+    edge_r = np.zeros_like(opaque)
+    edge_r[:, :-1] |= opaque[:, :-1] & (a[:, 1:] < 110)
+    rim_gi = edge_tl & (is_gi | is_trim)
+    rim_hair = edge_tl & is_hair
+    rim_back = edge_r & (~edge_tl) & (is_gi | is_trim | is_hair)
     if np.any(rim_gi):
         rc = np.array(rim, dtype=np.int16)
-        out[rim_gi, :3] = ((out[rim_gi, :3].astype(np.int16) * 172 + rc * 84) >> 8).astype(np.uint8)
+        out[rim_gi, :3] = ((out[rim_gi, :3].astype(np.int16) * 144 + rc * 112) >> 8).astype(np.uint8)
     if np.any(rim_hair):
         hc = np.array(hair_glow, dtype=np.int16)
-        out[rim_hair, :3] = ((out[rim_hair, :3].astype(np.int16) * 168 + hc * 88) >> 8).astype(np.uint8)
+        out[rim_hair, :3] = ((out[rim_hair, :3].astype(np.int16) * 124 + hc * 132) >> 8).astype(np.uint8)
+    if np.any(rim_back):
+        rc = np.array(rim, dtype=np.int16)
+        out[rim_back, :3] = ((out[rim_back, :3].astype(np.int16) * 196 + rc * 60) >> 8).astype(np.uint8)
 
     return Image.fromarray(out, mode='RGBA')
 
@@ -529,10 +809,6 @@ def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tu
     else:
         print('Skipping mod portraits: personagem_select_sprite-sheet0.png not found.', flush=True)
 
-    # Pre-bake dedicated Player 1 copies of BOTH *_jogador-sheet*.png AND *_inimigo-sheet*.png
-    # into images/ml3-p1/f{fid}-m{1,2,3}/ — leaving ALL original sheets 100% untouched vanilla!
-    # That way equipping ONE modded fighter ONLY modifies THAT fighter (all other 44 stay vanilla,
-    # AND CPU opponents stay vanilla!).
     baked_map: dict[str, dict[str, str]] = {}
     sheet_audit: list[dict] = []
     extra_bytes = 0

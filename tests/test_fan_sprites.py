@@ -166,6 +166,50 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
 
             self.assertEqual(len(list((root / 'mod-portraits').glob('*.png'))), 45 * 4)
 
+    def test_5zone_visual_quality_guards(self):
+        # 1) Vegito Blue portrait keeps blue outer gi as GI (indigo) and smaller orange shirt as TRIM (gold),
+        #    while blue hair ABOVE collar turns vivid UE purple!
+        tile = Image.new('RGBA', (40, 56), (0, 0, 0, 0))
+        d = ImageDraw.Draw(tile)
+        d.rectangle([8, 4, 31, 18], fill=(36, 146, 238, 255))       # blue hair
+        d.rectangle([12, 18, 27, 34], fill=(238, 186, 144, 255))    # peach skin
+        d.rectangle([14, 22, 18, 25], fill=(250, 250, 252, 255), outline=(12, 12, 16, 255))  # left eye white
+        d.rectangle([16, 23, 17, 24], fill=(18, 32, 58, 255))       # iris inside sclera
+        d.rectangle([4, 38, 35, 55], fill=(26, 52, 148, 255))       # blue outer gi
+        d.rectangle([15, 39, 24, 55], fill=(232, 112, 24, 255))     # orange inner shirt
+        out = fan_sprites.remap_portrait_pixels(tile, 'ue-purple', base_hair='blue')
+        # Hair is bright magenta/violet; outer gi is dark indigo; inner shirt is bright gold!
+        hair_px = out.getpixel((19, 10))[:3]
+        gi_px = out.getpixel((8, 46))[:3]
+        shirt_px = out.getpixel((20, 46))[:3]
+        self.assertGreater(hair_px[2], 180)
+        self.assertGreater(hair_px[0], 110)
+        self.assertLess(gi_px[0], 100, f'Outer blue gi should stay dark indigo, got {gi_px}')
+        self.assertGreater(shirt_px[0], 200, f'Smaller orange shirt should turn gleaming gold, got {shirt_px}')
+        self.assertGreater(shirt_px[1], 160)
+        # Eye iris glows UE purple while outer black eyeliner (14, 23) stays dark ink!
+        iris_px = out.getpixel((16, 23))[:3]
+        eyeliner_px = out.getpixel((14, 23))[:3]
+        self.assertGreater(iris_px[2], 200, f'Eye iris should glow, got {iris_px}')
+        self.assertLess(max(eyeliner_px), 60, f'Outer eyeliner must remain dark ink, got {eyeliner_px}')
+
+        # 2) GOGITO fusion hair splits cyan (left) & gold (right) WITHOUT chopping torso shirt!
+        gog = fan_sprites.remap_portrait_pixels(tile, 'gogito-fusion', base_hair='blue')
+        hair_l = gog.getpixel((10, 10))[:3]
+        hair_r = gog.getpixel((29, 10))[:3]
+        torso_l = gog.getpixel((16, 48))[:3]
+        torso_r = gog.getpixel((23, 48))[:3]
+        self.assertGreater(hair_l[2], hair_l[0] + 40, f'Left hair should be cyan, got {hair_l}')
+        self.assertGreater(hair_r[0], hair_r[2] + 40, f'Right hair should be gold, got {hair_r}')
+        self.assertEqual(torso_l, torso_r, 'Torso shirt must NOT be sliced down the middle!')
+
+        # 3) Kaioken red keeps natural warm crimson-blushed skin (never flat yellow/orange mask)
+        kai = fan_sprites.remap_portrait_pixels(tile, 'kaioken-red', base_hair='black')
+        kai_skin = kai.getpixel((19, 28))[:3]
+        self.assertGreater(kai_skin[0], 230)
+        self.assertLess(kai_skin[1], 170)
+        self.assertGreater(kai_skin[2], 100)
+
 
 if __name__ == '__main__':
     unittest.main()

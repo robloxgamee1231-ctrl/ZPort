@@ -102,8 +102,10 @@
   const bakedTexCache = new Map();
   const cutinCache = new Map();
   const facesetCache = new Map();
+  const auraCache = new Map();
   const savedBehaviors = [];
   const savedTexts = new WeakMap();
+  let lastAuraTick = 0;
 
   const sprite = cr.plugins_.Sprite.prototype.Instance.prototype;
   const drawGL = sprite.drawGL;
@@ -305,13 +307,209 @@
     map.clear();
   }
 
+  function clearAuraMap(glwrap) {
+    for (const frames of auraCache.values()) {
+      for (const f of frames) disposeEntry(f, glwrap);
+    }
+    auraCache.clear();
+  }
+
   function clearTextures() {
     const runtime = window.cr_getC2Runtime?.();
     clearMap(sheetCache, runtime?.glwrap);
     clearMap(bakedTexCache, runtime?.glwrap);
     clearMap(cutinCache, runtime?.glwrap);
     clearMap(facesetCache, runtime?.glwrap);
+    clearAuraMap(runtime?.glwrap);
     if (runtime) runtime.redraw = true;
+  }
+
+  function drawAuraSegment(data, w, h, x0, y0, x1, y1, rgb, alphaByte, glowRgb) {
+    const steps = Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) * 1.4));
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps;
+      const px = Math.round(x0 + (x1 - x0) * t);
+      const py = Math.round(y0 + (y1 - y0) * t);
+      if (glowRgb) {
+        const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+        for (let d = 0; d < 4; d++) {
+          const gx = px + dirs[d][0], gy = py + dirs[d][1];
+          if (gx < 0 || gx >= w || gy < 0 || gy >= h) continue;
+          const gi = (gy * w + gx) * 4;
+          if (data[gi + 3] < 135) {
+            data[gi] = glowRgb[0]; data[gi + 1] = glowRgb[1]; data[gi + 2] = glowRgb[2];
+            data[gi + 3] = Math.max(data[gi + 3], 135);
+          }
+        }
+      }
+      if (px >= 0 && px < w && py >= 0 && py < h) {
+        const i = (py * w + px) * 4;
+        data[i] = rgb[0]; data[i + 1] = rgb[1]; data[i + 2] = rgb[2];
+        data[i + 3] = Math.max(data[i + 3], alphaByte);
+      }
+    }
+  }
+
+  function getAuraFrames(profile) {
+    if (!profile || !profile.formIdx || typeof document === 'undefined' || !document.createElement) return null;
+    const key = `${profile.id}:${profile.fx || ''}`;
+    const existing = auraCache.get(key);
+    if (existing) return existing;
+    const a1 = Array.isArray(profile.aura1) ? profile.aura1 : [132, 224, 255];
+    const a2 = Array.isArray(profile.aura2) ? profile.aura2 : [82, 138, 255];
+    const fx = profile.fx || 'sparks';
+    const W = 48, H = 64;
+    const frames = [];
+    for (let f = 0; f < 4; f++) {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = W; canvas.height = H;
+        const ctx = canvas.getContext('2d');
+        if (!ctx || typeof ctx.getImageData !== 'function' || typeof ctx.putImageData !== 'function') return null;
+        const imgData = ctx.getImageData(0, 0, W, H);
+        const d = imgData.data;
+        const phase = f * 1.5707963;
+        const cx = W * 0.5, cy = H * 0.56;
+        for (let y = 0; y < H; y++) {
+          const ny = (y - cy) / (H * 0.44);
+          const heightBias = 1 - y / (H - 1);
+          for (let x = 0; x < W; x++) {
+            const nx = (x - cx) / (W * 0.42);
+            const dist = Math.sqrt(nx * nx + ny * ny);
+            const idx = (y * W + x) * 4;
+            // Roaring pixel-art DBZ flame silhouette tapering upward behind the fighter
+            const taper = 0.72 + (1 - heightBias) * 0.42;
+            const wave = Math.sin(x * 0.58 + phase + y * 0.19) * 0.14
+              + Math.sin(x * 1.15 - y * 0.28 + phase * 1.7) * 0.09
+              + Math.cos(y * 0.36 - phase) * 0.05;
+            const edge = taper + wave - dist;
+            if (edge <= 0 || heightBias > 0.96 || y > H - 2) {
+              d[idx + 3] = 0;
+              continue;
+            }
+            const fadeTop = Math.min(1, (0.96 - heightBias) * 5.0);
+            const fadeBot = Math.min(1, (H - 1 - y) * 0.14);
+            const fade = Math.max(0, Math.min(1, fadeTop * fadeBot));
+            if (edge > 0.38) {
+              // Inner hot aura core (aura1 lifted toward white)
+              const hot = Math.min(1, (edge - 0.38) * 1.6);
+              d[idx] = Math.min(255, Math.round(a1[0] + (255 - a1[0]) * hot * 0.55));
+              d[idx + 1] = Math.min(255, Math.round(a1[1] + (255 - a1[1]) * hot * 0.55));
+              d[idx + 2] = Math.min(255, Math.round(a1[2] + (255 - a1[2]) * hot * 0.55));
+              d[idx + 3] = Math.round(fade * (165 + hot * 45));
+            } else if (edge > 0.16) {
+              d[idx] = a1[0]; d[idx + 1] = a1[1]; d[idx + 2] = a1[2];
+              d[idx + 3] = Math.round(fade * 145);
+            } else {
+              d[idx] = a2[0]; d[idx + 1] = a2[1]; d[idx + 2] = a2[2];
+              d[idx + 3] = Math.round(fade * (edge / 0.16) * 130);
+            }
+          }
+        }
+        if (fx === 'lightning') {
+          const j = (f % 2) * 2 - 1;
+          drawAuraSegment(d, W, H, 8 + f, 14, 13, 24 + j, [255, 255, 255], 235, a1);
+          drawAuraSegment(d, W, H, 13, 24 + j, 7, 36, [255, 255, 255], 225, a1);
+          drawAuraSegment(d, W, H, W - 9 - f, 18, W - 14, 29 - j, [255, 255, 255], 235, a1);
+          drawAuraSegment(d, W, H, W - 14, 29 - j, W - 8, 42, [255, 255, 255], 225, a1);
+        } else if (fx === 'halo') {
+          const hx = W * 0.5, hy = 8.5 + (f % 2) * 0.6;
+          for (let s = 0; s < 24; s++) {
+            const t0 = (s / 24) * Math.PI * 2;
+            const t1 = ((s + 1) / 24) * Math.PI * 2;
+            const col = Math.sin(t0) > 0 ? [255, 252, 204] : [255, 210, 56];
+            drawAuraSegment(d, W, H, hx + Math.cos(t0) * 11, hy + Math.sin(t0) * 2.8,
+              hx + Math.cos(t1) * 11, hy + Math.sin(t1) * 2.8, col, 245, [255, 188, 42]);
+          }
+        }
+        // Rising pixel ki embers
+        const sparks = [[7, 46 - f * 7], [W - 9, 50 - f * 6], [14, 22 - ((f * 5) % 14)], [W - 15, 26 - ((f * 4) % 14)]];
+        for (const [sx0, sy0] of sparks) {
+          const sx = Math.max(1, Math.min(W - 2, sx0));
+          const sy = Math.max(1, Math.min(H - 2, sy0));
+          const si = (sy * W + sx) * 4;
+          d[si] = 255; d[si + 1] = 255; d[si + 2] = 255; d[si + 3] = 235;
+          for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+            const ni = ((sy + dy) * W + (sx + dx)) * 4;
+            if (d[ni + 3] < 160) {
+              d[ni] = a1[0]; d[ni + 1] = a1[1]; d[ni + 2] = a1[2]; d[ni + 3] = 175;
+            }
+          }
+        }
+        ctx.putImageData(imgData, 0, 0);
+        frames.push({ source: canvas, texture: null, failed: false });
+      } catch (_) {
+        return null;
+      }
+    }
+    auraCache.set(key, frames);
+    return frames;
+  }
+
+  function isAuraEligible(instance, profile) {
+    if (!profile || !profile.formIdx || !instance?.curFrame) return false;
+    const layout = instance?.runtime?.running_layout?.name;
+    const tname = instance?.type?.name;
+    if (layout === BATTLE_LAYOUT && matchesType(profile, tname) && matchesPrefixFile(profile, instance.curFrame.texture_file)) {
+      return true;
+    }
+    if (layout === SELECT_LAYOUT && tname === 't236' && (typeof instance.x !== 'number' || instance.x < 542)) {
+      const animName = instance?.cur_animation?.name || '';
+      return !!profile.previewAnim && !!animName && animName.toLowerCase() === profile.previewAnim.toLowerCase();
+    }
+    return false;
+  }
+
+  function drawAuraBehindGL(instance, glw, profile) {
+    if (!glw || typeof glw.quad !== 'function' || typeof glw.setTexture !== 'function' || typeof glw.setOpacity !== 'function') return;
+    const q = instance?.bquad;
+    if (!q || !Number.isFinite(q.tlx) || !Number.isFinite(q.brx)) return;
+    const frames = getAuraFrames(profile);
+    if (!frames || !frames.length) return;
+    const now = Date.now();
+    const frameIdx = Math.floor(now / 95) % frames.length;
+    const rec = frames[frameIdx];
+    if (rec.failed) return;
+    if (!rec.texture) {
+      try {
+        rec.texture = glw.loadTexture(rec.source, false, false, 0);
+      } catch (_) {
+        rec.failed = true;
+        return;
+      }
+      if (!rec.texture) return;
+    }
+    const cx = (q.tlx + q.trx + q.brx + q.blx) * 0.25;
+    const cy = (q.tly + q.try_ + q.bry + q.bly) * 0.25;
+    const spanW = Math.max(Math.abs(q.trx - q.tlx), Math.abs(q.brx - q.blx), Math.abs(instance.width || 0));
+    const spanH = Math.max(Math.abs(q.bly - q.tly), Math.abs(q.bry - q.try_), Math.abs(instance.height || 0));
+    if (!(spanW > 4 && spanH > 4)) return;
+    const pulse = 1 + 0.04 * Math.sin(now * 0.011);
+    const hw = spanW * 0.78 * pulse;
+    const hh = spanH * 0.74 * pulse;
+    const yLift = spanH * 0.09;
+    const alpha = Math.min(0.68, (instance.opacity ?? 1) * (0.48 + 0.12 * Math.sin(now * 0.015)));
+    try {
+      glw.setTexture(rec.texture);
+      glw.setOpacity(alpha);
+      glw.quad(cx - hw, cy - hh - yLift, cx + hw, cy - hh - yLift, cx + hw, cy + hh - yLift, cx - hw, cy + hh - yLift);
+    } catch (_) {}
+  }
+
+  function drawAuraBehind2D(instance, ctx, profile) {
+    if (!ctx || typeof ctx.drawImage !== 'function' || typeof instance.x !== 'number') return;
+    const frames = getAuraFrames(profile);
+    if (!frames || !frames.length) return;
+    const now = Date.now();
+    const rec = frames[Math.floor(now / 95) % frames.length];
+    const w = Math.abs(instance.width || 64) * 1.54;
+    const h = Math.abs(instance.height || 80) * 1.44;
+    const oldAlpha = ctx.globalAlpha;
+    try {
+      ctx.globalAlpha = (oldAlpha ?? 1) * 0.52;
+      ctx.drawImage(rec.source, instance.x - w * 0.5, instance.y - h * 0.62, w, h);
+    } catch (_) {}
+    finally { ctx.globalAlpha = oldAlpha; }
   }
 
   function getBakedSheetEntry(instance, texFile, formKey) {
@@ -445,10 +643,11 @@
     if (!srcImg || srcImg.complete === false || !(srcImg.naturalWidth || srcImg.width)) return null;
 
     const useSubRect = !isPlayerFx && frame.width > 0 && frame.height > 0 && frame.width <= 512 && frame.height <= 512;
-    const sx = useSubRect ? (frame.offx || 0) : 0;
-    const sy = useSubRect ? (frame.offy || 0) : 0;
-    const sw = useSubRect ? frame.width : 0;
-    const sh = useSubRect ? frame.height : 0;
+    const imgScale = (typeof window !== 'undefined' && window.c2ImageScale && window.c2ImageScale[frame.texture_file]) || 1;
+    const sx = useSubRect ? Math.round((frame.offx || 0) * imgScale) : 0;
+    const sy = useSubRect ? Math.round((frame.offy || 0) * imgScale) : 0;
+    const sw = useSubRect ? Math.max(1, Math.round(frame.width * imgScale)) : 0;
+    const sh = useSubRect ? Math.max(1, Math.round(frame.height * imgScale)) : 0;
 
     const key = useSubRect
       ? `${profile.id}:${frame.texture_file}:${sx},${sy},${sw},${sh}`
@@ -589,6 +788,9 @@
       }
       if (!entry.texture) return drawGL.call(this, glw);
     }
+    if (activeProfile && isAuraEligible(this, activeProfile)) {
+      drawAuraBehindGL(this, glw, activeProfile);
+    }
     const oldTex = this.curWebGLTexture;
     const oldFrame = this.curFrame;
     this.curWebGLTexture = entry.texture;
@@ -609,6 +811,9 @@
       this.curFrame = entry.borrowFrame;
       try { return draw2d.call(this, ctx); }
       finally { this.curFrame = oldFrame; }
+    }
+    if (activeProfile && isAuraEligible(this, activeProfile)) {
+      drawAuraBehind2D(this, ctx, activeProfile);
     }
     if (entry.standalone) {
       const oldFrame = this.curFrame;
@@ -796,13 +1001,32 @@
   };
 
   loadRoster();
-  if (typeof setInterval === 'function') setInterval(() => { try { applyStatsAndNameplate(); } catch (_) {} }, 250);
+  if (typeof setInterval === 'function') {
+    setInterval(() => { try { applyStatsAndNameplate(); } catch (_) {} }, 250);
+    setInterval(() => {
+      try {
+        if (!activeProfile || !activeProfile.formIdx) return;
+        const rt = window.cr_getC2Runtime?.();
+        const layout = rt?.running_layout?.name;
+        if (layout === BATTLE_LAYOUT || layout === SELECT_LAYOUT) {
+          const now = Date.now();
+          if (now - lastAuraTick >= 80) {
+            lastAuraTick = now;
+            rt.redraw = true;
+          }
+        }
+      } catch (_) {}
+    }, 90);
+  }
   const canvasEl = document.getElementById('c2canvas');
   canvasEl?.addEventListener?.('webglcontextlost', () => {
     glLost = true;
     for (const entry of sheetCache.values()) entry.texture = null;
     for (const entry of cutinCache.values()) entry.texture = null;
     for (const entry of facesetCache.values()) entry.texture = null;
+    for (const frames of auraCache.values()) {
+      for (const f of frames) f.texture = null;
+    }
   });
   canvasEl?.addEventListener?.('webglcontextrestored', () => {
     glLost = false;

@@ -224,4 +224,24 @@ assert.equal(sandbox.ZLFanSkins.set('original'), 'original');
 assert.equal(SpriteProto.drawGL.call(gogetaInst, runtime.glwrap), 'ok-gl');
 assert.equal(gogetaInst._seen.tex, 'orig-gogeta-tex', 'Original mode must render untouched vanilla texture!');
 
+// 1e) Live WebGL animated ki aura draws strictly behind equipped modded P1 fighter (zero DOM overlays!)
+let auraQuadCount = 0;
+const auraGl = {
+  loadTexture(src) { return { src, id: Math.random() }; },
+  deleteTexture() {},
+  setTexture() {},
+  setOpacity() {},
+  quad() { auraQuadCount++; },
+};
+gogetaInst.width = 64; gogetaInst.height = 80; gogetaInst.opacity = 1;
+gogetaInst.bquad = { tlx: 168, tly: 260, trx: 232, try_: 260, brx: 232, bry: 340, blx: 168, bly: 340 };
+gokuOtherInst.width = 64; gokuOtherInst.height = 80; gokuOtherInst.opacity = 1;
+gokuOtherInst.bquad = { tlx: 368, tly: 260, trx: 432, try_: 260, brx: 432, bry: 340, blx: 368, bly: 340 };
+assert.equal(sandbox.ZLFanSkins.setForm(2, 1), 'f2-m1');
+SpriteProto.drawGL.call(gogetaInst, auraGl);
+assert.equal(auraQuadCount, 1, 'Equipped modded fighter must render live WebGL ki aura behind sprite!');
+SpriteProto.drawGL.call(gokuOtherInst, auraGl);
+assert.equal(auraQuadCount, 1, 'Unmodded fighter must NOT render modded ki aura!');
+assert.equal(domOverlayCalls, 0, 'Live aura must use zero DOM overlays!');
+
 console.log('fan-skins-unit.cjs PASSED');
