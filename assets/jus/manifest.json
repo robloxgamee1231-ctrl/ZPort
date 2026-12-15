@@ -1,0 +1,1750 @@
+{
+  "version": 33,
+  "count": 6,
+  "atlasPortraitStart": 181,
+  "atlasPortraitEnd": 204,
+  "previewSheet": "images/crossover_previews-sheet0.png",
+  "previewSheetSize": [
+    512,
+    512
+  ],
+  "previewFrames": {
+    "naruto": [
+      [
+        0,
+        0,
+        64,
+        64
+      ],
+      [
+        64,
+        0,
+        64,
+        64
+      ],
+      [
+        128,
+        0,
+        64,
+        64
+      ],
+      [
+        192,
+        0,
+        64,
+        64
+      ],
+      [
+        256,
+        0,
+        64,
+        64
+      ],
+      [
+        320,
+        0,
+        64,
+        64
+      ],
+      [
+        384,
+        0,
+        64,
+        64
+      ],
+      [
+        448,
+        0,
+        64,
+        64
+      ]
+    ],
+    "genos": [
+      [
+        0,
+        64,
+        64,
+        64
+      ],
+      [
+        64,
+        64,
+        64,
+        64
+      ],
+      [
+        128,
+        64,
+        64,
+        64
+      ],
+      [
+        192,
+        64,
+        64,
+        64
+      ],
+      [
+        256,
+        64,
+        64,
+        64
+      ],
+      [
+        320,
+        64,
+        64,
+        64
+      ],
+      [
+        384,
+        64,
+        64,
+        64
+      ],
+      [
+        448,
+        64,
+        64,
+        64
+      ]
+    ],
+    "saitama": [
+      [
+        0,
+        128,
+        64,
+        64
+      ],
+      [
+        64,
+        128,
+        64,
+        64
+      ],
+      [
+        128,
+        128,
+        64,
+        64
+      ],
+      [
+        192,
+        128,
+        64,
+        64
+      ],
+      [
+        256,
+        128,
+        64,
+        64
+      ],
+      [
+        320,
+        128,
+        64,
+        64
+      ],
+      [
+        384,
+        128,
+        64,
+        64
+      ],
+      [
+        448,
+        128,
+        64,
+        64
+      ]
+    ],
+    "ichigo": [
+      [
+        0,
+        192,
+        64,
+        64
+      ],
+      [
+        64,
+        192,
+        64,
+        64
+      ],
+      [
+        128,
+        192,
+        64,
+        64
+      ],
+      [
+        192,
+        192,
+        64,
+        64
+      ],
+      [
+        256,
+        192,
+        64,
+        64
+      ],
+      [
+        320,
+        192,
+        64,
+        64
+      ],
+      [
+        384,
+        192,
+        64,
+        64
+      ],
+      [
+        448,
+        192,
+        64,
+        64
+      ]
+    ],
+    "sasuke": [
+      [
+        0,
+        256,
+        64,
+        64
+      ],
+      [
+        64,
+        256,
+        64,
+        64
+      ],
+      [
+        128,
+        256,
+        64,
+        64
+      ],
+      [
+        192,
+        256,
+        64,
+        64
+      ],
+      [
+        256,
+        256,
+        64,
+        64
+      ],
+      [
+        320,
+        256,
+        64,
+        64
+      ],
+      [
+        384,
+        256,
+        64,
+        64
+      ],
+      [
+        448,
+        256,
+        64,
+        64
+      ]
+    ],
+    "gojo": [
+      [
+        0,
+        320,
+        64,
+        64
+      ],
+      [
+        64,
+        320,
+        64,
+        64
+      ],
+      [
+        128,
+        320,
+        64,
+        64
+      ],
+      [
+        192,
+        320,
+        64,
+        64
+      ],
+      [
+        256,
+        320,
+        64,
+        64
+      ],
+      [
+        320,
+        320,
+        64,
+        64
+      ],
+      [
+        384,
+        320,
+        64,
+        64
+      ],
+      [
+        448,
+        320,
+        64,
+        64
+      ]
+    ]
+  },
+  "fighterSheet": "images/crossover_fighters-sheet0.png",
+  "fighterSheetSize": [
+    1024,
+    1024
+  ],
+  "fighterCellSize": [
+    128,
+    80
+  ],
+  "fighterFrameNames": [
+    "idle0",
+    "idle1",
+    "walk0",
+    "walk1",
+    "jump",
+    "fall",
+    "attack1",
+    "attack2",
+    "special",
+    "ultimate",
+    "guard",
+    "hurt"
+  ],
+  "fighterFrames": {
+    "naruto": {
+      "idle0": [
+        0,
+        0,
+        128,
+        80
+      ],
+      "idle1": [
+        128,
+        0,
+        128,
+        80
+      ],
+      "walk0": [
+        256,
+        0,
+        128,
+        80
+      ],
+      "walk1": [
+        384,
+        0,
+        128,
+        80
+      ],
+      "jump": [
+        512,
+        0,
+        128,
+        80
+      ],
+      "fall": [
+        640,
+        0,
+        128,
+        80
+      ],
+      "attack1": [
+        768,
+        0,
+        128,
+        80
+      ],
+      "attack2": [
+        896,
+        0,
+        128,
+        80
+      ],
+      "special": [
+        0,
+        80,
+        128,
+        80
+      ],
+      "ultimate": [
+        128,
+        80,
+        128,
+        80
+      ],
+      "guard": [
+        256,
+        80,
+        128,
+        80
+      ],
+      "hurt": [
+        384,
+        80,
+        128,
+        80
+      ]
+    },
+    "genos": {
+      "idle0": [
+        512,
+        80,
+        128,
+        80
+      ],
+      "idle1": [
+        640,
+        80,
+        128,
+        80
+      ],
+      "walk0": [
+        768,
+        80,
+        128,
+        80
+      ],
+      "walk1": [
+        896,
+        80,
+        128,
+        80
+      ],
+      "jump": [
+        0,
+        160,
+        128,
+        80
+      ],
+      "fall": [
+        128,
+        160,
+        128,
+        80
+      ],
+      "attack1": [
+        256,
+        160,
+        128,
+        80
+      ],
+      "attack2": [
+        384,
+        160,
+        128,
+        80
+      ],
+      "special": [
+        512,
+        160,
+        128,
+        80
+      ],
+      "ultimate": [
+        640,
+        160,
+        128,
+        80
+      ],
+      "guard": [
+        768,
+        160,
+        128,
+        80
+      ],
+      "hurt": [
+        896,
+        160,
+        128,
+        80
+      ]
+    },
+    "saitama": {
+      "idle0": [
+        0,
+        240,
+        128,
+        80
+      ],
+      "idle1": [
+        128,
+        240,
+        128,
+        80
+      ],
+      "walk0": [
+        256,
+        240,
+        128,
+        80
+      ],
+      "walk1": [
+        384,
+        240,
+        128,
+        80
+      ],
+      "jump": [
+        512,
+        240,
+        128,
+        80
+      ],
+      "fall": [
+        640,
+        240,
+        128,
+        80
+      ],
+      "attack1": [
+        768,
+        240,
+        128,
+        80
+      ],
+      "attack2": [
+        896,
+        240,
+        128,
+        80
+      ],
+      "special": [
+        0,
+        320,
+        128,
+        80
+      ],
+      "ultimate": [
+        128,
+        320,
+        128,
+        80
+      ],
+      "guard": [
+        256,
+        320,
+        128,
+        80
+      ],
+      "hurt": [
+        384,
+        320,
+        128,
+        80
+      ]
+    },
+    "ichigo": {
+      "idle0": [
+        512,
+        320,
+        128,
+        80
+      ],
+      "idle1": [
+        640,
+        320,
+        128,
+        80
+      ],
+      "walk0": [
+        768,
+        320,
+        128,
+        80
+      ],
+      "walk1": [
+        896,
+        320,
+        128,
+        80
+      ],
+      "jump": [
+        0,
+        400,
+        128,
+        80
+      ],
+      "fall": [
+        128,
+        400,
+        128,
+        80
+      ],
+      "attack1": [
+        256,
+        400,
+        128,
+        80
+      ],
+      "attack2": [
+        384,
+        400,
+        128,
+        80
+      ],
+      "special": [
+        512,
+        400,
+        128,
+        80
+      ],
+      "ultimate": [
+        640,
+        400,
+        128,
+        80
+      ],
+      "guard": [
+        768,
+        400,
+        128,
+        80
+      ],
+      "hurt": [
+        896,
+        400,
+        128,
+        80
+      ]
+    },
+    "sasuke": {
+      "idle0": [
+        0,
+        480,
+        128,
+        80
+      ],
+      "idle1": [
+        128,
+        480,
+        128,
+        80
+      ],
+      "walk0": [
+        256,
+        480,
+        128,
+        80
+      ],
+      "walk1": [
+        384,
+        480,
+        128,
+        80
+      ],
+      "jump": [
+        512,
+        480,
+        128,
+        80
+      ],
+      "fall": [
+        640,
+        480,
+        128,
+        80
+      ],
+      "attack1": [
+        768,
+        480,
+        128,
+        80
+      ],
+      "attack2": [
+        896,
+        480,
+        128,
+        80
+      ],
+      "special": [
+        0,
+        560,
+        128,
+        80
+      ],
+      "ultimate": [
+        128,
+        560,
+        128,
+        80
+      ],
+      "guard": [
+        256,
+        560,
+        128,
+        80
+      ],
+      "hurt": [
+        384,
+        560,
+        128,
+        80
+      ]
+    },
+    "gojo": {
+      "idle0": [
+        512,
+        560,
+        128,
+        80
+      ],
+      "idle1": [
+        640,
+        560,
+        128,
+        80
+      ],
+      "walk0": [
+        768,
+        560,
+        128,
+        80
+      ],
+      "walk1": [
+        896,
+        560,
+        128,
+        80
+      ],
+      "jump": [
+        0,
+        640,
+        128,
+        80
+      ],
+      "fall": [
+        128,
+        640,
+        128,
+        80
+      ],
+      "attack1": [
+        256,
+        640,
+        128,
+        80
+      ],
+      "attack2": [
+        384,
+        640,
+        128,
+        80
+      ],
+      "special": [
+        512,
+        640,
+        128,
+        80
+      ],
+      "ultimate": [
+        640,
+        640,
+        128,
+        80
+      ],
+      "guard": [
+        768,
+        640,
+        128,
+        80
+      ],
+      "hurt": [
+        896,
+        640,
+        128,
+        80
+      ]
+    }
+  },
+  "fighters": [
+    {
+      "id": "naruto",
+      "name": "Naruto",
+      "previewAnim": "Naruto",
+      "hostFighterId": 17,
+      "hostType": "t71",
+      "baseHair": "gold",
+      "archetype": "Shinobi Rush",
+      "selectPos": [
+        286,
+        415
+      ],
+      "atlasBaseFrame": 181,
+      "t414BaseFrame": 0,
+      "forms": [
+        {
+          "id": "xo-naruto-m0",
+          "crossoverId": "naruto",
+          "fighterId": 17,
+          "type": "t71",
+          "formIdx": 0,
+          "name": "Naruto Uzumaki",
+          "ultName": "Rasenshuriken",
+          "paletteMode": "",
+          "baseHair": "gold",
+          "archetype": "Shinobi Rush",
+          "speed": 1.08,
+          "jump": 1.08,
+          "beamDmg": 1.15,
+          "ultMult": 1.3,
+          "aura1": [
+            96,
+            224,
+            255
+          ],
+          "aura2": [
+            255,
+            168,
+            56
+          ],
+          "accent": "#ff9c38",
+          "fx": "sparks",
+          "moveLabels": [
+            "Rasengan",
+            "Shadow Clone Rush",
+            "Odama Rasenshuriken"
+          ],
+          "portrait": "assets/jus/portraits/naruto-0.png",
+          "atlasFrame": 181,
+          "t414Frame": 0
+        },
+        {
+          "id": "xo-naruto-m1",
+          "crossoverId": "naruto",
+          "fighterId": 17,
+          "type": "t71",
+          "formIdx": 1,
+          "name": "Sage Mode Naruto",
+          "ultName": "Giant Rasen Barrage",
+          "paletteMode": "inferno-orange",
+          "baseHair": "gold",
+          "archetype": "Shinobi Rush",
+          "speed": 1.24,
+          "jump": 1.16,
+          "beamDmg": 1.32,
+          "ultMult": 1.54,
+          "aura1": [
+            255,
+            186,
+            56
+          ],
+          "aura2": [
+            226,
+            62,
+            42
+          ],
+          "accent": "#ffb438",
+          "fx": "sparks",
+          "moveLabels": [
+            "Sage Rasengan",
+            "Frog Kumite",
+            "Rasenshuriken EX"
+          ],
+          "portrait": "assets/jus/portraits/naruto-1.png",
+          "atlasFrame": 182,
+          "t414Frame": 1
+        },
+        {
+          "id": "xo-naruto-m2",
+          "crossoverId": "naruto",
+          "fighterId": 17,
+          "type": "t71",
+          "formIdx": 2,
+          "name": "Kurama KCM2",
+          "ultName": "Tailed Beast Bomb",
+          "paletteMode": "golden-divine",
+          "baseHair": "gold",
+          "archetype": "Shinobi Rush",
+          "speed": 1.38,
+          "jump": 1.2,
+          "beamDmg": 1.44,
+          "ultMult": 1.66,
+          "aura1": [
+            255,
+            226,
+            72
+          ],
+          "aura2": [
+            255,
+            132,
+            32
+          ],
+          "accent": "#ffe248",
+          "fx": "lightning",
+          "moveLabels": [
+            "Chakra Arms",
+            "Mini Bijuu Bomb",
+            "Kurama Avatar Blast"
+          ],
+          "portrait": "assets/jus/portraits/naruto-2.png",
+          "atlasFrame": 183,
+          "t414Frame": 2
+        },
+        {
+          "id": "xo-naruto-m3",
+          "crossoverId": "naruto",
+          "fighterId": 17,
+          "type": "t71",
+          "formIdx": 3,
+          "name": "Baryon Mode",
+          "ultName": "Nuclear Fox Finale",
+          "paletteMode": "kaioken-red",
+          "baseHair": "gold",
+          "archetype": "Shinobi Rush",
+          "speed": 1.44,
+          "jump": 1.22,
+          "beamDmg": 1.52,
+          "ultMult": 1.78,
+          "aura1": [
+            255,
+            86,
+            42
+          ],
+          "aura2": [
+            255,
+            214,
+            72
+          ],
+          "accent": "#ff562a",
+          "fx": "lightning",
+          "moveLabels": [
+            "Baryon Blink",
+            "Lifespan Strike",
+            "Baryon Rasengan"
+          ],
+          "portrait": "assets/jus/portraits/naruto-3.png",
+          "atlasFrame": 184,
+          "t414Frame": 3
+        }
+      ]
+    },
+    {
+      "id": "genos",
+      "name": "Genos",
+      "previewAnim": "Genos",
+      "hostFighterId": 31,
+      "hostType": "t85",
+      "baseHair": "gold",
+      "archetype": "Cyborg Cannon",
+      "selectPos": [
+        350,
+        415
+      ],
+      "atlasBaseFrame": 185,
+      "t414BaseFrame": 4,
+      "forms": [
+        {
+          "id": "xo-genos-m0",
+          "crossoverId": "genos",
+          "fighterId": 31,
+          "type": "t85",
+          "formIdx": 0,
+          "name": "Genos",
+          "ultName": "Incinerate Max",
+          "paletteMode": "",
+          "baseHair": "gold",
+          "archetype": "Cyborg Cannon",
+          "speed": 1.12,
+          "jump": 1.06,
+          "beamDmg": 1.18,
+          "ultMult": 1.32,
+          "aura1": [
+            255,
+            198,
+            72
+          ],
+          "aura2": [
+            96,
+            228,
+            255
+          ],
+          "accent": "#ffc648",
+          "fx": "sparks",
+          "moveLabels": [
+            "Machine Gun Blows",
+            "Jet Dive Kick",
+            "Incinerate Cannon"
+          ],
+          "portrait": "assets/jus/portraits/genos-0.png",
+          "atlasFrame": 185,
+          "t414Frame": 4
+        },
+        {
+          "id": "xo-genos-m1",
+          "crossoverId": "genos",
+          "fighterId": 31,
+          "type": "t85",
+          "formIdx": 1,
+          "name": "Arms Mode Genos",
+          "ultName": "Full Power Incinerate",
+          "paletteMode": "neon-cyber",
+          "baseHair": "gold",
+          "archetype": "Cyborg Cannon",
+          "speed": 1.26,
+          "jump": 1.12,
+          "beamDmg": 1.34,
+          "ultMult": 1.56,
+          "aura1": [
+            92,
+            238,
+            255
+          ],
+          "aura2": [
+            255,
+            118,
+            48
+          ],
+          "accent": "#5ceeff",
+          "fx": "lightning",
+          "moveLabels": [
+            "Rocket Punch",
+            "Dual Core Thrust",
+            "Spiral Incinerate"
+          ],
+          "portrait": "assets/jus/portraits/genos-1.png",
+          "atlasFrame": 186,
+          "t414Frame": 5
+        },
+        {
+          "id": "xo-genos-m2",
+          "crossoverId": "genos",
+          "fighterId": 31,
+          "type": "t85",
+          "formIdx": 2,
+          "name": "Blue Dragon",
+          "ultName": "True Lightning Core",
+          "paletteMode": "cosmic-blue",
+          "baseHair": "gold",
+          "archetype": "Cyborg Cannon",
+          "speed": 1.38,
+          "jump": 1.18,
+          "beamDmg": 1.46,
+          "ultMult": 1.68,
+          "aura1": [
+            108,
+            228,
+            255
+          ],
+          "aura2": [
+            238,
+            248,
+            255
+          ],
+          "accent": "#6ce4ff",
+          "fx": "lightning",
+          "moveLabels": [
+            "Thunder Kick",
+            "Jet Drive",
+            "Blue Dragon Beam"
+          ],
+          "portrait": "assets/jus/portraits/genos-2.png",
+          "atlasFrame": 187,
+          "t414Frame": 6
+        },
+        {
+          "id": "xo-genos-m3",
+          "crossoverId": "genos",
+          "fighterId": 31,
+          "type": "t85",
+          "formIdx": 3,
+          "name": "10-Sec Overdrive",
+          "ultName": "Supernova Meltdown",
+          "paletteMode": "inferno-orange",
+          "baseHair": "gold",
+          "archetype": "Cyborg Cannon",
+          "speed": 1.42,
+          "jump": 1.2,
+          "beamDmg": 1.54,
+          "ultMult": 1.78,
+          "aura1": [
+            255,
+            112,
+            42
+          ],
+          "aura2": [
+            255,
+            232,
+            92
+          ],
+          "accent": "#ff702a",
+          "fx": "sparks",
+          "moveLabels": [
+            "Overclock Barrage",
+            "Meltdown Surge",
+            "10-Second Finale"
+          ],
+          "portrait": "assets/jus/portraits/genos-3.png",
+          "atlasFrame": 188,
+          "t414Frame": 7
+        }
+      ]
+    },
+    {
+      "id": "saitama",
+      "name": "Saitama",
+      "previewAnim": "Saitama",
+      "hostFighterId": 22,
+      "hostType": "t76",
+      "baseHair": "bald",
+      "archetype": "One Punch",
+      "selectPos": [
+        414,
+        415
+      ],
+      "atlasBaseFrame": 189,
+      "t414BaseFrame": 8,
+      "forms": [
+        {
+          "id": "xo-saitama-m0",
+          "crossoverId": "saitama",
+          "fighterId": 22,
+          "type": "t76",
+          "formIdx": 0,
+          "name": "Saitama",
+          "ultName": "Serious Punch",
+          "paletteMode": "",
+          "baseHair": "bald",
+          "archetype": "One Punch",
+          "speed": 1.14,
+          "jump": 1.1,
+          "beamDmg": 1.25,
+          "ultMult": 1.4,
+          "aura1": [
+            255,
+            238,
+            112
+          ],
+          "aura2": [
+            242,
+            62,
+            52
+          ],
+          "accent": "#ffee70",
+          "fx": "sparks",
+          "moveLabels": [
+            "Normal Punches",
+            "Side Hops",
+            "Serious Punch"
+          ],
+          "portrait": "assets/jus/portraits/saitama-0.png",
+          "atlasFrame": 189,
+          "t414Frame": 8
+        },
+        {
+          "id": "xo-saitama-m1",
+          "crossoverId": "saitama",
+          "fighterId": 22,
+          "type": "t76",
+          "formIdx": 1,
+          "name": "Serious Series",
+          "ultName": "Serious Table Flip",
+          "paletteMode": "blood-moon",
+          "baseHair": "bald",
+          "archetype": "One Punch",
+          "speed": 1.32,
+          "jump": 1.18,
+          "beamDmg": 1.44,
+          "ultMult": 1.68,
+          "aura1": [
+            255,
+            68,
+            62
+          ],
+          "aura2": [
+            255,
+            212,
+            82
+          ],
+          "accent": "#ff443e",
+          "fx": "sparks",
+          "moveLabels": [
+            "Consecutive Punches",
+            "Serious Headbutt",
+            "Serious Table Flip"
+          ],
+          "portrait": "assets/jus/portraits/saitama-1.png",
+          "atlasFrame": 190,
+          "t414Frame": 9
+        },
+        {
+          "id": "xo-saitama-m2",
+          "crossoverId": "saitama",
+          "fighterId": 22,
+          "type": "t76",
+          "formIdx": 2,
+          "name": "Limit Breaker",
+          "ultName": "Omni Serious Strike",
+          "paletteMode": "omni-ui",
+          "baseHair": "bald",
+          "archetype": "One Punch",
+          "speed": 1.4,
+          "jump": 1.22,
+          "beamDmg": 1.52,
+          "ultMult": 1.76,
+          "aura1": [
+            255,
+            250,
+            224
+          ],
+          "aura2": [
+            255,
+            214,
+            72
+          ],
+          "accent": "#fffae0",
+          "fx": "halo",
+          "moveLabels": [
+            "Zero-Effort Jab",
+            "Shockwave Leap",
+            "Serious Sneeze"
+          ],
+          "portrait": "assets/jus/portraits/saitama-2.png",
+          "atlasFrame": 191,
+          "t414Frame": 10
+        },
+        {
+          "id": "xo-saitama-m3",
+          "crossoverId": "saitama",
+          "fighterId": 22,
+          "type": "t76",
+          "formIdx": 3,
+          "name": "Cosmic Fist",
+          "ultName": "Zero-Punch Paradox",
+          "paletteMode": "black-obsidian",
+          "baseHair": "bald",
+          "archetype": "One Punch",
+          "speed": 1.44,
+          "jump": 1.24,
+          "beamDmg": 1.56,
+          "ultMult": 1.82,
+          "aura1": [
+            206,
+            108,
+            255
+          ],
+          "aura2": [
+            120,
+            212,
+            255
+          ],
+          "accent": "#ce6cff",
+          "fx": "lightning",
+          "moveLabels": [
+            "Starlight Guard",
+            "Meteor Counter",
+            "Zero Punch"
+          ],
+          "portrait": "assets/jus/portraits/saitama-3.png",
+          "atlasFrame": 192,
+          "t414Frame": 11
+        }
+      ]
+    },
+    {
+      "id": "ichigo",
+      "name": "Ichigo",
+      "previewAnim": "Ichigo",
+      "hostFighterId": 20,
+      "hostType": "t74",
+      "baseHair": "red",
+      "archetype": "Soul Reaper",
+      "selectPos": [
+        670,
+        415
+      ],
+      "atlasBaseFrame": 193,
+      "t414BaseFrame": 12,
+      "forms": [
+        {
+          "id": "xo-ichigo-m0",
+          "crossoverId": "ichigo",
+          "fighterId": 20,
+          "type": "t74",
+          "formIdx": 0,
+          "name": "Ichigo Kurosaki",
+          "ultName": "Getsuga Tensho",
+          "paletteMode": "",
+          "baseHair": "red",
+          "archetype": "Soul Reaper",
+          "speed": 1.14,
+          "jump": 1.1,
+          "beamDmg": 1.18,
+          "ultMult": 1.34,
+          "aura1": [
+            255,
+            68,
+            72
+          ],
+          "aura2": [
+            242,
+            242,
+            255
+          ],
+          "accent": "#ff4448",
+          "fx": "sparks",
+          "moveLabels": [
+            "Flash Step Slash",
+            "Rising Fang",
+            "Getsuga Tensho"
+          ],
+          "portrait": "assets/jus/portraits/ichigo-0.png",
+          "atlasFrame": 193,
+          "t414Frame": 12
+        },
+        {
+          "id": "xo-ichigo-m1",
+          "crossoverId": "ichigo",
+          "fighterId": 20,
+          "type": "t74",
+          "formIdx": 1,
+          "name": "Bankai Tensa",
+          "ultName": "Black Getsuga Cross",
+          "paletteMode": "void-crimson",
+          "baseHair": "red",
+          "archetype": "Soul Reaper",
+          "speed": 1.34,
+          "jump": 1.18,
+          "beamDmg": 1.38,
+          "ultMult": 1.62,
+          "aura1": [
+            246,
+            56,
+            98
+          ],
+          "aura2": [
+            118,
+            42,
+            86
+          ],
+          "accent": "#f63862",
+          "fx": "lightning",
+          "moveLabels": [
+            "Shunpo Blitz",
+            "Cross Slash",
+            "Black Getsuga"
+          ],
+          "portrait": "assets/jus/portraits/ichigo-1.png",
+          "atlasFrame": 194,
+          "t414Frame": 13
+        },
+        {
+          "id": "xo-ichigo-m2",
+          "crossoverId": "ichigo",
+          "fighterId": 20,
+          "type": "t74",
+          "formIdx": 2,
+          "name": "Hollow Mask",
+          "ultName": "Vasto Lorde Cero",
+          "paletteMode": "rose-crimson",
+          "baseHair": "red",
+          "archetype": "Soul Reaper",
+          "speed": 1.4,
+          "jump": 1.2,
+          "beamDmg": 1.48,
+          "ultMult": 1.7,
+          "aura1": [
+            255,
+            92,
+            152
+          ],
+          "aura2": [
+            255,
+            58,
+            62
+          ],
+          "accent": "#ff5c98",
+          "fx": "lightning",
+          "moveLabels": [
+            "Sonido Rend",
+            "Hollow Claw",
+            "Gran Rey Cero"
+          ],
+          "portrait": "assets/jus/portraits/ichigo-2.png",
+          "atlasFrame": 195,
+          "t414Frame": 14
+        },
+        {
+          "id": "xo-ichigo-m3",
+          "crossoverId": "ichigo",
+          "fighterId": 20,
+          "type": "t74",
+          "formIdx": 3,
+          "name": "Final Mugetsu",
+          "ultName": "Silent Moonlight Cut",
+          "paletteMode": "black-obsidian",
+          "baseHair": "red",
+          "archetype": "Soul Reaper",
+          "speed": 1.44,
+          "jump": 1.22,
+          "beamDmg": 1.54,
+          "ultMult": 1.8,
+          "aura1": [
+            196,
+            118,
+            255
+          ],
+          "aura2": [
+            126,
+            146,
+            188
+          ],
+          "accent": "#c476ff",
+          "fx": "sparks",
+          "moveLabels": [
+            "Void Step",
+            "Eclipse Edge",
+            "Mugetsu"
+          ],
+          "portrait": "assets/jus/portraits/ichigo-3.png",
+          "atlasFrame": 196,
+          "t414Frame": 15
+        }
+      ]
+    },
+    {
+      "id": "sasuke",
+      "name": "Sasuke",
+      "previewAnim": "Sasuke",
+      "hostFighterId": 12,
+      "hostType": "t62",
+      "baseHair": "black",
+      "archetype": "Lightning Blade",
+      "selectPos": [
+        734,
+        415
+      ],
+      "atlasBaseFrame": 197,
+      "t414BaseFrame": 16,
+      "forms": [
+        {
+          "id": "xo-sasuke-m0",
+          "crossoverId": "sasuke",
+          "fighterId": 12,
+          "type": "t62",
+          "formIdx": 0,
+          "name": "Sasuke Uchiha",
+          "ultName": "Chidori Lament",
+          "paletteMode": "",
+          "baseHair": "black",
+          "archetype": "Lightning Blade",
+          "speed": 1.16,
+          "jump": 1.1,
+          "beamDmg": 1.16,
+          "ultMult": 1.32,
+          "aura1": [
+            112,
+            212,
+            255
+          ],
+          "aura2": [
+            186,
+            92,
+            255
+          ],
+          "accent": "#70d4ff",
+          "fx": "lightning",
+          "moveLabels": [
+            "Chidori Thrust",
+            "Kusanagi Combo",
+            "Kirin Strike"
+          ],
+          "portrait": "assets/jus/portraits/sasuke-0.png",
+          "atlasFrame": 197,
+          "t414Frame": 16
+        },
+        {
+          "id": "xo-sasuke-m1",
+          "crossoverId": "sasuke",
+          "fighterId": 12,
+          "type": "t62",
+          "formIdx": 1,
+          "name": "Mangekyou",
+          "ultName": "Amaterasu Flame",
+          "paletteMode": "void-crimson",
+          "baseHair": "black",
+          "archetype": "Lightning Blade",
+          "speed": 1.32,
+          "jump": 1.18,
+          "beamDmg": 1.36,
+          "ultMult": 1.58,
+          "aura1": [
+            246,
+            58,
+            86
+          ],
+          "aura2": [
+            168,
+            72,
+            232
+          ],
+          "accent": "#f63a56",
+          "fx": "sparks",
+          "moveLabels": [
+            "Black Flame Wave",
+            "Sharingan Read",
+            "Amaterasu Cage"
+          ],
+          "portrait": "assets/jus/portraits/sasuke-1.png",
+          "atlasFrame": 198,
+          "t414Frame": 17
+        },
+        {
+          "id": "xo-sasuke-m2",
+          "crossoverId": "sasuke",
+          "fighterId": 12,
+          "type": "t62",
+          "formIdx": 2,
+          "name": "Rinnegan",
+          "ultName": "Amenotejikara",
+          "paletteMode": "ue-purple",
+          "baseHair": "black",
+          "archetype": "Lightning Blade",
+          "speed": 1.4,
+          "jump": 1.2,
+          "beamDmg": 1.46,
+          "ultMult": 1.68,
+          "aura1": [
+            216,
+            86,
+            255
+          ],
+          "aura2": [
+            108,
+            226,
+            255
+          ],
+          "accent": "#d856ff",
+          "fx": "lightning",
+          "moveLabels": [
+            "Swap Blitz",
+            "Chidori Spear",
+            "Indra Arrow"
+          ],
+          "portrait": "assets/jus/portraits/sasuke-2.png",
+          "atlasFrame": 199,
+          "t414Frame": 18
+        },
+        {
+          "id": "xo-sasuke-m3",
+          "crossoverId": "sasuke",
+          "fighterId": 12,
+          "type": "t62",
+          "formIdx": 3,
+          "name": "Susanoo Cloak",
+          "ultName": "Perfect Susanoo",
+          "paletteMode": "hakai-dark",
+          "baseHair": "black",
+          "archetype": "Lightning Blade",
+          "speed": 1.44,
+          "jump": 1.22,
+          "beamDmg": 1.54,
+          "ultMult": 1.78,
+          "aura1": [
+            196,
+            82,
+            255
+          ],
+          "aura2": [
+            92,
+            228,
+            255
+          ],
+          "accent": "#c452ff",
+          "fx": "halo",
+          "moveLabels": [
+            "Armor Slash",
+            "Twin Wing Dash",
+            "Indra Finale"
+          ],
+          "portrait": "assets/jus/portraits/sasuke-3.png",
+          "atlasFrame": 200,
+          "t414Frame": 19
+        }
+      ]
+    },
+    {
+      "id": "gojo",
+      "name": "Gojo",
+      "previewAnim": "Gojo",
+      "hostFighterId": 1,
+      "hostType": "t55",
+      "baseHair": "white",
+      "archetype": "Limitless",
+      "selectPos": [
+        798,
+        415
+      ],
+      "atlasBaseFrame": 201,
+      "t414BaseFrame": 20,
+      "forms": [
+        {
+          "id": "xo-gojo-m0",
+          "crossoverId": "gojo",
+          "fighterId": 1,
+          "type": "t55",
+          "formIdx": 0,
+          "name": "Satoru Gojo",
+          "ultName": "Hollow Purple",
+          "paletteMode": "",
+          "baseHair": "white",
+          "archetype": "Limitless",
+          "speed": 1.18,
+          "jump": 1.12,
+          "beamDmg": 1.22,
+          "ultMult": 1.36,
+          "aura1": [
+            124,
+            228,
+            255
+          ],
+          "aura2": [
+            206,
+            92,
+            255
+          ],
+          "accent": "#7ce4ff",
+          "fx": "sparks",
+          "moveLabels": [
+            "Cursed Blue",
+            "Reversal Red",
+            "Hollow Purple"
+          ],
+          "portrait": "assets/jus/portraits/gojo-0.png",
+          "atlasFrame": 201,
+          "t414Frame": 20
+        },
+        {
+          "id": "xo-gojo-m1",
+          "crossoverId": "gojo",
+          "fighterId": 1,
+          "type": "t55",
+          "formIdx": 1,
+          "name": "Six Eyes",
+          "ultName": "Maximum Blue Pull",
+          "paletteMode": "silver-god",
+          "baseHair": "white",
+          "archetype": "Limitless",
+          "speed": 1.34,
+          "jump": 1.18,
+          "beamDmg": 1.4,
+          "ultMult": 1.62,
+          "aura1": [
+            148,
+            236,
+            255
+          ],
+          "aura2": [
+            238,
+            248,
+            255
+          ],
+          "accent": "#94ecff",
+          "fx": "sparks",
+          "moveLabels": [
+            "Infinity Parry",
+            "Warp Strike",
+            "Six Eyes Surge"
+          ],
+          "portrait": "assets/jus/portraits/gojo-1.png",
+          "atlasFrame": 202,
+          "t414Frame": 21
+        },
+        {
+          "id": "xo-gojo-m2",
+          "crossoverId": "gojo",
+          "fighterId": 1,
+          "type": "t55",
+          "formIdx": 2,
+          "name": "Hollow Purple",
+          "ultName": "200% Imaginary Mass",
+          "paletteMode": "ue-purple",
+          "baseHair": "white",
+          "archetype": "Limitless",
+          "speed": 1.4,
+          "jump": 1.2,
+          "beamDmg": 1.5,
+          "ultMult": 1.72,
+          "aura1": [
+            218,
+            72,
+            255
+          ],
+          "aura2": [
+            120,
+            198,
+            255
+          ],
+          "accent": "#da48ff",
+          "fx": "lightning",
+          "moveLabels": [
+            "Lapse Pull",
+            "Red Repel",
+            "200% Purple"
+          ],
+          "portrait": "assets/jus/portraits/gojo-2.png",
+          "atlasFrame": 203,
+          "t414Frame": 22
+        },
+        {
+          "id": "xo-gojo-m3",
+          "crossoverId": "gojo",
+          "fighterId": 1,
+          "type": "t55",
+          "formIdx": 3,
+          "name": "Unlimited Void",
+          "ultName": "Domain Expansion",
+          "paletteMode": "cosmic-blue",
+          "baseHair": "white",
+          "archetype": "Limitless",
+          "speed": 1.44,
+          "jump": 1.22,
+          "beamDmg": 1.56,
+          "ultMult": 1.82,
+          "aura1": [
+            112,
+            228,
+            255
+          ],
+          "aura2": [
+            186,
+            118,
+            255
+          ],
+          "accent": "#70e4ff",
+          "fx": "halo",
+          "moveLabels": [
+            "Spatial Freeze",
+            "Zero-Frame Kick",
+            "Unlimited Void"
+          ],
+          "portrait": "assets/jus/portraits/gojo-3.png",
+          "atlasFrame": 204,
+          "t414Frame": 23
+        }
+      ]
+    }
+  ]
+}
