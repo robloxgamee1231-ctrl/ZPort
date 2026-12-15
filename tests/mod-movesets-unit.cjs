@@ -65,6 +65,7 @@ let activeProfile = {
   speed: 1.24, jump: 1.15, beamDmg: 1.32, ultMult: 1.60, badge: '#6ef2ff',
 };
 
+const tappedKeys = [];
 const sandbox = {
   console, Math, Date, Map, WeakMap, Set, Array, Object, Number, String,
   encodeURIComponent,
@@ -74,7 +75,8 @@ const sandbox = {
   window: null,
   document: { createElement() { domCalls++; return {}; } },
   cr_getC2Runtime: () => runtime,
-  ZLFanSkins: { PRESETS: {}, status: () => ({ profile: activeProfile }) },
+  ZLControls: { keyDown: c => tappedKeys.push(c), keyUp: () => {} },
+  ZLFanSkins: { PRESETS: {}, status: () => ({ profile: null, effectiveProfile: activeProfile }), getEffectiveProfile: () => activeProfile },
 };
 sandbox.window = sandbox;
 
@@ -121,19 +123,26 @@ assert.ok(beh.maxspeed > 120);
 assert.ok(runtime.all_global_vars[0].data > 20);
 assert.ok(anim.speed > 10);
 
-// 4) [E] launches multi-part chain AND spawns real C2 FX sprite tagged _zlModOwner!
+// 4) [E] works EVEN when activeProfile is null (auto-resolved Form 1!), fires native combat tap + spawns C2 FX sprite!
 assert.equal(sandbox.ZLModMovesets.handleKey('KeyE'), true);
+assert.equal(tappedKeys[0], 'KeyK');
 assert.equal(playedAnims[0], ms1.signatures[0].anim);
 assert.ok(spawnedInstances.length >= 1, 'Expected real C2 FX instance spawned on [E]');
 assert.equal(spawnedInstances[0]._zlModOwner, 'f2-m1');
-// Advance scheduled chain timer to prove _Pt2 / _Final plays automatically!
-const nextStep = scheduled.find(s => s.ms <= 300);
+// Advance scheduled chain timer (skip 90ms keyUp tap release timer) to prove _Pt2 / _Final plays automatically!
+const nextStep = scheduled.find(s => s.ms >= 150 && s.ms <= 300);
 assert.ok(nextStep, 'Multi-stage chain should schedule next animation part');
 nextStep.fn();
 assert.ok(playedAnims.some(a => /_Final$/.test(a)), 'Multi-stage chain must advance to _Final');
 
-// 5) [T] triggers Ultimate + 2 real C2 FX assets + native micro hitstop pulse
+// 4b) Verify spawned FX projectile actually flies forward across the arena!
+const startX = spawnedInstances[0].x;
+sandbox.ZLModMovesets.tick();
+assert.ok(spawnedInstances[0].x > startX, 'Spawned FX projectile must move forward across the screen');
+
+// 5) [T] triggers Ultimate + 2 real C2 FX assets + native KeyP tap + micro hitstop pulse
 assert.equal(sandbox.ZLModMovesets.handleKey('KeyT'), true);
+assert.ok(tappedKeys.includes('KeyP'));
 assert.equal(runtime.timescale, 0.35);
 assert.ok(sandbox.ZLModMovesets.activeFxCount() >= 2);
 

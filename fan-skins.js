@@ -395,16 +395,20 @@
     const layout = instance?.runtime?.running_layout?.name;
     const tname = instance?.type?.name;
 
-    // Explicit Base (Original) mode: swap directly-baked Form 1 jogador sheets back to pre-baked vanilla copies!
+    // Explicit Base (Original) mode: swap directly-baked Form 1 sheets back to pre-baked vanilla copies!
     if (baseViewMode && layout === BATTLE_LAYOUT && bakedSheetsMap[frame.texture_file]?.['0']) {
       return getBakedSheetEntry(instance, frame.texture_file, '0');
     }
 
-    const profile = activeProfile;
+    // Resolve effective profile: explicit selection OR default Form 1 (f{Jogador}-m1) when in boot mode!
+    let profile = activeProfile;
+    if (!profile && !baseViewMode) {
+      profile = resolveAutoForm1(instance?.runtime, tname, layout === SELECT_LAYOUT && tname === 't236' ? (instance?.cur_animation?.name || '') : '');
+    }
     if (!profile) return null;
 
     const isBattleFighter = layout === BATTLE_LAYOUT &&
-      matchesType(profile, tname) && matchesPrefixFile(profile, frame.texture_file);
+      matchesType(profile, tname) && (matchesPrefixFile(profile, frame.texture_file) || !!bakedSheetsMap[frame.texture_file]);
     const isPlayerFx = !isBattleFighter && isPlayerAuraOrEffect(instance, profile);
     let isSelectPreview = false;
     if (layout === SELECT_LAYOUT && tname === 't236' && (typeof instance.x !== 'number' || instance.x < 542)) {
@@ -413,9 +417,10 @@
     }
     if (!isBattleFighter && !isPlayerFx && !isSelectPreview) return null;
 
-    // Prefer real build-time pre-baked PNG spritesheets for battle fighters (Form 1 = native file, zero swap;
-    // Forms 2 & 3 = exact UV-matched pre-baked full PNGs, zero CPU pixel remapping lag!).
-    if (isBattleFighter && profile.source === 'pixel-fx' && profile.formIdx >= 1 && profile.formIdx <= 3) {
+    // Prefer real build-time pre-baked PNG spritesheets for BOTH battle fighters AND t236 select preview!
+    // (Form 1 = native repointed images/ml3-p1/f{fid}-m1/* on disk, zero swap;
+    //  Forms 2 & 3 = exact UV-matched pre-baked full PNGs, zero CPU pixel remapping lag!)
+    if ((isBattleFighter || isSelectPreview) && profile.source === 'pixel-fx' && profile.formIdx >= 1 && profile.formIdx <= 3) {
       const baked = getBakedSheetEntry(instance, frame.texture_file, String(profile.formIdx));
       if (baked?.nativeBaked) return null;
       if (baked) return baked;
@@ -715,6 +720,27 @@
     }
   }
 
+  function resolveAutoForm1(runtime, typeName, previewAnim) {
+    if (baseViewMode) return null;
+    if (activeProfile) return activeProfile;
+    let fid = 0;
+    if (typeName && baseByType.has(typeName)) {
+      fid = baseByType.get(typeName).fighterId;
+    } else if (previewAnim) {
+      const low = String(previewAnim).toLowerCase();
+      const matched = BASE_FIGHTERS.find(f => f.previewAnim && f.previewAnim.toLowerCase() === low);
+      if (matched) fid = matched.fighterId;
+    }
+    if (!fid && runtime && Array.isArray(runtime.all_global_vars)) {
+      const jv = runtime.all_global_vars.find(v => v && v.name === 'Jogador');
+      const n = Number(jv?.data || 0);
+      if (n >= 1 && n <= 45) fid = n;
+    }
+    if (!fid) return null;
+    const preset = PRESETS[`f${fid}-m1`];
+    return preset ? normalizeProfile(preset) : null;
+  }
+
   function applySelection(nextId, profile) {
     const nextBase = (nextId === 'original' && !profile);
     const changed = selected !== nextId || baseViewMode !== nextBase || activeProfile?.type !== profile?.type ||
@@ -763,12 +789,24 @@
       return applySelection(profile.id, profile);
     },
     matchesCutsceneAnim(animName) { return matchesCutsceneAnim(activeProfile, animName); },
+    getEffectiveProfile(runtime) {
+      if (activeProfile) return activeProfile;
+      if (baseViewMode) return null;
+      const rt = runtime || window.cr_getC2Runtime?.();
+      const p1 = findPlayerInst(rt, null);
+      return resolveAutoForm1(rt, p1?.type?.name || '', '');
+    },
+    isBaseMode: () => baseViewMode,
     clearTextures,
     runWatchdog,
     status() {
+      const rt = typeof window.cr_getC2Runtime === 'function' ? window.cr_getC2Runtime() : null;
+      const effective = activeProfile || (!baseViewMode && rt ? resolveAutoForm1(rt, findPlayerInst(rt, null)?.type?.name || '', '') : null);
       return {
         selected,
+        baseViewMode,
         profile: activeProfile,
+        effectiveProfile: effective,
         textures: [...sheetCache.entries()].map(([name, e]) => ({ name, ready: e.ready, uploaded: !!e.texture, failed: e.failed })),
         cutinTextures: cutinCache.size,
         facesetTextures: facesetCache.size,
