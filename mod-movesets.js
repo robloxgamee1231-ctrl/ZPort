@@ -177,11 +177,12 @@
       : (specPool.find(c => c.base !== sig1?.base) || sig1);
     const ult = (ultPool.length ? ultPool[offset % ultPool.length] : null) || sig2 || sig1;
 
+    const customLabels = Array.isArray(profile?.moveLabels) ? profile.moveLabels : null;
     return {
       sig1, sig2, ult,
-      sig1Label: cleanMoveLabel(sig1?.base, `${(profile?.name || 'Mod').split(' ')[0]} Rush`),
-      sig2Label: cleanMoveLabel(sig2?.base, arch.label),
-      ultLabel: profile?.ultName || cleanMoveLabel(ult?.base, 'Overdrive Finale'),
+      sig1Label: customLabels?.[0] || cleanMoveLabel(sig1?.base, `${(profile?.name || 'Mod').split(' ')[0]} Rush`),
+      sig2Label: customLabels?.[1] || cleanMoveLabel(sig2?.base, arch.label),
+      ultLabel: customLabels?.[2] || profile?.ultName || cleanMoveLabel(ult?.base, 'Overdrive Finale'),
       fighterFxTypes: Array.isArray(entry?.fxTypes) ? entry.fxTypes : [],
     };
   }

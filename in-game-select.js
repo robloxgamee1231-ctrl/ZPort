@@ -149,10 +149,17 @@
     const canvas = runtime.canvas || document.getElementById('c2canvas');
     const pt = clientToLayout(runtime, canvas, touch.clientX, touch.clientY);
     if (!pt) return;
+    // 1) Check the 6 real pixel-art Anime Crossover tiles inside Character Select first!
+    if (window.ZLCrossovers?.handleCanvasClick?.(pt)) {
+      lastTapAt = now;
+      return;
+    }
     const curJog = Number(getGlobal(runtime, 'Jogador') || 0);
     if (!(curJog >= 1 && curJog <= 45)) return;
     for (const slot of getSlots(runtime)) {
       if (!slot.visible || !slotHit(slot, pt)) continue;
+      // Clicking a standard DBZ fighter clears any active crossover cleanly.
+      if (window.ZLCrossovers?.active?.()) window.ZLCrossovers.clear();
       if (Number(slot.cur_frame) === curJog) {
         lastTapAt = now;
         cycleForm(runtime, curJog);
@@ -165,6 +172,14 @@
     if (e.ctrlKey || e.altKey || e.metaKey) return false;
     const runtime = window.cr_getC2Runtime?.();
     if (!runtime || runtime.running_layout?.name !== SELECT_LAYOUT) return false;
+    const xo = window.ZLCrossovers?.active?.();
+    if (xo) {
+      if (e.code === 'Tab' || e.code === 'KeyF') { e.preventDefault?.(); window.ZLCrossovers.cycleForm(); return true; }
+      if (e.code === 'Digit1') { e.preventDefault?.(); window.ZLCrossovers.select(xo.id, 0); return true; }
+      if (e.code === 'Digit2') { e.preventDefault?.(); window.ZLCrossovers.select(xo.id, 1); return true; }
+      if (e.code === 'Digit3') { e.preventDefault?.(); window.ZLCrossovers.select(xo.id, 2); return true; }
+      if (e.code === 'Digit4') { e.preventDefault?.(); window.ZLCrossovers.select(xo.id, 3); return true; }
+    }
     const jog = Number(getGlobal(runtime, 'Jogador') || 0);
     if (!(jog >= 1 && jog <= 45)) return false;
     if (e.code === 'Tab' || e.code === 'KeyF') { e.preventDefault?.(); cycleForm(runtime, jog); return true; }

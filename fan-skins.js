@@ -229,8 +229,10 @@
       : [Number(raw.fighterId || base?.fighterId || 0)];
     return {
       id: String(raw.id || 'custom').slice(0, 64),
+      crossoverId: raw.crossoverId ? String(raw.crossoverId) : '',
       name: String(raw.name || base?.label || 'Modded Fighter').slice(0, 40),
       ultName: raw.ultName ? String(raw.ultName) : 'OVERDRIVE FINALE',
+      moveLabels: Array.isArray(raw.moveLabels) ? raw.moveLabels.map(String) : null,
       archetype: raw.archetype ? String(raw.archetype) : '',
       baseLabel: raw.baseLabel ? String(raw.baseLabel) : (base?.label || ''),
       baseHair: raw.baseHair ? String(raw.baseHair) : (rosterByFighterId.get(fighterIds[0] || 0)?.baseHair || 'black'),
@@ -467,7 +469,10 @@
   }
 
   function resolveEntry(instance) {
-    return getModdedSheetEntry(instance) || getModdedCutsceneEntry(instance) || getModdedPortraitEntry(instance);
+    return window.ZLCrossovers?.resolveSpriteEntry?.(instance) ||
+      getModdedSheetEntry(instance) ||
+      getModdedCutsceneEntry(instance) ||
+      getModdedPortraitEntry(instance);
   }
 
   function makeStandaloneFrame(oldFrame, entry) {
@@ -491,7 +496,8 @@
     if (!entry) return drawGL.call(this, glw);
     if (!entry.texture) {
       try {
-        entry.texture = glw.loadTexture(entry.source || entry.img, false, this.runtime.linearSampling, this.curFrame.pixelformat);
+        const useLinear = entry.pixelSharp ? false : this.runtime.linearSampling;
+        entry.texture = glw.loadTexture(entry.source || entry.img, false, useLinear, this.curFrame.pixelformat);
       } catch (err) {
         entry.failed = true;
         console.warn('Mod sprite WebGL upload failed, using base texture:', err);
@@ -549,7 +555,7 @@
         if (!inst || typeof inst.text !== 'string') continue;
         if (!savedTexts.has(inst)) savedTexts.set(inst, inst.text);
         const orig = savedTexts.get(inst);
-        if (!profile || !profile.formIdx) {
+        if (!profile || (!profile.formIdx && !profile.crossoverId)) {
           if (inst.text !== orig) { inst.text = orig; inst.text_changed = true; runtime.redraw = true; }
           continue;
         }
