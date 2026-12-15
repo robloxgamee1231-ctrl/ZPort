@@ -86,6 +86,13 @@ class NativeModTest(unittest.TestCase):
             old_logo.save(img_dir / 'menu_logo-sheet0.png')
 
             (root / 'c2runtime.js').write_text('cr.getProjectName=function(){return "Z Legends 3";};', encoding='utf-8')
+            media_dir = root / 'media'
+            media_dir.mkdir(parents=True)
+            (media_dir / 'gogetafusiondancesound.ogg').write_bytes(b'OggS')
+            (media_dir / 'kefla_fusion_sounds.ogg').write_bytes(b'OggS')
+            (img_dir / 'gogetassjblue_-sheet0.png').write_bytes(b'\x89PNG')
+            (img_dir / 'vegettossjblue_-sheet0.png').write_bytes(b'\x89PNG')
+            (root / 'mod-roster.json').write_text(json.dumps({'bakedStats': {}}), encoding='utf-8')
             data_path = root / 'data.js'
             data_path.write_text(json.dumps(_make_fake_data_js()), encoding='utf-8')
             placed = [{'frame': c, 'x': (c % 24) * 42 + 1, 'y': (c // 24) * 58 + 1, 'w': 40, 'h': 56} for c in range(46, 181)]
@@ -106,6 +113,16 @@ class NativeModTest(unittest.TestCase):
             self.assertEqual(report['hud_faceset']['after_frames'], 180)
             self.assertEqual(report['mod_moves_fighters'], 45)
             self.assertEqual(report['fx_asset_types'], 3)
+            self.assertIn('f2-m1', report['fusion_intro_forms'])
+
+            roster_out = json.loads((root / 'mod-roster.json').read_text(encoding='utf-8'))
+            fi = roster_out['fusionIntro']['f2-m1']
+            self.assertEqual(fi['left']['type'], 't56')
+            self.assertEqual(fi['right']['type'], 't57')
+            self.assertEqual(fi['danceSfx'], 'media/gogetafusiondancesound.ogg')
+            self.assertEqual(fi['boomSfx'], 'media/kefla_fusion_sounds.ogg')
+            self.assertTrue(fi['left']['idle'])
+            self.assertTrue(fi['right']['idle'])
 
             # Confirm data.js keeps original Z Legends 3 title, credit text, and ZERO t_ml3_logo/t414 objects!
             patched = json.loads(data_path.read_text(encoding='utf-8'))

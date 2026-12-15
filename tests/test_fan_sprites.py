@@ -210,6 +210,33 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
         self.assertLess(kai_skin[1], 170)
         self.assertGreater(kai_skin[2], 100)
 
+    def test_gogito_sheet_split_hair_per_frame(self):
+        # Two Gogeta Blue animation frames side by side inside one spritesheet!
+        sheet = Image.new('RGBA', (128, 64), (0, 0, 0, 0))
+        d = ImageDraw.Draw(sheet)
+        for ox in (0, 64):
+            # Blue hair crown (spiky head)
+            d.rectangle([ox + 16, 4, ox + 48, 22], fill=(42, 162, 240, 255))
+            # Peach skin face
+            d.rectangle([ox + 22, 22, ox + 42, 34], fill=(242, 188, 146, 255))
+            # Dark navy vest + golden shoulder pads
+            d.rectangle([ox + 14, 34, ox + 50, 58], fill=(28, 36, 62, 255))
+            d.rectangle([ox + 16, 34, ox + 26, 40], fill=(238, 182, 34, 255))
+            d.rectangle([ox + 38, 34, ox + 48, 40], fill=(238, 182, 34, 255))
+        rects = [(0, 0, 64, 64), (64, 0, 64, 64)]
+        out = fan_sprites.remap_sheet_image(sheet, 'gogito-fusion', base_hair='blue', frame_rects=rects)
+        for ox in (0, 64):
+            hair_l = out.getpixel((ox + 20, 12))[:3]
+            hair_r = out.getpixel((ox + 44, 12))[:3]
+            self.assertGreater(hair_l[2], hair_l[0] + 40, f'Frame x={ox} left hair must be cyan, got {hair_l}')
+            self.assertGreater(hair_r[0], hair_r[2] + 40, f'Frame x={ox} right hair must be gold, got {hair_r}')
+            skin = out.getpixel((ox + 32, 28))[:3]
+            self.assertEqual(skin, (242, 188, 146), f'Frame x={ox} skin must stay natural, got {skin}')
+            vest = out.getpixel((ox + 32, 48))[:3]
+            self.assertGreater(vest[2], vest[0], f'Frame x={ox} vest must stay navy blue, got {vest}')
+            pad = out.getpixel((ox + 20, 37))[:3]
+            self.assertGreater(pad[0], pad[2] + 40, f'Frame x={ox} shoulder pad must stay gold, got {pad}')
+
 
 if __name__ == '__main__':
     unittest.main()

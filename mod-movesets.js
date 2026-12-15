@@ -499,6 +499,7 @@
     if (!runtime || runtime.running_layout?.name !== BATTLE_LAYOUT) return false;
     const profile = resolveActiveProfile(runtime);
     if (!profile || profile.id === 'original' || !profile.formIdx) return false;
+    if (window.ZLFusionIntro?.isActive?.()) return false;
     if (getGlobalNum(runtime, 'INTRO_DOS_PERSONAGENS') === 1 || getGlobalNum(runtime, 'INTRO_DE_VITORIA_DOS_PERSONAGENS') === 1) return false;
 
     const now = Date.now();

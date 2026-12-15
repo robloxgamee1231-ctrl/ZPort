@@ -72,7 +72,7 @@ def main():
         import json
         (staging / 'game-setup.js').write_text('window.gameUnlockKeys=' + json.dumps(keys) + ';\n', encoding='utf-8')
         del data
-        for source in ('index.html', 'game.html', 'shell.js', 'pc-controls.js', 'browser.js', 'pixel-fx.js', 'fan-skins.js', 'game-mod.js', 'mod-movesets.js', 'in-game-select.js', 'resolution.js'):
+        for source in ('index.html', 'game.html', 'shell.js', 'pc-controls.js', 'browser.js', 'pixel-fx.js', 'fusion-intro.js', 'fan-skins.js', 'game-mod.js', 'mod-movesets.js', 'in-game-select.js', 'resolution.js'):
             shutil.copyfile(ROOT / source, staging / source)
         if (ROOT / 'assets').is_dir():
             for child in (ROOT / 'assets').iterdir():
@@ -115,7 +115,7 @@ def main():
         build_id = hashlib.sha256(b''.join(
             (staging / n).read_bytes() for n in (
                 'index.html', 'game.html', 'shell.js', 'pc-controls.js',
-                'browser.js', 'pixel-fx.js', 'fan-skins.js', 'game-mod.js', 'mod-movesets.js',
+                'browser.js', 'pixel-fx.js', 'fusion-intro.js', 'fan-skins.js', 'game-mod.js', 'mod-movesets.js',
                 'in-game-select.js', 'resolution.js', 'low-memory.js', 'game-setup.js'
             )
         ) + (ROOT / 'mod_data.py').read_bytes() + (ROOT / 'fan_sprites.py').read_bytes() + (ROOT / 'native_mod.py').read_bytes() + audio_digest).hexdigest()[:10]
@@ -149,7 +149,7 @@ def main():
         (staging / 'index.html').write_text(index_html, encoding='utf-8')
         game_html = (staging / 'game.html').read_text(encoding='utf-8')
         game_html = game_html.replace('<script src="jquery-3.4.1.min.js"', f'<script>window.ZLBuildId="{build_id}";</script><script src="jquery-3.4.1.min.js"')
-        for script_name in ('jquery-3.4.1.min.js', 'low-memory.js', 'c2runtime.js', 'resolution.js', 'pixel-fx.js', 'fan-skins.js', 'game-mod.js', 'mod-movesets.js', 'in-game-select.js', 'game-setup.js', 'pc-controls.js', 'browser.js'):
+        for script_name in ('jquery-3.4.1.min.js', 'low-memory.js', 'c2runtime.js', 'resolution.js', 'pixel-fx.js', 'fusion-intro.js', 'fan-skins.js', 'game-mod.js', 'mod-movesets.js', 'in-game-select.js', 'game-setup.js', 'pc-controls.js', 'browser.js'):
             game_html = game_html.replace(f'src="{script_name}"', f'src="{script_name}?v={build_id}"')
         (staging / 'game.html').write_text(game_html, encoding='utf-8')
         fan_count = sum(1 for p in (staging / 'fan-sprites').rglob('*.png')) if (staging / 'fan-sprites').is_dir() else 0

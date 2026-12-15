@@ -137,6 +137,7 @@
     rosterData = data;
     paletteMap = data.palettes || {};
     bakedSheetsMap = data.bakedSheets || {};
+    if (data.fusionIntro) window.ZLFusionIntro?.registerConfig?.(data.fusionIntro);
     rosterByFighterId = new Map();
     for (const k of Object.keys(PRESETS)) delete PRESETS[k];
     for (const f of data.fighters) {
@@ -321,6 +322,7 @@
     clearMap(cutinCache, runtime?.glwrap);
     clearMap(facesetCache, runtime?.glwrap);
     clearAuraMap(runtime?.glwrap);
+    window.ZLFusionIntro?.clearTextures?.(runtime?.glwrap);
     if (runtime) runtime.redraw = true;
   }
 
@@ -778,27 +780,49 @@
       try { return drawGL.call(this, glw); }
       finally { this.curFrame = oldFrame; }
     }
+    const fi = activeProfile && window.ZLFusionIntro?.beginGL
+      ? window.ZLFusionIntro.beginGL(this, glw, activeProfile)
+      : null;
+    if (fi?.active && !fi.showFused) {
+      window.ZLFusionIntro.endGL(this, glw, activeProfile);
+      return;
+    }
     if (!entry.texture) {
       try {
         entry.texture = glw.loadTexture(entry.source || entry.img, false, this.runtime.linearSampling, this.curFrame.pixelformat);
       } catch (err) {
         entry.failed = true;
         console.warn('Mod sprite WebGL upload failed, using base texture:', err);
+        if (fi?.active) window.ZLFusionIntro.endGL(this, glw, activeProfile);
         return drawGL.call(this, glw);
       }
-      if (!entry.texture) return drawGL.call(this, glw);
+      if (!entry.texture) {
+        if (fi?.active) window.ZLFusionIntro.endGL(this, glw, activeProfile);
+        return drawGL.call(this, glw);
+      }
     }
     if (activeProfile && isAuraEligible(this, activeProfile)) {
       drawAuraBehindGL(this, glw, activeProfile);
     }
     const oldTex = this.curWebGLTexture;
     const oldFrame = this.curFrame;
+    const oldQuad = this.bquad;
     this.curWebGLTexture = entry.texture;
     if (entry.standalone) this.curFrame = makeStandaloneFrame(oldFrame, entry);
+    if (fi?.active && (fi.shakeX || fi.shakeY) && oldQuad) {
+      this.bquad = {
+        tlx: oldQuad.tlx + fi.shakeX, tly: oldQuad.tly + fi.shakeY,
+        trx: oldQuad.trx + fi.shakeX, try_: oldQuad.try_ + fi.shakeY,
+        brx: oldQuad.brx + fi.shakeX, bry: oldQuad.bry + fi.shakeY,
+        blx: oldQuad.blx + fi.shakeX, bly: oldQuad.bly + fi.shakeY,
+      };
+    }
     try { return drawGL.call(this, glw); }
     finally {
       this.curWebGLTexture = oldTex;
       if (entry.standalone) this.curFrame = oldFrame;
+      if (this.bquad !== oldQuad) this.bquad = oldQuad;
+      if (fi?.active) window.ZLFusionIntro.endGL(this, glw, activeProfile);
     }
   };
 
@@ -812,6 +836,13 @@
       try { return draw2d.call(this, ctx); }
       finally { this.curFrame = oldFrame; }
     }
+    const fi = activeProfile && window.ZLFusionIntro?.begin2D
+      ? window.ZLFusionIntro.begin2D(this, ctx, activeProfile)
+      : null;
+    if (fi?.active && !fi.showFused) {
+      window.ZLFusionIntro.end2D(this, ctx, activeProfile);
+      return;
+    }
     if (activeProfile && isAuraEligible(this, activeProfile)) {
       drawAuraBehind2D(this, ctx, activeProfile);
     }
@@ -819,12 +850,18 @@
       const oldFrame = this.curFrame;
       this.curFrame = makeStandaloneFrame(oldFrame, entry);
       try { return draw2d.call(this, ctx); }
-      finally { this.curFrame = oldFrame; }
+      finally {
+        this.curFrame = oldFrame;
+        if (fi?.active) window.ZLFusionIntro.end2D(this, ctx, activeProfile);
+      }
     }
     const old = this.curFrame.texture_img;
     this.curFrame.texture_img = entry.source || entry.img;
     try { return draw2d.call(this, ctx); }
-    finally { this.curFrame.texture_img = old; }
+    finally {
+      this.curFrame.texture_img = old;
+      if (fi?.active) window.ZLFusionIntro.end2D(this, ctx, activeProfile);
+    }
   };
 
   function restoreBehaviors() {
@@ -900,7 +937,7 @@
       return;
     }
     const now = Date.now();
-    const inIntro = Number(getVar('INTRO_DOS_PERSONAGENS')?.data || 0) === 1;
+    const inIntro = Number(getVar('INTRO_DOS_PERSONAGENS')?.data || 0) === 1 || !!window.ZLFusionIntro?.isActive?.();
     const inWin = Number(getVar('INTRO_DE_VITORIA_DOS_PERSONAGENS')?.data || 0) === 1;
     const lock = getVar('BLOQUEAR_CONTROLES');
     if (lock && lock.data === 1 && !inIntro && !inWin) {
@@ -916,6 +953,7 @@
     const runtime = window.cr_getC2Runtime?.();
     runWatchdog(runtime);
     const profile = activeProfile;
+    window.ZLFusionIntro?.syncLayout?.(runtime, profile);
     updateNativeNameplate(runtime, profile);
     syncNativeHudFaceset(runtime, profile);
     if (!runtime || !profile || runtime.running_layout?.name !== BATTLE_LAYOUT) return;
@@ -946,7 +984,12 @@
       clearTextures();
       selected = nextId;
       activeProfile = profile;
-      if (profile) preloadBakedSheets(profile);
+      if (profile) {
+        preloadBakedSheets(profile);
+        window.ZLFusionIntro?.preloadForProfile?.(profile);
+      } else {
+        window.ZLFusionIntro?.reset?.();
+      }
       applyStatsAndNameplate();
     }
     return selected;
@@ -1010,13 +1053,14 @@
         const layout = rt?.running_layout?.name;
         if (layout === BATTLE_LAYOUT || layout === SELECT_LAYOUT) {
           const now = Date.now();
-          if (now - lastAuraTick >= 80) {
+          const interval = window.ZLFusionIntro?.isActive?.() ? 33 : 80;
+          if (now - lastAuraTick >= interval) {
             lastAuraTick = now;
             rt.redraw = true;
           }
         }
       } catch (_) {}
-    }, 90);
+    }, 33);
   }
   const canvasEl = document.getElementById('c2canvas');
   canvasEl?.addEventListener?.('webglcontextlost', () => {
@@ -1027,9 +1071,11 @@
     for (const frames of auraCache.values()) {
       for (const f of frames) f.texture = null;
     }
+    window.ZLFusionIntro?.onContextLost?.();
   });
   canvasEl?.addEventListener?.('webglcontextrestored', () => {
     glLost = false;
+    window.ZLFusionIntro?.onContextRestored?.();
     const runtime = window.cr_getC2Runtime?.();
     if (runtime) runtime.redraw = true;
   });
