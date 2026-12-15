@@ -47,7 +47,7 @@
   const status = document.getElementById('status');
   let setupFailed = false;
   try {
-    const marker = 'ZLegendsBrowserSetupV1';
+    const marker = 'ZLegendsBrowserSetupV2';
     if (!(await localforage.getItem(marker))) {
       const keys = ['Idioma_Selecionado', ...window.gameUnlockKeys];
       if (!(await localforage.getItem('ZLegendsBrowserBackupV1'))) {

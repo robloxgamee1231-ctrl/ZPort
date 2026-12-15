@@ -24,11 +24,10 @@ MOVE_CATEGORY_PATTERNS = {
     'victories': re.compile(r'^(Victory|Vitoria|Win)', re.I),
 }
 
-# Mild global Overdrive feel boost (individual modded forms further scale these live in mod-movesets.js).
-OVERDRIVE_GLOBALS = {
-    'Kamehameha_Dano': 1.15,
-    'Kamehameha_Empurrar': 1.12,
-    'EsferaDeKiGigante_Dano': 1.18,
+# Mild global Overdrive tuning + unlock Shop Coins & Battle Points right inside data.js.
+OVERDRIVE_DEFAULTS = {
+    'QUANTIDADE_DE_MOEDAS': 999999,
+    'PONTOS_DE_LUTA': 9999,
 }
 
 
@@ -69,10 +68,10 @@ def _patch_overdrive_globals(project: list) -> dict:
         def walk(node):
             if not isinstance(node, list):
                 return
-            if len(node) >= 4 and node[0] == 1 and isinstance(node[1], str) and node[1] in OVERDRIVE_GLOBALS:
-                if isinstance(node[3], (int, float)) and node[3] > 0:
+            if len(node) >= 4 and node[0] == 1 and isinstance(node[1], str) and node[1] in OVERDRIVE_DEFAULTS:
+                if isinstance(node[3], (int, float)):
                     old = node[3]
-                    new = round(old * OVERDRIVE_GLOBALS[node[1]], 3)
+                    new = max(old, OVERDRIVE_DEFAULTS[node[1]])
                     node[3] = new
                     tuned[node[1]] = {'old': old, 'new': new}
                 return
@@ -81,6 +80,13 @@ def _patch_overdrive_globals(project: list) -> dict:
                     walk(ch)
         walk(ev[1])
     return {'tuned_count': len(tuned), 'globals': tuned}
+
+
+def _collect_preview_anims(types_arr: list) -> list[str]:
+    t236 = _find_type(types_arr, 't236')
+    if not t236 or len(t236) < 8 or not isinstance(t236[7], list):
+        return []
+    return [a[0] for a in t236[7] if isinstance(a, list) and a and isinstance(a[0], str)]
 
 
 def _build_move_manifest(types_arr: list, roster: dict) -> dict:
@@ -144,12 +150,17 @@ def apply_native_mods(root: Path, placed_frames: list[dict] | None = None) -> di
 
     t240_frames = _count_frames(types_arr, 't240')
     t247_frames = _count_frames(types_arr, 't247')
+    preview_anims = _collect_preview_anims(types_arr)
+    layouts = [l[0] for l in project[5]] if len(project) > 5 and isinstance(project[5], list) else []
 
     data_path.write_text(json.dumps(doc, separators=(',', ':')), encoding='utf-8')
     (root / 'mod-moves.json').write_text(json.dumps(manifest, separators=(',', ':')) + '\n', encoding='utf-8')
 
     report = {
         'edition': 'NDX Overdrive 45x3',
+        'layouts': layouts,
+        'preview_anim_count': len(preview_anims),
+        'preview_anims': preview_anims,
         'native_select': {
             'added_frames': 0,
             't240_frames': t240_frames,

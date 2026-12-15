@@ -1,7 +1,8 @@
-/* In-game Form Picker for ALL 45 Z Legends 3 fighters (135 modded forms, 3 per fighter).
-   Click ANY of the 45 native fighter portraits on Character Select (Nova Selecao De Personagens)
-   to open an arcade Form Picker overlay featuring the real fighter's modded pixel-art portraits,
-   custom Ultimate move name, and SPD/DMG/ULT stats. Zero broken extra roster pages! */
+/* Non-blocking native Character Select Form Picker for ALL 45 Z Legends 3 fighters (135 modded forms).
+   CRITICAL FIX: Normal clicks on t240 fighter slots are NOT swallowed — Construct 2 runs its REAL
+   selection event sheet natively (setting Jogador/Inimigo/2v2/3v3/Tournament cursor, announcer audio,
+   t236 preview, and t239 Start button). Watching Jogador change automatically opens the 4-card
+   Form Picker right above the roster bar! Also fixes all 6 t236 preview animation names to match data.js. */
 (() => {
   'use strict';
 
@@ -9,13 +10,24 @@
   const SLOT_HW = 35;
   const SLOT_HH = 45;
 
+  // Exact verified t236 animation names from data.js (select-info.json).
+  const ANIM_BY_FIGHTER_ID = {
+    1: 'GokuUi', 2: 'GogetaBlue', 3: 'VegettoBlue', 4: 'GogetaSsj4', 5: 'Moro73',
+    6: 'GohanSsj2', 7: 'Raditz', 8: 'Tienshinhan', 9: 'BrolyZ', 10: 'Kefla',
+    11: 'VegetaSagaSaiyan', 12: 'Hitto', 13: 'Bardock', 14: 'BardockSsj', 15: 'GohanBeast',
+    16: 'BrolyDBS', 17: 'GokuBase', 18: 'GokuSsj', 19: 'GokuBlackRose', 20: 'MiraiTrunks',
+    21: 'Zamasu', 22: 'Jiren', 23: 'SuperBaby2', 24: 'Janemba', 25: 'Nappa',
+    26: 'VegetaSsj', 27: 'MiraiGohan', 28: 'Piccolo', 29: 'Android18', 30: 'Bills',
+    31: 'Android17', 32: 'Cell', 33: 'KidBuu', 34: 'VegetaUltraEgo', 35: 'Freeza',
+    36: 'GokuBlue', 37: 'Ginyu', 38: 'MajinBuu', 39: 'GohanMistico', 40: 'VegetaBase',
+    41: 'Cooler', 42: 'Krillin', 43: 'SuperTrunks', 44: 'Android21', 45: 'GokuGT',
+  };
+
   let pickerOpen = false;
   let pickerFighterId = 0;
   let pickerFocusIdx = 1;
-  let pickedFighterId = 0;
-  let pickedFormIdx = 0;
-  let swallowUpUntil = 0;
-  let swallowPt = null;
+  let lastSeenJog = 0;
+  let dismissedJog = 0;
   let pill = null;
   let pickerEl = null;
 
@@ -48,30 +60,9 @@
     return list.slice().sort((a, b) => a.x - b.x).slice(0, 8);
   }
 
-  function showReadyButton(runtime) {
-    const t239 = runtime?.types_by_index?.find(t => t && t.name === 't239');
-    if (t239 && Array.isArray(t239.instances)) {
-      for (const inst of t239.instances) {
-        inst.visible = true;
-        inst.opacity = 1;
-      }
-    }
-  }
-
   function setPreviewFighterAnim(runtime, fighterId) {
     const t236 = runtime?.types_by_index?.find(t => t && t.name === 't236');
-    const animByFighterId = {
-      1: 'GokuUi', 2: 'GogetaBlue', 3: 'VegettoBlue', 4: 'GogetaSsj4', 5: 'Moro73',
-      6: 'GohanSsj2', 7: 'Raditz', 8: 'Tienshihan', 9: 'BrolyZ', 10: 'Kefla',
-      11: 'VegetaSagaSaiyan', 12: 'Hitto', 13: 'Bardock', 14: 'BardockSSJ', 15: 'GohanBeast',
-      16: 'BrolyIkari', 17: 'GokuBase', 18: 'GokuSsj', 19: 'GokuBlackRose', 20: 'MiraiTrunks',
-      21: 'ZamasuFusion', 22: 'Jiren', 23: 'SuperBaby2', 24: 'Janemba', 25: 'Nappa',
-      26: 'VegetaSsj', 27: 'MiraiGohan', 28: 'Piccolo', 29: 'Android18', 30: 'Bills',
-      31: 'Android17', 32: 'Cell', 33: 'KidBuu', 34: 'VegetaEgo', 35: 'Freeza',
-      36: 'GokuBlue', 37: 'Ginyu', 38: 'MajinBuu', 39: 'GohanUltimate', 40: 'VegetaBase',
-      41: 'Cooler', 42: 'Krillin', 43: 'SuperTrunks', 44: 'Android21', 45: 'GokuGT',
-    };
-    const targetName = animByFighterId[fighterId];
+    const targetName = ANIM_BY_FIGHTER_ID[fighterId];
     if (!t236 || !targetName || !Array.isArray(t236.instances)) return;
     const setAnim = t236.plugin?.acts?.SetAnim || window.cr?.plugins_?.Sprite?.prototype?.acts?.SetAnim;
     for (const inst of t236.instances) {
@@ -109,23 +100,23 @@
     st.id = 'zl-picker-styles';
     st.textContent = `
       #zl-form-picker {
-        position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center;
-        background: rgba(6, 10, 20, 0.72); backdrop-filter: blur(5px); font-family: system-ui, sans-serif; color: #f2f7ff;
+        position: fixed; left: 50%; top: 44%; transform: translate(-50%, -50%); z-index: 20;
+        font-family: system-ui, sans-serif; color: #f2f7ff; pointer-events: auto;
       }
       #zl-form-picker[hidden] { display: none; }
       .zl-fp-box {
-        width: min(760px, 94vw); background: linear-gradient(180deg, #121c30, #0a1120);
-        border: 2px solid #6ef2ff; border-radius: 14px; padding: 16px 18px 14px;
-        box-shadow: 0 22px 64px rgba(0,0,0,0.78), 0 0 32px rgba(110,242,255,0.22);
+        width: min(740px, 94vw); background: linear-gradient(180deg, rgba(16,26,46,0.96), rgba(9,15,28,0.97));
+        border: 2px solid #6ef2ff; border-radius: 14px; padding: 13px 15px 11px;
+        box-shadow: 0 22px 64px rgba(0,0,0,0.82), 0 0 32px rgba(110,242,255,0.24);
       }
-      .zl-fp-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
-      .zl-fp-title { font-size: 16px; font-weight: 900; letter-spacing: .05em; text-transform: uppercase; color: #fff; }
+      .zl-fp-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+      .zl-fp-title { font-size: 15px; font-weight: 900; letter-spacing: .05em; text-transform: uppercase; color: #fff; }
       .zl-fp-credit { font-size: 10px; font-weight: 700; color: #6ef2ff; letter-spacing: .06em; }
-      .zl-fp-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+      .zl-fp-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; }
       @media(max-width:640px){ .zl-fp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
       .zl-fp-card {
-        display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px;
-        padding: 10px 8px; border-radius: 10px; background: rgba(18, 28, 48, 0.92);
+        display: flex; flex-direction: column; align-items: center; text-align: center; gap: 5px;
+        padding: 9px 7px; border-radius: 10px; background: rgba(18, 28, 48, 0.94);
         border: 2px solid rgba(141, 208, 250, 0.28); color: #f2f7ff; cursor: pointer;
         transition: transform .12s ease, border-color .12s ease, box-shadow .12s ease;
       }
@@ -134,18 +125,18 @@
         box-shadow: 0 6px 20px rgba(0,0,0,0.5), 0 0 16px rgba(110,242,255,0.28);
       }
       .zl-fp-card img {
-        width: 60px; height: 84px; image-rendering: pixelated; border-radius: 6px;
+        width: 56px; height: 78px; image-rendering: pixelated; border-radius: 6px;
         border: 2px solid var(--accent, #8dd0fa); background: #0a101d;
       }
       .zl-fp-tier { font-size: 9px; font-weight: 800; letter-spacing: .12em; color: var(--accent, #8dd0fa); text-transform: uppercase; }
       .zl-fp-name { font-size: 12px; font-weight: 800; line-height: 1.15; }
-      .zl-fp-ult { font-size: 10px; color: #b8cde6; line-height: 1.2; min-height: 24px; }
+      .zl-fp-ult { font-size: 10px; color: #b8cde6; line-height: 1.2; min-height: 22px; }
       .zl-fp-stats { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; }
       .zl-fp-stats span { font-size: 9px; font-weight: 700; padding: 1px 5px; border-radius: 999px; background: rgba(255,255,255,0.09); color: #e2eeff; }
-      .zl-fp-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; gap: 8px; }
+      .zl-fp-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; gap: 8px; }
       .zl-fp-hint { font-size: 10px; color: #9db6d2; }
       .zl-fp-close {
-        padding: 5px 12px; border-radius: 7px; border: 1px solid rgba(180,217,242,0.45);
+        padding: 4px 11px; border-radius: 7px; border: 1px solid rgba(180,217,242,0.45);
         background: #1f334f; color: #eef4ff; font-size: 11px; font-weight: 700; cursor: pointer;
       }
       #zl-select-pill {
@@ -165,7 +156,8 @@
     document.head.appendChild(st);
   }
 
-  function closePicker() {
+  function closePicker(markDismissed) {
+    if (markDismissed && pickerFighterId > 0) dismissedJog = pickerFighterId;
     pickerOpen = false;
     if (pickerEl) pickerEl.hidden = true;
   }
@@ -175,17 +167,16 @@
     if (!skins) return false;
     const fid = Number(fighterId);
     const idx = Number(formIdx);
-    pickedFighterId = fid;
-    pickedFormIdx = idx;
     const key = idx >= 1 && idx <= 3 ? skins.setForm(fid, idx) : skins.set('original');
     if (runtime && fid >= 1 && fid <= 45) {
       setGlobal(runtime, 'Jogador', fid);
       setPreviewFighterAnim(runtime, fid);
-      showReadyButton(runtime);
       runtime.redraw = true;
     }
+    dismissedJog = fid;
+    lastSeenJog = fid;
     syncParentSidebar(key);
-    closePicker();
+    closePicker(false);
     refreshPill(runtime);
     return true;
   }
@@ -197,10 +188,10 @@
     const forms = skins?.getFormsForFighter?.(fid) || [];
     if (!forms.length) return false;
     pickerFighterId = fid;
-    pickerFocusIdx = Math.min(forms.length - 1, pickedFighterId === fid ? pickedFormIdx : 1);
+    const active = skins?.status?.()?.profile;
+    pickerFocusIdx = (active && active.fighterId === fid && active.formIdx >= 1) ? active.formIdx : 1;
     pickerOpen = true;
     if (runtime) {
-      setGlobal(runtime, 'Jogador', fid);
       setPreviewFighterAnim(runtime, fid);
       runtime.redraw = true;
     }
@@ -278,12 +269,12 @@
     foot.className = 'zl-fp-foot';
     const hint = document.createElement('div');
     hint.className = 'zl-fp-hint';
-    hint.textContent = 'Click a form card or press 1–4 · [Esc] cancel · Every form uses real Z Legends 3 sprites + custom Ultimate!';
+    hint.textContent = 'Click a form card or press 1–4 · [Esc] keep current · [F] reopen anytime';
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'zl-fp-close';
-    closeBtn.textContent = 'Keep Current';
-    closeBtn.addEventListener('click', e => { e.stopPropagation(); closePicker(); });
+    closeBtn.textContent = 'Close';
+    closeBtn.addEventListener('click', e => { e.stopPropagation(); closePicker(true); });
     foot.appendChild(hint);
     foot.appendChild(closeBtn);
     box.appendChild(foot);
@@ -297,7 +288,7 @@
     if (typeof document === 'undefined' || !document.createElement || !document.body) return;
     if (!runtime || runtime.running_layout?.name !== SELECT_LAYOUT) {
       if (pill) pill.hidden = true;
-      closePicker();
+      closePicker(false);
       return;
     }
     ensureStyles();
@@ -306,17 +297,19 @@
       pill.id = 'zl-select-pill';
       document.body.appendChild(pill);
     }
-    const status = window.ZLFanSkins?.status?.();
-    const profile = status?.profile;
-    const jog = Number(getGlobal(runtime, 'Jogador') || 0) || pickedFighterId;
+    const profile = window.ZLFanSkins?.status?.()?.profile;
+    const jog = Number(getGlobal(runtime, 'Jogador') || 0);
     while (pill.firstChild) pill.removeChild(pill.firstChild);
 
     const txt = document.createElement('span');
-    if (profile && profile.formIdx > 0) {
-      txt.textContent = `${profile.name} · ${profile.ultName || 'Overdrive'} · Made & ported by ndx`;
+    if (profile && profile.formIdx > 0 && profile.fighterId === jog) {
+      txt.textContent = `${profile.name} · ${profile.ultName || 'Overdrive'} · by ndx`;
+      pill.style.borderColor = profile.badge || '#6ef2ff';
+    } else if (profile && profile.formIdx > 0) {
+      txt.textContent = `Form: ${profile.name} · pick ${profile.baseLabel} or Change Form · by ndx`;
       pill.style.borderColor = profile.badge || '#6ef2ff';
     } else {
-      txt.textContent = 'Click any character for 3 modded forms · Made & ported by ndx';
+      txt.textContent = 'Pick any fighter for 3 modded forms · Made & ported by ndx';
       pill.style.borderColor = '#6ef2ff';
     }
     pill.appendChild(txt);
@@ -324,46 +317,15 @@
     if (jog >= 1 && jog <= 45) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.textContent = 'Change Form';
+      btn.textContent = 'Change Form [F]';
       btn.addEventListener('click', e => {
         e.stopPropagation();
+        dismissedJog = 0;
         openPicker(window.cr_getC2Runtime?.(), jog);
       });
       pill.appendChild(btn);
     }
     pill.hidden = false;
-  }
-
-  function clientToLayout(runtime, canvas, clientX, clientY) {
-    if (!canvas || typeof canvas.getBoundingClientRect !== 'function') return null;
-    const r = canvas.getBoundingClientRect();
-    if (!r.width || !r.height) return null;
-    const cx = clientX - r.left;
-    const cy = clientY - r.top;
-    const layers = runtime?.running_layout?.layers || [];
-    const slotLayer = getSlots(runtime)[0]?.layer;
-    const layer = slotLayer || layers[1] || layers[0];
-    if (layer && typeof layer.canvasToLayer === 'function') {
-      let sx = 1, sy = 1;
-      if (typeof layer.layerToCanvas === 'function' && canvas.width > 0 && canvas.height > 0) {
-        const p0 = layer.layerToCanvas(0, 290, true);
-        const p1 = layer.layerToCanvas(542, 290, true);
-        if (Number.isFinite(p1 - p0) && Math.abs(p1 - p0) > r.width * 0.6) {
-          sx = canvas.width / r.width;
-          sy = canvas.height / r.height;
-        }
-      }
-      const lx = layer.canvasToLayer(cx * sx, cy * sy, true);
-      const ly = layer.canvasToLayer(cx * sx, cy * sy, false);
-      if (Number.isFinite(lx) && Number.isFinite(ly)) return { x: lx, y: ly };
-    }
-    const ow = runtime?.original_width || 1084;
-    const oh = runtime?.original_height || 580;
-    const scale = Math.min(r.width / ow, r.height / oh);
-    const lx = (cx - (r.width - ow * scale) * 0.5) / scale;
-    const ly = (cy - (r.height - oh * scale) * 0.5) / scale;
-    if (lx < 0 || ly < 0 || lx > ow || ly > oh) return null;
-    return { x: lx, y: ly };
   }
 
   function slotHit(slot, pt) {
@@ -375,54 +337,24 @@
     return Math.abs(pt.x - slot.x) <= SLOT_HW && Math.abs(pt.y - slot.y) <= SLOT_HH;
   }
 
+  // Non-blocking helper: opens the Form Picker for direct programmatic calls / tests without blocking C2 native selection.
   function handleLayoutPoint(runtime, pt) {
     if (!runtime || !pt || runtime.running_layout?.name !== SELECT_LAYOUT) return false;
-    if (pickerOpen) return true;
     const slots = getSlots(runtime);
     const curJog = Number(getGlobal(runtime, 'Jogador') || 0);
     for (const slot of slots) {
-      if (!slot.visible) continue;
-      if (!slotHit(slot, pt)) continue;
+      if (!slot.visible || !slotHit(slot, pt)) continue;
       const fid = Number(slot.cur_frame ?? -1);
       if (fid >= 1 && fid <= 45) {
-        // Open Form Picker whenever picking P1 (Jogador == 0), OR clicking the currently selected P1 fighter!
         if (curJog === 0 || curJog === fid) {
+          setGlobal(runtime, 'Jogador', fid);
           openPicker(runtime, fid);
           return true;
         }
-        // Otherwise let C2 pick P2/CPU without disturbing P1's active modded form.
         return false;
       }
     }
     return false;
-  }
-
-  function blockEvent(e) {
-    e.preventDefault?.();
-    e.stopImmediatePropagation?.();
-    e.stopPropagation?.();
-  }
-
-  function onPointer(e) {
-    if (pickerOpen) return; // Let real DOM form cards receive clicks!
-    const runtime = window.cr_getC2Runtime?.();
-    if (!runtime || runtime.running_layout?.name !== SELECT_LAYOUT) return;
-    if (e.target && e.target.closest?.('#zl-form-picker, #zl-select-pill')) return;
-    const t = Date.now();
-    const touch = e.touches?.[0] || e.changedTouches?.[0] || e;
-    const canvas = runtime.canvas || document.getElementById('c2canvas');
-    const pt = clientToLayout(runtime, canvas, touch.clientX, touch.clientY);
-    if (e.type === 'pointerup' || e.type === 'mouseup' || e.type === 'touchend' || e.type === 'click') {
-      if (t <= swallowUpUntil && swallowPt && pt && Math.abs(pt.x - swallowPt.x) <= 64 && Math.abs(pt.y - swallowPt.y) <= 64) {
-        blockEvent(e);
-      }
-      return;
-    }
-    if (handleLayoutPoint(runtime, pt)) {
-      swallowUpUntil = t + 360;
-      swallowPt = pt;
-      blockEvent(e);
-    }
   }
 
   function onKey(e) {
@@ -430,73 +362,67 @@
     const runtime = window.cr_getC2Runtime?.();
     if (!runtime || runtime.running_layout?.name !== SELECT_LAYOUT) return false;
     if (e.code === 'Tab' || e.code === 'KeyF') {
-      const jog = Number(getGlobal(runtime, 'Jogador') || 0) || pickedFighterId;
+      const jog = Number(getGlobal(runtime, 'Jogador') || 0);
       if (jog >= 1 && jog <= 45) {
         e.preventDefault?.();
+        dismissedJog = 0;
         openPicker(runtime, jog);
         return true;
       }
       return false;
     }
     if (!pickerOpen) return false;
-    if (e.code === 'Escape') {
-      e.preventDefault?.();
-      closePicker();
-      return true;
-    }
+    if (e.code === 'Escape') { e.preventDefault?.(); closePicker(true); return true; }
     if (e.code === 'Digit1') { e.preventDefault?.(); selectForm(runtime, pickerFighterId, 0); return true; }
     if (e.code === 'Digit2') { e.preventDefault?.(); selectForm(runtime, pickerFighterId, 1); return true; }
     if (e.code === 'Digit3') { e.preventDefault?.(); selectForm(runtime, pickerFighterId, 2); return true; }
     if (e.code === 'Digit4') { e.preventDefault?.(); selectForm(runtime, pickerFighterId, 3); return true; }
     if (e.code === 'ArrowRight' || e.code === 'KeyD') {
-      e.preventDefault?.();
-      pickerFocusIdx = (pickerFocusIdx + 1) % 4;
-      openPicker(runtime, pickerFighterId);
-      return true;
+      e.preventDefault?.(); pickerFocusIdx = (pickerFocusIdx + 1) % 4; openPicker(runtime, pickerFighterId); return true;
     }
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
-      e.preventDefault?.();
-      pickerFocusIdx = (pickerFocusIdx + 3) % 4;
-      openPicker(runtime, pickerFighterId);
-      return true;
+      e.preventDefault?.(); pickerFocusIdx = (pickerFocusIdx + 3) % 4; openPicker(runtime, pickerFighterId); return true;
     }
     if (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyZ' || e.code === 'KeyJ') {
-      e.preventDefault?.();
-      selectForm(runtime, pickerFighterId, pickerFocusIdx);
-      return true;
+      e.preventDefault?.(); selectForm(runtime, pickerFighterId, pickerFocusIdx); return true;
     }
     return false;
   }
 
   if (typeof window.addEventListener === 'function') {
-    for (const evt of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click']) {
-      window.addEventListener(evt, onPointer, true);
-    }
-    window.addEventListener('touchstart', onPointer, { capture: true, passive: false });
-    window.addEventListener('touchend', onPointer, { capture: true, passive: false });
     window.addEventListener('keydown', onKey, true);
   }
 
   function syncTick() {
     const runtime = window.cr_getC2Runtime?.();
     if (!runtime) return;
-    if (pickedFighterId > 0 && pickedFormIdx > 0) {
-      const curJog = getGlobal(runtime, 'Jogador');
-      if (curJog === 0) setGlobal(runtime, 'Jogador', pickedFighterId);
+    if (runtime.running_layout?.name !== SELECT_LAYOUT) {
+      lastSeenJog = 0;
+      dismissedJog = 0;
+      refreshPill(runtime);
+      return;
+    }
+    const jog = Number(getGlobal(runtime, 'Jogador') || 0);
+    // Automatically pop open Form Picker whenever C2 natively updates Jogador to a newly picked fighter!
+    if (jog >= 1 && jog <= 45 && jog !== lastSeenJog) {
+      lastSeenJog = jog;
+      if (jog !== dismissedJog && !pickerOpen) {
+        openPicker(runtime, jog);
+      }
     }
     refreshPill(runtime);
   }
 
-  if (typeof setInterval === 'function') setInterval(() => { try { syncTick(); } catch (_) {} }, 180);
+  if (typeof setInterval === 'function') setInterval(() => { try { syncTick(); } catch (_) {} }, 120);
 
   window.ZLInGameSelect = {
+    ANIM_BY_FIGHTER_ID,
     refresh: syncTick,
     openPicker: fid => openPicker(window.cr_getC2Runtime?.(), fid),
-    closePicker,
+    closePicker: () => closePicker(true),
     isPickerOpen: () => pickerOpen,
     selectForm: (fid, idx) => selectForm(window.cr_getC2Runtime?.(), fid, idx),
     handlePoint: (x, y) => handleLayoutPoint(window.cr_getC2Runtime?.(), { x, y }),
     handleKey: code => onKey({ code, preventDefault() {} }),
-    onPointerEvent: onPointer,
   };
 })();

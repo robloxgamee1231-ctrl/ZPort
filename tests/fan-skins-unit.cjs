@@ -149,27 +149,43 @@ assert.ok(cBuf[12 * 4] > 200 && cBuf[12 * 4 + 1] > 150 && cBuf[12 * 4 + 2] < 180
 // Fusion left half (x=28) vs right half (x=48) gi pixels must be distinctly colored!
 assert.notEqual(cBuf[28 * 4], cBuf[48 * 4], 'Split fusion palette should tint left/right halves differently');
 
-// 4) t267 Ultimate cutscene sub-rect transform works cleanly (standalone spritesheeted: false!)
+// 4) Shared unrelated sheet (e.g. moro73_inimigo inside t56) MUST NOT be tinted!
+const sharedInst = {
+  type: { name: 't56' },
+  runtime,
+  cur_frame: 0,
+  curWebGLTexture: 'shared-orig-tex',
+  curFrame: { texture_file: 'images/moro73_inimigo-sheet0.png', texture_img: { naturalWidth: 64, naturalHeight: 64, complete: true }, width: 64, height: 64 },
+};
+assert.equal(SpriteProto.drawGL.call(sharedInst, runtime.glwrap), 'ok-gl');
+assert.equal(sharedInst._seen.tex, 'shared-orig-tex', 'Shared unrelated sheet must stay unmodded');
+
+// 5) t267 Ultimate cutscene sub-rect transform works cleanly (case-insensitive + sheetTex {0,0,1,1}!)
 const csInst = {
   type: { name: 't267' },
   runtime,
-  cur_animation: { name: 'GogetaBlue_Ultimate' },
+  cur_animation: { name: 'gogetablue_ultimate' },
   curWebGLTexture: 'cs-orig-tex',
   curFrame: {
     spritesheeted: true,
     offx: 100, offy: 50, width: 256, height: 144,
     texture_file: 'images/cutscenes_sheet0.png',
-    texture_img: { naturalWidth: 2048, naturalHeight: 2048 },
+    texture_img: { naturalWidth: 2048, naturalHeight: 2048, complete: true },
   },
 };
 assert.equal(SpriteProto.drawGL.call(csInst, runtime.glwrap), 'ok-gl');
 assert.notEqual(csInst._seen.tex, 'cs-orig-tex');
 assert.equal(csInst._seen.frame.spritesheeted, false);
+assert.equal(JSON.stringify(csInst._seen.frame.sheetTex), JSON.stringify({ left: 0, top: 0, right: 1, bottom: 1 }));
 assert.equal(csInst._seen.frame.width, 256);
 assert.equal(csInst._seen.frame.height, 144);
 assert.equal(csInst.curFrame.spritesheeted, true); // Restored cleanly!
 
-// 5) t247 HUD faceset swaps for player side only (x < 542)
+// 6) LEGACY_ALIASES maps old PR #25 saved IDs cleanly
+assert.equal(sandbox.ZLFanSkins.set('ndx'), 'f2-m1');
+assert.equal(sandbox.ZLFanSkins.set('gogito'), 'f2-m1');
+
+// 7) t247 HUD faceset swaps for player side only (x < 542)
 const hudP1 = {
   type: { name: 't247' },
   runtime,
@@ -182,7 +198,11 @@ assert.equal(SpriteProto.drawGL.call(hudP1, runtime.glwrap), 'ok-gl');
 assert.notEqual(hudP1._seen.tex, 'hud-orig');
 assert.ok(String(hudP1._seen.frame.texture_file).includes('mod-portraits/2-1.png'));
 
-// 6) Watchdog clamps illegal Jogador > 45 back to active fighterId (2)
+// 8) Gold armor (b < 92) is NOT mistaken for skin; peach skin (b >= 92) IS preserved
+assert.equal(sandbox.ZLPixelFX.isSkinRgb(242, 188, 146), true);
+assert.equal(sandbox.ZLPixelFX.isSkinRgb(238, 184, 62), false);
+
+// 9) Watchdog clamps illegal Jogador > 45 back to active fighterId (2)
 runtime.all_global_vars[0].data = 55;
 sandbox.ZLFanSkins.runWatchdog(runtime);
 assert.equal(runtime.all_global_vars[0].data, 2);
