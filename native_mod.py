@@ -201,7 +201,7 @@ def _chain_sort_key(aname: str) -> tuple[int, int, str]:
 def _build_chains(anim_metas: list[tuple[str, int, float]], category: str) -> list[dict]:
     groups: dict[str, list[tuple[str, int, float]]] = {}
     for aname, frames, speed in anim_metas:
-        if re.search(r'_(Errou|Agachado|Aereo|Ar|Baixo|Cima|Tras|Running|Back)\b', aname, re.I):
+        if re.search(r'_(Errou|Agachado|Aereo|Ar|Baixo|Cima|Tras|Running|Back)(?=_|$)', aname, re.I):
             continue
         base = CHAIN_SUFFIX_RE.sub('', aname) or aname
         if base.lower() in ('special', 'ultimate', 'ultimateattack', 'dramaticfinish', 'dramaticintro'):

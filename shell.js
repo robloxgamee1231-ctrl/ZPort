@@ -260,7 +260,7 @@
     modHelp.textContent = `${kind} ${preset.baseLabel || 'the base fighter'} — click ${preset.baseLabel || 'that fighter'} in Character Select to equip ${preset.name}${ultTxt}${introTxt}${statsText}.`;
   }
 
-  function populateAllModsDropdown() {
+  function populateAllModsDropdown(restoreSaved = false) {
     const prev = fanSkin.value;
     const group = document.getElementById('all-mods-group');
     const roster = skinApi()?.getRoster?.();
@@ -275,7 +275,7 @@
       }
     }
     let saved = prev;
-    if (!saved || saved === 'original') {
+    if (restoreSaved && (!saved || saved === 'original')) {
       try { saved = localStorage.getItem('ZLegendsFanSkinV3') || 'original'; } catch (_) {}
     }
     if (saved && [...fanSkin.options].some(o => o.value === saved)) fanSkin.value = saved;
@@ -367,9 +367,9 @@
     });
   }
 
-  function applyFanSkin() {
+  function applyFanSkin(restoreSaved = false) {
     populateBaseFighters();
-    populateAllModsDropdown();
+    populateAllModsDropdown(restoreSaved);
     applyStageMode();
     applyModeSettings();
     const val = fanSkin.value || 'original';
@@ -380,7 +380,7 @@
     updateModHelp(val, custom);
   }
   window.ZLUpdateModHelp = (val) => {
-    populateAllModsDropdown();
+    populateAllModsDropdown(false);
     if (val && fanSkin.value !== val && [...fanSkin.options].some(o => o.value === val)) {
       fanSkin.value = val;
     }
@@ -391,13 +391,13 @@
   renderCustomOptions();
   try { fanSkin.value = localStorage.getItem('ZLegendsFanSkinV3') || 'original'; } catch (_) {}
   if (!fanSkin.value) fanSkin.value = 'original';
-  fanSkin.addEventListener('change', applyFanSkin);
+  fanSkin.addEventListener('change', () => applyFanSkin(false));
   frame.addEventListener('load', () => {
-    applyFanSkin();
+    applyFanSkin(true);
     try {
       frame.contentWindow?.addEventListener?.('zl-roster-ready', () => {
-        populateAllModsDropdown();
-        applyFanSkin();
+        populateAllModsDropdown(true);
+        applyFanSkin(false);
       });
     } catch (_) {}
   });
