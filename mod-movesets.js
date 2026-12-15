@@ -14,7 +14,6 @@
   'use strict';
 
   const BATTLE_LAYOUT = 'Cena De Luta';
-  const MAX_ACTIVE_FX = 6;
   const savedBeh = new WeakMap();
   const savedAnims = new WeakMap();
   const savedGlobals = new Map();
@@ -25,8 +24,6 @@
   let lastAnimName = '';
   let timeSkipTimer = 0;
   let activeChain = null; // { timer, parts, index, profileId, typeName, currentAnim, holdUntil }
-  const spawnedFx = [];   // [{ inst, timer, vx, bornAt, lifeMs }]
-  let fxLoopTimer = 0;
 
   function resolveActiveProfile(runtime) {
     const skins = window.ZLFanSkins;
@@ -336,128 +333,6 @@
     return true;
   }
 
-  function stepSpawnedFx() {
-    if (!spawnedFx.length) return;
-    const rt = window.cr_getC2Runtime?.();
-    const now = Date.now();
-    for (let i = spawnedFx.length - 1; i >= 0; i--) {
-      const rec = spawnedFx[i];
-      if (!rec || !rec.inst) { spawnedFx.splice(i, 1); continue; }
-      const elapsed = now - (rec.bornAt || now);
-      if (rec.vx && typeof rec.inst.x === 'number') {
-        rec.inst.x += rec.vx;
-        rec.inst.set_bbox_changed?.();
-      }
-      if (rec.lifeMs && elapsed >= rec.lifeMs * 0.65 && typeof rec.inst.opacity === 'number') {
-        rec.inst.opacity = Math.max(0.15, 1 - (elapsed - rec.lifeMs * 0.65) / (rec.lifeMs * 0.35));
-      }
-      if (rt) rt.redraw = true;
-    }
-  }
-
-  function destroyFxEntry(runtime, entry) {
-    if (!entry) return;
-    if (entry.timer) clearTimeout(entry.timer);
-    try {
-      if (runtime && typeof runtime.DestroyInstance === 'function' && entry.inst) {
-        runtime.DestroyInstance(entry.inst);
-      }
-    } catch (_) {}
-  }
-
-  function clearSpawnedFx(runtime) {
-    while (spawnedFx.length) {
-      destroyFxEntry(runtime, spawnedFx.pop());
-    }
-  }
-
-  const TAG_TO_FX_CAT = {
-    beam: 'beams',
-    sphere: 'spheres',
-    explosion: 'explosions',
-    slash: 'slashes',
-    lightning: 'lightning',
-    aura: 'auras',
-    hit: 'hits',
-  };
-
-  function pickFxCandidates(assetTags, fighterFxTypes) {
-    const out = [];
-    const seen = new Set();
-    const push = (typeName, anim, frames, speed) => {
-      if (!typeName || seen.has(typeName)) return;
-      seen.add(typeName);
-      out.push({ type: typeName, anim: anim || '', frames: frames || 6, speed: speed || 12 });
-    };
-    // 1) Fighter-specific native C2 FX/beam/aura sprite types FIRST!
-    for (const ft of (fighterFxTypes || [])) {
-      const info = fxCatalog?.types?.[ft];
-      const firstAnim = info?.anims?.[0];
-      push(ft, firstAnim?.[0] || '', firstAnim?.[1] || 6, firstAnim?.[2] || 12);
-    }
-    // 2) Global C2 FX asset catalog matching the move's tags (beam/sphere/slash/lightning/explosion/aura).
-    for (const tag of (assetTags || [])) {
-      const catKey = TAG_TO_FX_CAT[tag] || tag;
-      const list = fxCatalog?.categories?.[catKey];
-      if (!Array.isArray(list)) continue;
-      for (const item of list.slice(0, 2)) {
-        push(item.type, item.anim, item.frames, item.speed);
-      }
-    }
-    return out;
-  }
-
-  // Safely spawn REAL Construct 2 FX sprite instances on the player's layer (zero HTML/canvas overlays!)
-  function spawnMoveFxAssets(runtime, p1, profile, assetTags, fighterFxTypes, isUlt) {
-    if (!runtime || typeof runtime.createInstance !== 'function' || !p1 || !p1.layer) return 0;
-    const candidates = pickFxCandidates(assetTags, fighterFxTypes);
-    if (!candidates.length) return 0;
-    const facing = (typeof p1.width === 'number' && p1.width < 0) ? -1 : 1;
-    let spawnedCount = 0;
-    const cap = isUlt ? 2 : 1;
-
-    for (const cand of candidates) {
-      if (spawnedCount >= cap) break;
-      const fxType = runtime.types_by_index?.find(t => t && t.name === cand.type);
-      if (!fxType) continue;
-      while (spawnedFx.length >= MAX_ACTIVE_FX) {
-        destroyFxEntry(runtime, spawnedFx.shift());
-      }
-      const xOff = (cand.anim && /aura/i.test(cand.anim)) ? 0 : facing * (isUlt ? 86 : 62);
-      const yOff = (cand.anim && /aura/i.test(cand.anim)) ? 0 : -14;
-      let inst = null;
-      try {
-        inst = runtime.createInstance(fxType, p1.layer, (p1.x || 0) + xOff, (p1.y || 0) + yOff);
-      } catch (_) {
-        continue;
-      }
-      if (!inst) continue;
-      inst._zlModOwner = profile.id;
-      inst.visible = true;
-      inst.opacity = 1;
-      const isAura = !!(cand.anim && /aura/i.test(cand.anim));
-      if (typeof inst.width === 'number' && facing < 0 && inst.width > 0) inst.width = -inst.width;
-      if (isUlt && typeof inst.width === 'number' && typeof inst.height === 'number') {
-        inst.width *= 1.18;
-        inst.height *= 1.18;
-      }
-      inst.set_bbox_changed?.();
-      if (cand.anim) playRealAnim(inst, cand.anim);
-      const lifeMs = isUlt ? 1050 : 720;
-      const rec = { inst, timer: 0, vx: isAura ? 0 : facing * (isUlt ? 13 : 10), bornAt: Date.now(), lifeMs };
-      rec.timer = setTimeout(() => {
-        const idx = spawnedFx.indexOf(rec);
-        if (idx >= 0) spawnedFx.splice(idx, 1);
-        const rt = window.cr_getC2Runtime?.();
-        destroyFxEntry(rt, rec);
-      }, lifeMs);
-      spawnedFx.push(rec);
-      spawnedCount++;
-    }
-    if (spawnedCount > 0 && runtime) runtime.redraw = true;
-    return spawnedCount;
-  }
-
   function pulseTimescale(runtime, val, ms) {
     if (!runtime || typeof runtime.timescale !== 'number') return;
     const oldScale = runtime.timescale || 1;
@@ -499,7 +374,6 @@
     if (!runtime || runtime.running_layout?.name !== BATTLE_LAYOUT) return false;
     const profile = resolveActiveProfile(runtime);
     if (!profile || profile.id === 'original' || !profile.formIdx) return false;
-    if (window.ZLFusionIntro?.isActive?.()) return false;
     if (getGlobalNum(runtime, 'INTRO_DOS_PERSONAGENS') === 1 || getGlobalNum(runtime, 'INTRO_DE_VITORIA_DOS_PERSONAGENS') === 1) return false;
 
     const now = Date.now();
@@ -509,19 +383,16 @@
     const ms = buildMovesetFromProfile(profile);
     const p1 = findPlayerInst(runtime, profile);
     const arch = ms.passive;
-    const fxTypes = ms.realChains.fighterFxTypes;
 
     if (key === 'E') {
       fireNativeCombatTap('KeyK');
       if (p1 && ms.realChains.sig1) startAnimChain(runtime, p1, ms.realChains.sig1, profile);
-      spawnMoveFxAssets(runtime, p1, profile, ms.realChains.sig1?.assets || ['beam'], fxTypes, false);
       nudgePlayerForward(runtime, profile, arch.id === 'slash' ? 68 : 48);
       applyGlobalScale(runtime, 'Kamehameha_Dano', ms.beamDmg * 1.15);
       applyGlobalScale(runtime, 'Kamehameha_Empurrar', ms.beamPush * 1.12);
     } else if (key === 'R') {
       fireNativeCombatTap('KeyL');
       if (p1 && ms.realChains.sig2) startAnimChain(runtime, p1, ms.realChains.sig2, profile);
-      spawnMoveFxAssets(runtime, p1, profile, ms.realChains.sig2?.assets || ['aura', 'lightning'], fxTypes, false);
       if (arch.id === 'timeskip') {
         nudgePlayerForward(runtime, profile, 96);
         pulseTimescale(runtime, 0.28, 170);
@@ -542,7 +413,6 @@
     } else if (key === 'T') {
       fireNativeCombatTap('KeyP');
       if (p1 && ms.realChains.ult) startAnimChain(runtime, p1, ms.realChains.ult, profile);
-      spawnMoveFxAssets(runtime, p1, profile, [...(ms.realChains.ult?.assets || ['beam', 'explosion']), 'aura'], fxTypes, true);
       applyGlobalScale(runtime, 'Kamehameha_Dano', ms.beamDmg * ms.ultimateMult);
       applyGlobalScale(runtime, 'EsferaDeKiGigante_Dano', ms.sphereDmg * ms.ultimateMult);
       pulseTimescale(runtime, 0.35, 130);
@@ -556,15 +426,12 @@
     if (!runtime || runtime.running_layout?.name !== BATTLE_LAYOUT) {
       lastAnimName = '';
       cancelActiveChain();
-      if (spawnedFx.length) clearSpawnedFx(runtime);
       if (runtime && savedGlobals.size) restoreGlobals(runtime);
       return;
     }
-    stepSpawnedFx();
     const profile = resolveActiveProfile(runtime);
     if (!profile || profile.id === 'original') {
       cancelActiveChain();
-      if (spawnedFx.length) clearSpawnedFx(runtime);
       if (savedGlobals.size) restoreGlobals(runtime);
       return;
     }
@@ -652,7 +519,6 @@
   loadFxCatalog();
   if (typeof setInterval === 'function') {
     setInterval(() => { try { tick(); } catch (_) {} }, 90);
-    fxLoopTimer = setInterval(() => { try { stepSpawnedFx(); } catch (_) {} }, 33);
   }
 
   window.ZLModMovesets = {
@@ -668,6 +534,6 @@
     getMoveList,
     tick,
     lastAnim: () => lastAnimName,
-    activeFxCount: () => spawnedFx.length,
+    activeFxCount: () => 0,
   };
 })();

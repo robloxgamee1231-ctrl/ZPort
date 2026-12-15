@@ -92,6 +92,7 @@
   let rosterByFighterId = new Map();
   let paletteMap = {};
   let bakedSheetsMap = {};
+  let bakedCutscenesMap = {};
   const PRESETS = {};
 
   let selected = 'original';
@@ -138,7 +139,7 @@
     rosterData = data;
     paletteMap = data.palettes || {};
     bakedSheetsMap = data.bakedSheets || {};
-    if (data.fusionIntro) window.ZLFusionIntro?.registerConfig?.(data.fusionIntro);
+    bakedCutscenesMap = data.bakedCutscenes || {};
     rosterByFighterId = new Map();
     for (const k of Object.keys(PRESETS)) delete PRESETS[k];
     for (const f of data.fighters) {
@@ -323,7 +324,6 @@
     clearMap(cutinCache, runtime?.glwrap);
     clearMap(facesetCache, runtime?.glwrap);
     clearAuraMap(runtime?.glwrap);
-    window.ZLFusionIntro?.clearTextures?.(runtime?.glwrap);
     if (runtime) runtime.redraw = true;
   }
 
@@ -685,6 +685,25 @@
     if (jogVar && Number(jogVar.data || 0) > 0 && Number(jogVar.data) !== profile.fighterId) return null;
     const animName = instance?.cur_animation?.name || '';
     if (!matchesCutsceneAnim(profile, animName)) return null;
+    const bakedCut = bakedCutscenesMap[profile.id]?.[frame.texture_file];
+    if (bakedCut) {
+      let bent = bakedTexCache.get(bakedCut);
+      if (!bent && typeof Image === 'function') {
+        const img = new Image();
+        const url = cacheBust(bakedCut);
+        bent = { img, source: img, ready: false, texture: null, failed: false, standalone: false, url };
+        bakedTexCache.set(bakedCut, bent);
+        img.onload = () => {
+          if (bent.failed) return;
+          bent.ready = true;
+          if (instance?.runtime) instance.runtime.redraw = true;
+        };
+        img.onerror = () => { bent.failed = true; };
+        img.src = url;
+      }
+      if (bent?.ready) return bent;
+      if (bent && !bent.failed) return null;
+    }
     const srcImg = frame.texture_img;
     if (srcImg.complete === false || !(srcImg.naturalWidth || srcImg.width)) return null;
 
@@ -781,24 +800,15 @@
       try { return drawGL.call(this, glw); }
       finally { this.curFrame = oldFrame; }
     }
-    const fi = activeProfile && window.ZLFusionIntro?.beginGL
-      ? window.ZLFusionIntro.beginGL(this, glw, activeProfile)
-      : null;
-    if (fi?.active && !fi.showFused) {
-      window.ZLFusionIntro.endGL(this, glw, activeProfile);
-      return;
-    }
     if (!entry.texture) {
       try {
         entry.texture = glw.loadTexture(entry.source || entry.img, false, this.runtime.linearSampling, this.curFrame.pixelformat);
       } catch (err) {
         entry.failed = true;
         console.warn('Mod sprite WebGL upload failed, using base texture:', err);
-        if (fi?.active) window.ZLFusionIntro.endGL(this, glw, activeProfile);
         return drawGL.call(this, glw);
       }
       if (!entry.texture) {
-        if (fi?.active) window.ZLFusionIntro.endGL(this, glw, activeProfile);
         return drawGL.call(this, glw);
       }
     }
@@ -807,23 +817,12 @@
     }
     const oldTex = this.curWebGLTexture;
     const oldFrame = this.curFrame;
-    const oldQuad = this.bquad;
     this.curWebGLTexture = entry.texture;
     if (entry.standalone) this.curFrame = makeStandaloneFrame(oldFrame, entry);
-    if (fi?.active && (fi.shakeX || fi.shakeY) && oldQuad) {
-      this.bquad = {
-        tlx: oldQuad.tlx + fi.shakeX, tly: oldQuad.tly + fi.shakeY,
-        trx: oldQuad.trx + fi.shakeX, try_: oldQuad.try_ + fi.shakeY,
-        brx: oldQuad.brx + fi.shakeX, bry: oldQuad.bry + fi.shakeY,
-        blx: oldQuad.blx + fi.shakeX, bly: oldQuad.bly + fi.shakeY,
-      };
-    }
     try { return drawGL.call(this, glw); }
     finally {
       this.curWebGLTexture = oldTex;
       if (entry.standalone) this.curFrame = oldFrame;
-      if (this.bquad !== oldQuad) this.bquad = oldQuad;
-      if (fi?.active) window.ZLFusionIntro.endGL(this, glw, activeProfile);
     }
   };
 
@@ -837,13 +836,6 @@
       try { return draw2d.call(this, ctx); }
       finally { this.curFrame = oldFrame; }
     }
-    const fi = activeProfile && window.ZLFusionIntro?.begin2D
-      ? window.ZLFusionIntro.begin2D(this, ctx, activeProfile)
-      : null;
-    if (fi?.active && !fi.showFused) {
-      window.ZLFusionIntro.end2D(this, ctx, activeProfile);
-      return;
-    }
     if (activeProfile && isAuraEligible(this, activeProfile)) {
       drawAuraBehind2D(this, ctx, activeProfile);
     }
@@ -853,7 +845,6 @@
       try { return draw2d.call(this, ctx); }
       finally {
         this.curFrame = oldFrame;
-        if (fi?.active) window.ZLFusionIntro.end2D(this, ctx, activeProfile);
       }
     }
     const old = this.curFrame.texture_img;
@@ -861,7 +852,6 @@
     try { return draw2d.call(this, ctx); }
     finally {
       this.curFrame.texture_img = old;
-      if (fi?.active) window.ZLFusionIntro.end2D(this, ctx, activeProfile);
     }
   };
 
@@ -938,7 +928,7 @@
       return;
     }
     const now = Date.now();
-    const inIntro = Number(getVar('INTRO_DOS_PERSONAGENS')?.data || 0) === 1 || !!window.ZLFusionIntro?.isActive?.();
+    const inIntro = Number(getVar('INTRO_DOS_PERSONAGENS')?.data || 0) === 1;
     const inWin = Number(getVar('INTRO_DE_VITORIA_DOS_PERSONAGENS')?.data || 0) === 1;
     const lock = getVar('BLOQUEAR_CONTROLES');
     if (lock && lock.data === 1 && !inIntro && !inWin) {
@@ -954,7 +944,6 @@
     const runtime = window.cr_getC2Runtime?.();
     runWatchdog(runtime);
     const profile = activeProfile;
-    window.ZLFusionIntro?.syncLayout?.(runtime, profile);
     updateNativeNameplate(runtime, profile);
     syncNativeHudFaceset(runtime, profile);
     if (!runtime || !profile || runtime.running_layout?.name !== BATTLE_LAYOUT) return;
@@ -987,9 +976,6 @@
       activeProfile = profile;
       if (profile) {
         preloadBakedSheets(profile);
-        window.ZLFusionIntro?.preloadForProfile?.(profile);
-      } else {
-        window.ZLFusionIntro?.reset?.();
       }
       applyStatsAndNameplate();
     }
@@ -1054,8 +1040,7 @@
         const layout = rt?.running_layout?.name;
         if (layout === BATTLE_LAYOUT || layout === SELECT_LAYOUT) {
           const now = Date.now();
-          const interval = window.ZLFusionIntro?.isActive?.() ? 33 : 80;
-          if (now - lastAuraTick >= interval) {
+          if (now - lastAuraTick >= 80) {
             lastAuraTick = now;
             rt.redraw = true;
           }
@@ -1072,11 +1057,9 @@
     for (const frames of auraCache.values()) {
       for (const f of frames) f.texture = null;
     }
-    window.ZLFusionIntro?.onContextLost?.();
   });
   canvasEl?.addEventListener?.('webglcontextrestored', () => {
     glLost = false;
-    window.ZLFusionIntro?.onContextRestored?.();
     const runtime = window.cr_getC2Runtime?.();
     if (runtime) runtime.redraw = true;
   });

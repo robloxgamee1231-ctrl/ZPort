@@ -541,102 +541,164 @@ def _sync_modified_sheet_sizes(types_arr: list, root: Path) -> dict:
     }
 
 
-def _extract_fighter_frames(
-    types_arr: list,
-    root: Path,
-    tname: str,
-    patterns: tuple[str, ...],
-    max_frames: int = 4,
-    expected_prefix: str = '',
-) -> list[dict]:
-    """Extract compact real Construct 2 character-sized sprite frames for battle fusion intros."""
-    t_obj = _find_type(types_arr, tname)
-    if not t_obj or len(t_obj) < 8 or not isinstance(t_obj[7], list):
-        return []
-    anims = [a for a in t_obj[7] if isinstance(a, list) and len(a) > 7 and isinstance(a[0], str) and isinstance(a[7], list)]
-    candidates = []
-    for pat in patterns:
-        rx = re.compile(pat, re.I)
-        candidates.extend(a for a in anims if rx.search(a[0]) and a[7] and a not in candidates)
-    if not candidates:
-        candidates = [a for a in anims if a[7]]
-
-    for chosen in candidates:
-        valid: list[dict] = []
-        for fr in chosen[7]:
-            if not isinstance(fr, list) or len(fr) < 6 or not isinstance(fr[0], str):
-                continue
-            rel = fr[0]
-            if expected_prefix and expected_prefix not in rel:
-                continue
-            if not (root / rel).is_file():
-                continue
-            fw = int(fr[4])
-            fh = int(fr[5])
-            # Filter out C2 2x2 dummy placeholders & huge beam/explosion splashes
-            if fw < 16 or fh < 24 or fw > 160 or fh > 160:
-                continue
-            hx = float(fr[7]) if len(fr) > 7 and isinstance(fr[7], (int, float)) else 0.5
-            hy = float(fr[8]) if len(fr) > 8 and isinstance(fr[8], (int, float)) else 0.5
-            valid.append({
-                'file': rel,
-                'offx': int(fr[2]),
-                'offy': int(fr[3]),
-                'w': fw,
-                'h': fh,
-                'hx': round(hx, 3),
-                'hy': round(hy, 3),
-            })
-        if valid:
-            if len(valid) > max_frames:
-                idxs = [int(round(i * (len(valid) - 1) / max(1, max_frames - 1))) for i in range(max_frames)]
-                return [valid[idx] for idx in idxs]
-            return valid
-    return []
+_MOVESET_SPEED_RULES: tuple[tuple[re.Pattern, float, float], ...] = (
+    (re.compile(r'^(Attack_Light|Attack_Medium|Attack_Heavy|Combo|Hit_)', re.I), 1.18, 28.0),
+    (re.compile(r'^(Dash|Dash_Start|Dash_Front|Dash_Back)', re.I), 1.22, 28.0),
+    (re.compile(r'^(Special_|Super_)', re.I), 1.16, 26.0),
+    (re.compile(r'^(Ultimate|DramaticFinish|DestructFinish)', re.I), 1.12, 24.0),
+)
 
 
-def _build_fusion_intro_manifest(types_arr: list, root: Path) -> dict:
-    """Build real-asset fusion intro config for GOGITO Fusion (f2-m1 on Gogeta Blue t56):
-    Gogeta Blue (t56, cyan aura) + Vegito Blue (t57, golden Potara aura) fuse into GOGITO Fusion!"""
-    left_idle = _extract_fighter_frames(types_arr, root, 't56', (r'^Idle$', r'^Parado$', r'^Stand$', r'^Intro_Final$'), 3, 'gogetassjblue_')
-    left_pose = _extract_fighter_frames(types_arr, root, 't56', (r'^Intro_Pt[1-4]$', r'^Intro', r'^Idle$', r'^Parado$'), 4, 'gogetassjblue_')
-    left_dash = _extract_fighter_frames(types_arr, root, 't56', (r'^Dash$', r'^Dash_Start$', r'^Special_StardustBreaker', r'^Idle$'), 3, 'gogetassjblue_')
-    right_idle = _extract_fighter_frames(types_arr, root, 't57', (r'^Idle$', r'^Parado$', r'^Stand$', r'^Intro_Final$'), 3, 'vegettossjblue_')
-    right_pose = _extract_fighter_frames(types_arr, root, 't57', (r'^Intro_Pt[1-4]$', r'^Intro', r'^Idle$', r'^Parado$'), 4, 'vegettossjblue_')
-    right_dash = _extract_fighter_frames(types_arr, root, 't57', (r'^Dash$', r'^Dash_Start$', r'^Special_Barrier', r'^Idle$'), 3, 'vegettossjblue_')
+def _patch_fighter_movesets_in_datajs(types_arr: list, roster: dict) -> dict:
+    """Directly mod all 45 original characters' own movesets inside data.js (animation speeds/tempo),
+    keeping every original character's real frame lists, hitboxes, and chains intact — zero fake moves."""
+    fighter_types = {f['type'] for f in roster['fighters']}
+    fighters_patched = 0
+    anims_tuned = 0
+    samples: list[dict] = []
 
-    dance_sfx = 'media/gogetafusiondancesound.ogg'
-    boom_sfx = 'media/kefla_fusion_sounds.ogg'
-    fx_types = [tn for tn in ('t334', 't332', 't353', 't329') if _find_type(types_arr, tn) is not None]
+    for t in types_arr:
+        if not isinstance(t, list) or len(t) < 8 or not isinstance(t[0], str) or not isinstance(t[7], list):
+            continue
+        tname = t[0]
+        if tname not in fighter_types:
+            continue
+        t_tuned = 0
+        for anim in t[7]:
+            if not isinstance(anim, list) or len(anim) < 2 or not isinstance(anim[0], str):
+                continue
+            aname = anim[0]
+            spd = anim[1]
+            if not isinstance(spd, (int, float)) or spd <= 0:
+                continue
+            for rx, mult, cap in _MOVESET_SPEED_RULES:
+                if rx.search(aname):
+                    new_spd = round(min(cap, max(float(spd), float(spd) * mult)), 2)
+                    if new_spd != spd:
+                        anim[1] = new_spd
+                        t_tuned += 1
+                        anims_tuned += 1
+                        if len(samples) < 24:
+                            samples.append({'type': tname, 'anim': aname, 'old_fps': round(float(spd), 2), 'new_fps': new_spd})
+                    break
+        if t_tuned:
+            fighters_patched += 1
 
     return {
-        'f2-m1': {
-            'id': 'f2-m1',
-            'title': 'GOGITO!',
-            'subTitle': 'GOGETA + VEGITO',
-            'durationMs': 2750,
-            'left': {
-                'type': 't56',
-                'label': 'Gogeta Blue',
-                'aura1': [96, 242, 255],
-                'aura2': [36, 138, 255],
-                'idle': left_idle,
-                'pose': left_pose or left_idle,
-                'dash': left_dash or left_idle,
-            },
-            'right': {
-                'type': 't57',
-                'label': 'Vegito Blue',
-                'aura1': [255, 224, 72],
-                'aura2': [242, 138, 28],
-                'idle': right_idle,
-                'pose': right_pose or right_idle,
-                'dash': right_dash or right_idle,
-            },
-            'danceSfx': dance_sfx if (root / dance_sfx).is_file() else '',
-            'boomSfx': boom_sfx if (root / boom_sfx).is_file() else '',
-            'fxTypes': fx_types,
-        },
+        'fighters_patched': fighters_patched,
+        'anims_tuned': anims_tuned,
+        'samples': samples,
+    }
+
+
+def _describe_intro_anims(t_obj: list | None) -> list[dict]:
+    if not t_obj or len(t_obj) < 8 or not isinstance(t_obj[7], list):
+        return []
+    non_intro_rects: set[tuple[str, int, int, int, int]] = set()
+    for anim in t_obj[7]:
+        if not isinstance(anim, list) or len(anim) < 8 or not isinstance(anim[0], str) or not isinstance(anim[7], list):
+            continue
+        if not re.match(r'^Intro_Pt\d+$', anim[0], re.I):
+            for fr in anim[7]:
+                if isinstance(fr, list) and len(fr) >= 6 and isinstance(fr[0], str):
+                    non_intro_rects.add((fr[0], int(fr[2]), int(fr[3]), int(fr[4]), int(fr[5])))
+    out = []
+    for anim in t_obj[7]:
+        if not isinstance(anim, list) or len(anim) < 8 or not isinstance(anim[0], str) or not isinstance(anim[7], list):
+            continue
+        if not re.search(r'^Intro', anim[0], re.I):
+            continue
+        sheets = sorted({fr[0] for fr in anim[7] if isinstance(fr, list) and fr and isinstance(fr[0], str)})
+        dims = sorted({f'{int(fr[4])}x{int(fr[5])}' for fr in anim[7] if isinstance(fr, list) and len(fr) >= 6})
+        exclusive = 0
+        shared = 0
+        for fr in anim[7]:
+            if isinstance(fr, list) and len(fr) >= 6 and isinstance(fr[0], str):
+                key = (fr[0], int(fr[2]), int(fr[3]), int(fr[4]), int(fr[5]))
+                if key in non_intro_rects:
+                    shared += 1
+                else:
+                    exclusive += 1
+        out.append({
+            'name': anim[0],
+            'frames': len(anim[7]),
+            'speed': round(float(anim[1]), 2) if isinstance(anim[1], (int, float)) else 0.0,
+            'sheets': sheets,
+            'dims': dims,
+            'exclusive_frames': exclusive,
+            'shared_frames': shared,
+        })
+    return out
+
+
+def _audit_gogito_intro_and_cutscenes(project: list, types_arr: list, root: Path) -> dict:
+    """Export X-ray audit of t56/t57 Intro animations, t267 Gogeta/Vegito/Goku/Vegeta cutscenes,
+    and INTROS E OUTRAS ANIMAÇOES event-sheet object references."""
+    t56 = _find_type(types_arr, 't56')
+    t57 = _find_type(types_arr, 't57')
+    t267 = _find_type(types_arr, 't267')
+    cutscenes = []
+    if t267 and len(t267) >= 8 and isinstance(t267[7], list):
+        for anim in t267[7]:
+            if not isinstance(anim, list) or len(anim) < 8 or not isinstance(anim[0], str) or not isinstance(anim[7], list):
+                continue
+            if re.search(r'(gogeta|vegetto|vegito|goku|vegeta|fusion)', anim[0], re.I):
+                sheets = sorted({fr[0] for fr in anim[7] if isinstance(fr, list) and fr and isinstance(fr[0], str)})
+                dims = sorted({f'{int(fr[4])}x{int(fr[5])}' for fr in anim[7] if isinstance(fr, list) and len(fr) >= 6})
+                cutscenes.append({'name': anim[0], 'frames': len(anim[7]), 'sheets': sheets, 'dims': dims})
+
+    intro_sheet_types: dict[int, int] = {}
+    intro_strings: list[str] = []
+    seen_str: set[str] = set()
+    event_sheets = project[6] if len(project) > 6 and isinstance(project[6], list) else []
+    for ev in event_sheets:
+        if not isinstance(ev, list) or len(ev) < 2 or not isinstance(ev[0], str):
+            continue
+        if 'INTRO' not in ev[0].upper():
+            continue
+        def _walk(node):
+            if isinstance(node, str):
+                if re.search(r'(intro|gogeta|vegetto|goku|vegeta|fusion)', node, re.I) and node not in seen_str and len(intro_strings) < 160:
+                    seen_str.add(node)
+                    intro_strings.append(node)
+                return
+            if isinstance(node, list):
+                # In C2 event nodes, actions/conditions often store object type index at slot 0 as int in 0..413.
+                if len(node) >= 3 and isinstance(node[0], int) and 0 <= node[0] < len(types_arr) and isinstance(node[1], int):
+                    intro_sheet_types[node[0]] = intro_sheet_types.get(node[0], 0) + 1
+                for ch in node:
+                    _walk(ch)
+        _walk(ev[1])
+
+    top_types = []
+    for idx, cnt in sorted(intro_sheet_types.items(), key=lambda kv: -kv[1])[:40]:
+        t = types_arr[idx] if idx < len(types_arr) else None
+        tname = t[0] if isinstance(t, list) and t and isinstance(t[0], str) else f'idx{idx}'
+        sheet_sample = ''
+        if isinstance(t, list) and len(t) >= 8 and isinstance(t[7], list):
+            for anim in t[7]:
+                if isinstance(anim, list) and len(anim) > 7 and isinstance(anim[7], list):
+                    for fr in anim[7]:
+                        if isinstance(fr, list) and fr and isinstance(fr[0], str):
+                            sheet_sample = fr[0]
+                            break
+                if sheet_sample:
+                    break
+        top_types.append({'idx': idx, 'name': tname, 'refs': cnt, 'sheet': sheet_sample})
+
+    audit = {
+        't56_intros': _describe_intro_anims(t56),
+        't57_intros': _describe_intro_anims(t57),
+        't267_fusion_cutscenes': cutscenes,
+        'intro_event_sheet_top_types': top_types,
+        'intro_event_sheet_strings': intro_strings,
+    }
+    (root / 'gogito-intro-audit.json').write_text(json.dumps(audit, indent=2) + '\n', encoding='utf-8')
+    return {
+        't56_intro_count': len(audit['t56_intros']),
+        't57_intro_count': len(audit['t57_intros']),
+        't267_fusion_cutscenes': len(cutscenes),
+        'intro_sheet_types_tracked': len(top_types),
     }
 
 
@@ -651,13 +713,14 @@ def apply_native_mods(root: Path, placed_frames: list[dict] | None = None) -> di
     title_info = _patch_project_title(project)
     eng_info = _patch_english_default(project)
     od_info = _patch_overdrive_globals(project)
+    moveset_src_info = _patch_fighter_movesets_in_datajs(types_arr, roster)
     native_select_extra, hud_faceset_info = _patch_t240_and_t247(types_arr, root, placed_frames)
     sheet_sync_info = _sync_modified_sheet_sizes(types_arr, root)
     menu_logo_info, _ = _patch_main_menu_logo_and_inspect(project, root)
     c2_info = _patch_c2runtime(root)
     fx_catalog, fighter_fx_types = _build_fx_catalog(types_arr, roster)
     manifest = _build_move_manifest(types_arr, roster, fighter_fx_types)
-    fusion_intro_map = _build_fusion_intro_manifest(types_arr, root)
+    intro_audit_info = _audit_gogito_intro_and_cutscenes(project, types_arr, root)
 
     baked_stats = {}
     roster_path = root / 'mod-roster.json'
@@ -665,7 +728,7 @@ def apply_native_mods(root: Path, placed_frames: list[dict] | None = None) -> di
         try:
             roster_json = json.loads(roster_path.read_text(encoding='utf-8'))
             baked_stats = roster_json.get('bakedStats', {})
-            roster_json['fusionIntro'] = fusion_intro_map
+            roster_json.pop('fusionIntro', None)
             roster_path.write_text(json.dumps(roster_json, separators=(',', ':')) + '\n', encoding='utf-8')
         except Exception:
             pass
@@ -697,11 +760,12 @@ def apply_native_mods(root: Path, placed_frames: list[dict] | None = None) -> di
         'hud_faceset': hud_faceset_info,
         'english_default': eng_info,
         'overdrive_globals': od_info,
+        'moveset_source_patch': moveset_src_info,
+        'intro_audit': intro_audit_info,
         'mod_moves_fighters': manifest['fighter_count'],
         'mod_moves_total_anims': manifest['total_anims'],
         'mod_moves_total_chains': manifest['total_chains'],
         'fx_asset_types': fx_catalog['fx_type_count'],
-        'fusion_intro_forms': sorted(fusion_intro_map.keys()),
     }
     (root / 'native-mod-report.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
     print(
@@ -709,10 +773,11 @@ def apply_native_mods(root: Path, placed_frames: list[dict] | None = None) -> di
         f"(rewrites={title_info['rewrites']}), menu_logo={menu_logo_info['patched']} "
         f"(targets={len(menu_logo_info.get('targets', []))}), c2runtime={c2_info['patched']} "
         f"({c2_info.get('replacements', 0)}), english_default={eng_info.get('patched')}, "
-        f"overdrive_globals={od_info['tuned_count']}, t240={t240_frames}f (+{native_select_extra['added_frames']}), "
+        f"overdrive_globals={od_info['tuned_count']}, moveset_anims_tuned={moveset_src_info['anims_tuned']} "
+        f"across {moveset_src_info['fighters_patched']} fighters, t240={t240_frames}f (+{native_select_extra['added_frames']}), "
         f"t247={hud_faceset_info['after_frames']}f (patched={hud_faceset_info['patched']}), "
         f"mod_moves={manifest['fighter_count']} fighters / {manifest['total_anims']} anims / {manifest['total_chains']} chains, "
-        f"fx_assets={fx_catalog['fx_type_count']} types.",
+        f"intro_audit=t56:{intro_audit_info['t56_intro_count']}/t267:{intro_audit_info['t267_fusion_cutscenes']}.",
         flush=True,
     )
     return report
