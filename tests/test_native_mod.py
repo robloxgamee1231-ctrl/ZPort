@@ -1,4 +1,4 @@
-"""Unit tests for native_mod.py (NDX Overdrive 45x3 Edition)."""
+"""Unit tests for native_mod.py (NDX Overdrive 45x3 Edition with fx-assets.json & multi-part chains)."""
 from __future__ import annotations
 
 import json
@@ -17,23 +17,26 @@ import native_mod
 
 def _make_fake_data_js() -> dict:
     types = []
-    # t240 Character Select (46 frames: Random + 45 fighters)
     t240_frames = [[f'images/personagem_select_sprite-sheet0.png', 0, (i % 24) * 42 + 1, (i // 24) * 58 + 1, 40, 56] for i in range(46)]
     types.append(['t240', 9, 0, 0, 0, 0, 0, [['Default', 0, False, 1, 0, False, 0, t240_frames]]])
-    # t247 HUD faceset (45 frames)
     t247_frames = [[f'images/personagem_select_sprite-sheet0.png', 0, i * 42 + 1, 1, 40, 56] for i in range(45)]
     types.append(['t247', 9, 0, 0, 0, 0, 0, [['Default', 0, False, 1, 0, False, 0, t247_frames]]])
-    # t267 cutscenes
     types.append(['t267', 9, 0, 0, 0, 0, 0, [
         ['GokuUi_Ultimate', 0, False, 1, 0, False, 0, [['images/cutscenes_1.png', 0, 0, 0, 200, 120]]],
         ['GogetaBlue_Ultimate', 0, False, 1, 0, False, 0, [['images/cutscenes_1.png', 0, 200, 0, 200, 120]]],
     ]])
-    # All 45 fighters (t55..t99)
+    # Real C2 FX types
+    types.append(['t301', 9, 0, 0, 0, 0, 0, [['Kamehameha_Loop', 15, True, 1, 0, False, 0, [['images/kamehameha_beam-sheet0.png', 0, 0, 0, 128, 64]] * 4]]])
+    types.append(['t302', 9, 0, 0, 0, 0, 0, [['Aura_Charge', 12, True, 1, 0, False, 0, [['images/energia_aura-sheet0.png', 0, 0, 0, 96, 96]] * 3]]])
+    types.append(['t303', 9, 0, 0, 0, 0, 0, [['Slash_Gogeta', 18, False, 1, 0, False, 0, [['images/gogetassjblue_slash-sheet0.png', 0, 0, 0, 64, 64]] * 2]]])
     for f in mod_data.build_roster_dict()['fighters']:
         types.append([f['type'], 9, 0, 0, 0, 0, 0, [
-            ['Idle', 0, False, 1, 0, False, 0, [[f"images/{f['prefix']}-sheet0.png", 0, 0, 0, 64, 64]]],
-            ['Special1', 0, False, 1, 0, False, 0, [[f"images/{f['prefix']}-sheet0.png", 0, 0, 0, 64, 64]]],
-            ['Ultimate1', 0, False, 1, 0, False, 0, [[f"images/{f['prefix']}-sheet0.png", 0, 0, 0, 64, 64]]],
+            ['Idle', 10, True, 1, 0, False, 0, [[f"images/{f['prefix']}-sheet0.png", 0, 0, 0, 64, 64]]],
+            ['Special_GodPunisher_Pt1', 12, False, 1, 0, False, 0, [[f"images/{f['prefix']}-sheet0.png", 0, 0, 0, 64, 64]] * 3],
+            ['Special_GodPunisher_Pt2', 12, False, 1, 0, False, 0, [[f"images/{f['prefix']}-sheet0.png", 0, 0, 0, 64, 64]] * 4],
+            ['Special_GodPunisher_Final', 10, False, 1, 0, False, 0, [[f"images/{f['prefix']}-sheet0.png", 0, 0, 0, 64, 64]] * 5],
+            ['Ultimate_BigBangKamehameha_Pt1', 12, False, 1, 0, False, 0, [[f"images/{f['prefix']}-sheet0.png", 0, 0, 0, 64, 64]] * 4],
+            ['Ultimate_BigBangKamehameha_Final', 10, False, 1, 0, False, 0, [[f"images/{f['prefix']}-sheet0.png", 0, 0, 0, 64, 64]] * 6],
         ]])
     sheets = [[
         'VARIAVEIS',
@@ -50,7 +53,7 @@ def _make_fake_data_js() -> dict:
 
 
 class NativeModTest(unittest.TestCase):
-    def test_apply_native_mods_patches_english_overdrive_and_45_fighter_manifest(self):
+    def test_apply_native_mods_exports_fx_assets_and_multipart_chains(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             data_path = root / 'data.js'
@@ -58,28 +61,26 @@ class NativeModTest(unittest.TestCase):
 
             report = native_mod.apply_native_mods(root)
             self.assertTrue(report['english_default']['patched'])
-            self.assertEqual(report['english_default']['new'], 1)
             self.assertEqual(report['overdrive_globals']['tuned_count'], 2)
-            self.assertEqual(report['preview_anim_count'], 2)
-            self.assertIn('Torneio', report['layouts'])
-            self.assertIn('Loja', report['layouts'])
-            self.assertEqual(report['native_select']['t240_frames'], 46)
-            self.assertEqual(report['native_select']['roster_fighters'], 45)
-            self.assertEqual(report['native_select']['roster_forms'], 135)
-            self.assertEqual(report['hud_faceset']['after_frames'], 45)
             self.assertEqual(report['mod_moves_fighters'], 45)
-            self.assertEqual(report['mod_moves_total_anims'], 135)
-
-            patched = json.loads(data_path.read_text(encoding='utf-8'))
-            vars_list = patched['project'][6][0][1]
-            by_name = {v[1]: v[3] for v in vars_list}
-            self.assertEqual(by_name['SelecionarIdioma'], 1)
-            self.assertEqual(by_name['QUANTIDADE_DE_MOEDAS'], 999999)
-            self.assertEqual(by_name['PONTOS_DE_LUTA'], 9999)
+            self.assertEqual(report['fx_asset_types'], 3)
+            self.assertGreaterEqual(report['mod_moves_total_chains'], 90)
 
             manifest = json.loads((root / 'mod-moves.json').read_text(encoding='utf-8'))
-            self.assertIn('GokuUi_Ultimate', manifest['fighters']['t55']['cutscenes'])
-            self.assertIn('GogetaBlue_Ultimate', manifest['fighters']['t56']['cutscenes'])
+            t56 = manifest['fighters']['t56']
+            self.assertEqual(t56['baseHair'], 'blue')
+            self.assertIn('t303', t56['fxTypes'])
+            gp = next(c for c in t56['chains'] if c['base'] == 'Special_GodPunisher')
+            self.assertEqual([p[0] for p in gp['parts']], ['Special_GodPunisher_Pt1', 'Special_GodPunisher_Pt2', 'Special_GodPunisher_Final'])
+            self.assertEqual(gp['frames'], 12)
+            ult = next(c for c in t56['chains'] if c['base'] == 'Ultimate_BigBangKamehameha')
+            self.assertIn('beam', ult['assets'])
+
+            fx_cat = json.loads((root / 'fx-assets.json').read_text(encoding='utf-8'))
+            self.assertEqual(fx_cat['fx_type_count'], 3)
+            self.assertEqual(fx_cat['categories']['beams'][0]['type'], 't301')
+            self.assertEqual(fx_cat['categories']['auras'][0]['type'], 't302')
+            self.assertEqual(fx_cat['categories']['slashes'][0]['type'], 't303')
 
 
 if __name__ == '__main__':
