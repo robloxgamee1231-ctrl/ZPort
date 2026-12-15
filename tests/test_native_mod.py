@@ -1,4 +1,4 @@
-"""Unit tests for build-time Construct 2 source modder native_mod.py (Modded Legends 3 — pure 45x3)."""
+"""Unit tests for build-time Construct 2 source modder native_mod.py (Z Legends 3 — pure 45x3)."""
 from __future__ import annotations
 
 import json
@@ -91,11 +91,12 @@ class NativeModTest(unittest.TestCase):
             placed = [{'frame': c, 'x': (c % 24) * 42 + 1, 'y': (c // 24) * 58 + 1, 'w': 40, 'h': 56} for c in range(46, 181)]
 
             report = native_mod.apply_native_mods(root, placed_frames=placed)
-            self.assertEqual(report['project_title']['new_title'], 'Modded Legends 3')
-            self.assertGreaterEqual(report['project_title']['rewrites'], 2)
-            self.assertTrue(report['menu_logo']['patched'])
-            self.assertEqual(len(report['menu_logo']['targets']), 1)
-            self.assertTrue(report['c2runtime_patch']['patched'])
+            self.assertEqual(report['project_title']['new_title'], 'Z Legends 3')
+            self.assertEqual(report['project_title']['rewrites'], 0)
+            self.assertFalse(report['menu_logo']['patched'])
+            self.assertEqual(len(report['menu_logo']['targets']), 0)
+            self.assertEqual(report['menu_logo']['credit_patched_count'], 0)
+            self.assertFalse(report['c2runtime_patch']['patched'])
             self.assertTrue(report['english_default']['patched'])
             self.assertEqual(report['overdrive_globals']['tuned_count'], 2)
             self.assertEqual(report['overdrive_globals']['unlocked_count'], 1)
@@ -106,24 +107,21 @@ class NativeModTest(unittest.TestCase):
             self.assertEqual(report['mod_moves_fighters'], 45)
             self.assertEqual(report['fx_asset_types'], 3)
 
-            # Confirm data.js has ZERO t414 crossover object and clean title!
+            # Confirm data.js keeps original Z Legends 3 title, credit text, and ZERO t_ml3_logo/t414 objects!
             patched = json.loads(data_path.read_text(encoding='utf-8'))
-            self.assertEqual(patched['project'][26], 'Modded Legends 3')
-            self.assertIn('Modded Legends 3', patched['project'][5][0][6][0][14][1][5][0])
+            self.assertEqual(patched['project'][26], 'Z Legends 3')
+            self.assertNotIn('Modded Legends 3', patched['project'][5][0][6][0][14][1][5][0])
             self.assertFalse(any(t[0] == 't414' for t in patched['project'][3]))
+            self.assertFalse(any(t[0] == 't_ml3_logo' for t in patched['project'][3]))
             self.assertEqual(len(next(t for t in patched['project'][3] if t[0] == 't240')[7][0][7]), 181)
             self.assertEqual(len(next(t for t in patched['project'][3] if t[0] == 't247')[7][0][7]), 180)
             self.assertEqual(len(next(t for t in patched['project'][3] if t[0] == 't236')[7]), 2)
+            self.assertFalse((img_dir / 'modded_legends_3_logo.png').exists())
 
-            # Confirm dedicated t_ml3_logo sprite was appended (ZERO shifted type indices!)
-            self.assertEqual(patched['project'][3][-1][0], 't_ml3_logo')
-            self.assertEqual(patched['project'][3][-1][7][0][7][0][0], 'images/modded_legends_3_logo.png')
-            self.assertTrue((img_dir / 'modded_legends_3_logo.png').is_file())
-
-            # Confirm c2runtime.js itself was patched cleanly
+            # Confirm c2runtime.js title remains original
             rt_src = (root / 'c2runtime.js').read_text(encoding='utf-8')
-            self.assertIn('Modded Legends 3', rt_src)
-            self.assertNotIn('"Z Legends 3"', rt_src)
+            self.assertIn('"Z Legends 3"', rt_src)
+            self.assertNotIn('Modded Legends 3', rt_src)
             self.assertTrue((root / 'menu-inspect.json').is_file())
 
     def test_t229_free_battle_preserved_and_original_fighters_stay_untouched(self):
@@ -154,7 +152,7 @@ class NativeModTest(unittest.TestCase):
             (root / 'data.js').write_text(json.dumps({'project': project}), encoding='utf-8')
             (root / 'c2runtime.js').write_text('var r={};', encoding='utf-8')
             report = native_mod.apply_native_mods(root, placed_frames=[])
-            self.assertTrue(report['menu_logo']['patched'])
+            self.assertFalse(report['menu_logo']['patched'])
             self.assertTrue(report['menu_logo']['free_battle_preserved'])
             self.assertTrue(report['sheet_size_sync']['original_fighters_untouched'])
 
@@ -165,13 +163,10 @@ class NativeModTest(unittest.TestCase):
             # BOTH CPU t0 AND default P1 t55 stay on original vanilla sheets (no global bleed!)
             self.assertEqual(out['project'][3][1][7][0][7][0][0], 'images/gokuui_inimigo-sheet0.png')
             self.assertEqual(out['project'][3][2][7][0][7][0][0], 'images/gokuui_inimigo-sheet0.png')
-            # Dedicated t_ml3_logo sprite appended cleanly to MI_Menu Principal with centered (0.5, 0.5) hotspot
-            self.assertEqual(out['project'][3][-1][0], 't_ml3_logo')
+            # No t_ml3_logo sprite injected — Menu Inicial stays 100% original!
+            self.assertFalse(any(t[0] == 't_ml3_logo' for t in out['project'][3]))
             menu_insts = out['project'][5][0][6][0][14]
-            self.assertEqual(len(menu_insts), 2)
-            self.assertEqual(menu_insts[-1][1], 3)
-            self.assertEqual(menu_insts[-1][0][8], 0.5)
-            self.assertEqual(menu_insts[-1][0][9], 0.5)
+            self.assertEqual(len(menu_insts), 1)
 
 
 if __name__ == '__main__':

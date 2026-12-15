@@ -1,4 +1,4 @@
-"""Unit tests for mod_data.py and build-time atlas modder fan_sprites.py (Modded Legends 3 — pure 45x3)."""
+"""Unit tests for mod_data.py and build-time atlas modder fan_sprites.py (Z Legends 3 — pure 45x3)."""
 from __future__ import annotations
 
 import json
@@ -149,8 +149,8 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
             custom_ids = [fm['id'] for f in manifest['fighters'] for fm in f['forms'] if fm.get('customArt')]
             self.assertEqual(sorted(custom_ids), ['f1-m1', 'f15-m1', 'f2-m1', 'f3-m1', 'f35-m1'])
 
-            # Verify Modded Legends 3 logo installed into staging/images/
-            self.assertTrue((img_dir / 'modded_legends_3_logo.png').is_file())
+            # Verify Modded Legends 3 logo is NOT installed and crossovers are gone
+            self.assertFalse((img_dir / 'modded_legends_3_logo.png').exists())
             self.assertFalse((img_dir / 'crossover_fighters-sheet0.png').exists())
 
             with Image.open(atlas_path) as after:
