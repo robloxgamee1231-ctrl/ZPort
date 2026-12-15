@@ -541,6 +541,102 @@ def _sync_modified_sheet_sizes(types_arr: list, root: Path) -> dict:
     }
 
 
+def _extract_fighter_frames(types_arr: list, root: Path, tname: str, patterns: tuple[str, ...], max_frames: int = 4) -> list[dict]:
+    """Extract compact real Construct 2 sprite frame descriptors for battle fusion intros."""
+    t_obj = _find_type(types_arr, tname)
+    if not t_obj or len(t_obj) < 8 or not isinstance(t_obj[7], list):
+        return []
+    anims = [a for a in t_obj[7] if isinstance(a, list) and len(a) > 7 and isinstance(a[0], str) and isinstance(a[7], list)]
+    chosen = None
+    for pat in patterns:
+        rx = re.compile(pat, re.I)
+        hit = next((a for a in anims if rx.search(a[0]) and a[7]), None)
+        if hit:
+            chosen = hit
+            break
+    if chosen is None and anims:
+        chosen = next((a for a in anims if a[7]), None)
+    if chosen is None:
+        return []
+
+    raw_frames = chosen[7]
+    # Sample evenly across longer intro chains so the pose breathes naturally without bloating JSON.
+    if len(raw_frames) > max_frames:
+        idxs = [int(round(i * (len(raw_frames) - 1) / max(1, max_frames - 1))) for i in range(max_frames)]
+        picked = [raw_frames[idx] for idx in idxs]
+    else:
+        picked = raw_frames
+
+    out: list[dict] = []
+    for fr in picked:
+        if not isinstance(fr, list) or len(fr) < 6 or not isinstance(fr[0], str):
+            continue
+        rel = fr[0]
+        if not (root / rel).is_file():
+            continue
+        fw = int(fr[4])
+        fh = int(fr[5])
+        if fw <= 0 or fh <= 0:
+            continue
+        hx = float(fr[7]) if len(fr) > 7 and isinstance(fr[7], (int, float)) else 0.5
+        hy = float(fr[8]) if len(fr) > 8 and isinstance(fr[8], (int, float)) else 0.5
+        out.append({
+            'file': rel,
+            'offx': int(fr[2]),
+            'offy': int(fr[3]),
+            'w': fw,
+            'h': fh,
+            'hx': round(hx, 3),
+            'hy': round(hy, 3),
+        })
+    return out
+
+
+def _build_fusion_intro_manifest(types_arr: list, root: Path) -> dict:
+    """Build real-asset fusion intro config for GOGITO Fusion (f2-m1 on Gogeta Blue t56):
+    Gogeta Blue (t56, cyan aura) + Vegito Blue (t57, golden Potara aura) fuse into GOGITO Fusion!"""
+    left_pose = _extract_fighter_frames(types_arr, root, 't56', (r'^Intro_Pt[1-4]$', r'^Intro', r'^Idle$', r'^Parado$'), 4)
+    left_dash = _extract_fighter_frames(types_arr, root, 't56', (r'^Dash$', r'^Dash_Start$', r'^Special_StardustBreaker', r'^Idle$'), 3)
+    left_idle = _extract_fighter_frames(types_arr, root, 't56', (r'^Idle$', r'^Parado$', r'^Stand$', r'^Intro_Final$'), 3)
+    right_pose = _extract_fighter_frames(types_arr, root, 't57', (r'^Intro_Pt[1-4]$', r'^Intro', r'^Idle$', r'^Parado$'), 4)
+    right_dash = _extract_fighter_frames(types_arr, root, 't57', (r'^Dash$', r'^Dash_Start$', r'^Special_Barrier', r'^Idle$'), 3)
+    right_idle = _extract_fighter_frames(types_arr, root, 't57', (r'^Idle$', r'^Parado$', r'^Stand$', r'^Intro_Final$'), 3)
+
+    dance_sfx = 'media/gogetafusiondancesound.ogg'
+    boom_sfx = 'media/kefla_fusion_sounds.ogg'
+    fx_types = [tn for tn in ('t334', 't332', 't353', 't329') if _find_type(types_arr, tn) is not None]
+
+    return {
+        'f2-m1': {
+            'id': 'f2-m1',
+            'title': 'GOGITO!',
+            'subTitle': 'GOGETA + VEGITO',
+            'durationMs': 2750,
+            'left': {
+                'type': 't56',
+                'label': 'Gogeta Blue',
+                'aura1': [96, 242, 255],
+                'aura2': [36, 138, 255],
+                'idle': left_idle,
+                'pose': left_pose or left_idle,
+                'dash': left_dash or left_idle,
+            },
+            'right': {
+                'type': 't57',
+                'label': 'Vegito Blue',
+                'aura1': [255, 224, 72],
+                'aura2': [242, 138, 28],
+                'idle': right_idle,
+                'pose': right_pose or right_idle,
+                'dash': right_dash or right_idle,
+            },
+            'danceSfx': dance_sfx if (root / dance_sfx).is_file() else '',
+            'boomSfx': boom_sfx if (root / boom_sfx).is_file() else '',
+            'fxTypes': fx_types,
+        },
+    }
+
+
 def apply_native_mods(root: Path, placed_frames: list[dict] | None = None) -> dict:
     data_path = root / 'data.js'
     with data_path.open(encoding='utf-8-sig') as f:
@@ -558,12 +654,16 @@ def apply_native_mods(root: Path, placed_frames: list[dict] | None = None) -> di
     c2_info = _patch_c2runtime(root)
     fx_catalog, fighter_fx_types = _build_fx_catalog(types_arr, roster)
     manifest = _build_move_manifest(types_arr, roster, fighter_fx_types)
+    fusion_intro_map = _build_fusion_intro_manifest(types_arr, root)
 
     baked_stats = {}
     roster_path = root / 'mod-roster.json'
     if roster_path.is_file():
         try:
-            baked_stats = json.loads(roster_path.read_text(encoding='utf-8')).get('bakedStats', {})
+            roster_json = json.loads(roster_path.read_text(encoding='utf-8'))
+            baked_stats = roster_json.get('bakedStats', {})
+            roster_json['fusionIntro'] = fusion_intro_map
+            roster_path.write_text(json.dumps(roster_json, separators=(',', ':')) + '\n', encoding='utf-8')
         except Exception:
             pass
 
@@ -598,6 +698,7 @@ def apply_native_mods(root: Path, placed_frames: list[dict] | None = None) -> di
         'mod_moves_total_anims': manifest['total_anims'],
         'mod_moves_total_chains': manifest['total_chains'],
         'fx_asset_types': fx_catalog['fx_type_count'],
+        'fusion_intro_forms': sorted(fusion_intro_map.keys()),
     }
     (root / 'native-mod-report.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
     print(

@@ -114,11 +114,11 @@ def _is_hair_pixel(r: int, g: int, b: int, lum_byte: int, mx: int, mn: int, base
 def _hue_bucket(r: int, g: int, b: int, mx: int, mn: int) -> str:
     """Classify a chromatic cloth pixel into a coarse hue family for dominant-gi vs trim detection."""
     sat = (mx - mn) / mx if mx > 0 else 0.0
-    if sat < 0.30 or mx < 58:
+    if sat < 0.30 or mx < 45:
         return 'neutral'
     if (r - b) > 36 and r >= g - 12 and r > 86:
         return 'warm'
-    if (b - r) > 36 and b > 86 and g <= b + 18:
+    if (b - r) >= 20 and b > 48 and g <= b + 18:
         return 'cool'
     if r > 96 and b > 86 and g < min(r, b) * 0.85:
         return 'magenta'
@@ -557,10 +557,46 @@ def _build_ramp_lut_np(np_mod, stops):
     return lut
 
 
-def remap_sheet_image(sheet: Image.Image, mode_name: str, base_hair: str = 'black') -> Image.Image:
+def _collect_sheet_frame_rects(root: Path) -> dict[str, list[tuple[int, int, int, int]]]:
+    """Read per-sheet sprite frame rectangles from data.js so split-hair fusion palettes
+    (like GOGITO Fusion on Gogeta Blue) split EVERY animation frame cleanly around its own head."""
+    data_path = root / 'data.js'
+    if not data_path.is_file():
+        return {}
+    rects_by_sheet: dict[str, set[tuple[int, int, int, int]]] = {}
+    try:
+        doc = json.loads(data_path.read_text(encoding='utf-8-sig'))
+        types_arr = doc['project'][3]
+        for t in types_arr:
+            if not isinstance(t, list) or len(t) < 8 or not isinstance(t[7], list):
+                continue
+            for anim in t[7]:
+                if not isinstance(anim, list) or len(anim) < 8 or not isinstance(anim[7], list):
+                    continue
+                for fr in anim[7]:
+                    if not isinstance(fr, list) or len(fr) < 6 or not isinstance(fr[0], str):
+                        continue
+                    rel = fr[0]
+                    if '_jogador-' not in rel and '_inimigo-' not in rel:
+                        continue
+                    fx, fy, fw, fh = int(fr[2]), int(fr[3]), int(fr[4]), int(fr[5])
+                    if fw > 0 and fh > 0:
+                        rects_by_sheet.setdefault(rel, set()).add((fx, fy, fw, fh))
+    except Exception:
+        return {}
+    return {k: sorted(v) for k, v in rects_by_sheet.items()}
+
+
+def remap_sheet_image(
+    sheet: Image.Image,
+    mode_name: str,
+    base_hair: str = 'black',
+    frame_rects: list[tuple[int, int, int, int]] | None = None,
+) -> Image.Image:
     """Directly bake 5-zone Hair / Dominant Gi / Secondary Trim / Skin (or Tint) / Sel-Out ink +
-    crisp 2-layer inner aura rim glow into a full Construct 2 fighter spritesheet (identical
-    dimensions, preserving 100% of original UVs, hitboxes & linework, zero cross-frame bleeding)."""
+    optional wavy split-hair fusion coloring (GOGITO cyan+gold) + crisp 2-layer inner aura rim glow
+    into a full Construct 2 fighter spritesheet (identical dimensions, preserving 100% of original
+    UVs, hitboxes & linework, zero cross-frame bleeding)."""
     pal = PALETTE_MODES[mode_name]
     gi_stops = pal.get('gi') or [pal['dark'], pal['mid'], pal['lit']]
     hair_stops = pal.get('hair') or [pal['dark'], pal['lit'], pal.get('rim', pal['lit'])]
@@ -570,6 +606,11 @@ def remap_sheet_image(sheet: Image.Image, mode_name: str, base_hair: str = 'blac
     hair_glow = pal.get('hair_glow') or rim
     keep_skin = bool(pal.get('keep_skin', True))
     skin_tint = pal.get('skin_tint')
+    split_r = pal.get('split_right')
+    split_r_hair = (split_r.get('hair') if isinstance(split_r, dict) else None) or (
+        [pal['dark'], split_r['mid'], split_r['lit']] if split_r else None
+    )
+    split_r_rim = (split_r.get('rim') if isinstance(split_r, dict) else None) or rim
 
     rgba = sheet.convert('RGBA')
     try:
@@ -580,6 +621,39 @@ def remap_sheet_image(sheet: Image.Image, mode_name: str, base_hair: str = 'blac
         sp = rgba.load()
         op = out.load()
         gi_bucket = _detect_gi_bucket_portrait(sp, w, h, base_hair, keep_skin)
+        # Precompute frame rect lookup for split-hair fusion palettes (e.g. GOGITO cyan+gold)
+        use_rects = list(frame_rects) if (split_r_hair and frame_rects) else ([(0, 0, w, h)] if split_r_hair else [])
+        rect_cx: dict[tuple[int, int, int, int], float] = {}
+        for rect in use_rects:
+            fx, fy, fw, fh = rect
+            if fw <= 0 or fh <= 0:
+                continue
+            x0, y0 = max(0, int(fx)), max(0, int(fy))
+            x1, y1 = min(w, int(fx + fw)), min(h, int(fy + fh))
+            head_y1 = min(y1, y0 + max(6, int((y1 - y0) * 0.62)))
+            xs = []
+            for yy in range(y0, head_y1):
+                for xx in range(x0, x1):
+                    rr, gg, bb, aa = sp[xx, yy]
+                    if aa < 16:
+                        continue
+                    mx0, mn0 = max(rr, gg, bb), min(rr, gg, bb)
+                    lum0 = (rr * 77 + gg * 150 + bb * 29) >> 8
+                    if (lum0 >= 232 and (mx0 - mn0) <= 30) or _is_ink_outline(rr, gg, bb, lum0, mx0, mn0):
+                        continue
+                    if keep_skin and _is_skin_rgb(rr, gg, bb):
+                        continue
+                    if _is_hair_pixel(rr, gg, bb, lum0, mx0, mn0, base_hair, (yy - y0) / max(1, y1 - y0), False):
+                        xs.append(xx)
+            rect_cx[rect] = (sorted(xs)[len(xs) // 2] if len(xs) >= 4 else (x0 + x1) * 0.5)
+
+        def _find_split_cx(px: int, py: int) -> float | None:
+            for rect in use_rects:
+                fx, fy, fw, fh = rect
+                if fx <= px < fx + fw and fy <= py < fy + fh:
+                    return rect_cx[rect] + math.sin((py - fy) * 0.25) * 1.6 - ((py - fy) - fh * 0.22) * 0.06
+            return None
+
         for y in range(h):
             for x in range(w):
                 r, g, b, a = sp[x, y]
@@ -596,7 +670,16 @@ def remap_sheet_image(sheet: Image.Image, mode_name: str, base_hair: str = 'blac
                     op[x, y] = (*_apply_skin_tint((r, g, b), skin_tint), a)
                 elif _is_hair_pixel(r, g, b, lum, mx, mn, base_hair, 0.25):
                     h_lum = _hair_luminance_boost(lum, base_hair)
-                    op[x, y] = (*_sample_ramp(hair_stops, h_lum), a)
+                    rgb = _sample_ramp(hair_stops, h_lum)
+                    if split_r_hair:
+                        scx = _find_split_cx(x, y)
+                        if scx is not None:
+                            dx = x - scx
+                            if dx >= 1.1:
+                                rgb = _sample_ramp(split_r_hair, h_lum)
+                            elif dx > -1.1:
+                                rgb = _lerp_rgb(rgb, _sample_ramp(split_r_hair, h_lum), (dx + 1.1) / 2.2)
+                    op[x, y] = (*rgb, a)
                 elif _is_trim_pixel(r, g, b, mx, mn, base_hair, gi_bucket=gi_bucket):
                     op[x, y] = (*_sample_ramp(trim_stops, lum), a)
                 else:
@@ -653,9 +736,9 @@ def remap_sheet_image(sheet: Image.Image, mode_name: str, base_hair: str = 'blac
         is_hair = np.zeros_like(vis)
 
     # Smart body-dominant hue detection so outer gi and secondary sash/undershirt NEVER collapse!
-    body_chrom = remap_mask & (~is_hair) & (sat >= 0.30) & (mx >= 58)
+    body_chrom = remap_mask & (~is_hair) & (sat >= 0.30) & (mx >= 45)
     b_warm = body_chrom & ((r - b) > 36) & (r >= g - 12) & (r > 86)
-    b_cool = body_chrom & ((b - r) > 36) & (b > 86) & (g <= b + 18)
+    b_cool = body_chrom & ((b - r) >= 20) & (b > 48) & (g <= b + 18)
     b_mag = body_chrom & (~b_warm) & (~b_cool) & (r > 96) & (b > 86) & (g < np.minimum(r, b) * 0.85)
     b_grn = body_chrom & (~b_warm) & (~b_cool) & (~b_mag) & (g > r + 18) & (g > b + 12) & (g > 84)
     bucket_counts = {
@@ -697,14 +780,57 @@ def remap_sheet_image(sheet: Image.Image, mode_name: str, base_hair: str = 'blac
         out[is_gi, :3] = gi_lut[lum[is_gi]]
     if np.any(is_trim):
         out[is_trim, :3] = trim_lut[lum[is_trim]]
+    hair_right_mask = np.zeros_like(vis)
     if np.any(is_hair):
         if base_hair == 'black':
-            h_lum = np.minimum(255, np.rint(lum[is_hair].astype(np.float32) * 2.15 + 62)).astype(np.uint8)
+            h_lum_full = np.minimum(255, np.rint(lum.astype(np.float32) * 2.15 + 62)).astype(np.uint8)
         elif base_hair in ('silver', 'white'):
-            h_lum = np.clip(np.rint((lum[is_hair].astype(np.float32) - 90) * 1.45 + 75), 0, 255).astype(np.uint8)
+            h_lum_full = np.clip(np.rint((lum.astype(np.float32) - 90) * 1.45 + 75), 0, 255).astype(np.uint8)
         else:
-            h_lum = np.minimum(255, np.rint(lum[is_hair].astype(np.float32) * 1.12 + 12)).astype(np.uint8)
-        out[is_hair, :3] = hair_lut[h_lum]
+            h_lum_full = np.minimum(255, np.rint(lum.astype(np.float32) * 1.12 + 12)).astype(np.uint8)
+        out[is_hair, :3] = hair_lut[h_lum_full[is_hair]]
+
+        # Bake wavy half-cyan / half-gold split hair onto every individual animation frame!
+        if split_r_hair is not None:
+            right_lut = _build_ramp_lut_np(np, split_r_hair)
+            H_sh, W_sh = a.shape
+            use_rects = list(frame_rects) if frame_rects else [(0, 0, W_sh, H_sh)]
+            split_done = np.zeros_like(vis)
+            for fx, fy, fw, fh in use_rects:
+                if fw <= 0 or fh <= 0 or fw > 640 or fh > 640:
+                    continue
+                x0 = max(0, int(fx))
+                y0 = max(0, int(fy))
+                x1 = min(W_sh, int(fx + fw))
+                y1 = min(H_sh, int(fy + fh))
+                if x1 - x0 < 8 or y1 - y0 < 8:
+                    continue
+                sub_hair = is_hair[y0:y1, x0:x1] & (~split_done[y0:y1, x0:x1])
+                if not np.any(sub_hair):
+                    continue
+                # Find hair horizontal centroid in the upper body/head band so off-center stances split cleanly!
+                head_h = max(6, int((y1 - y0) * 0.62))
+                head_hair = sub_hair[:head_h, :]
+                _, h_xs = np.nonzero(head_hair) if np.any(head_hair) else np.nonzero(sub_hair)
+                cx_local = float(np.median(h_xs)) if h_xs.size >= 4 else (x1 - x0) * 0.5
+                yy, xx = np.nonzero(sub_hair)
+                split_line = cx_local + np.sin(yy * 0.25) * 1.6 - (yy - (y1 - y0) * 0.22) * 0.06
+                dx = xx - split_line
+                right_sel = dx >= 1.1
+                blend_sel = (dx > -1.1) & (dx < 1.1)
+                if np.any(right_sel):
+                    ry = y0 + yy[right_sel]
+                    rx = x0 + xx[right_sel]
+                    out[ry, rx, :3] = right_lut[h_lum_full[ry, rx]]
+                    hair_right_mask[ry, rx] = True
+                if np.any(blend_sel):
+                    by = y0 + yy[blend_sel]
+                    bx = x0 + xx[blend_sel]
+                    t = ((dx[blend_sel] + 1.1) / 2.2)[:, None]
+                    left_rgb = out[by, bx, :3].astype(np.float32)
+                    right_rgb = right_lut[h_lum_full[by, bx]].astype(np.float32)
+                    out[by, bx, :3] = np.clip(np.rint(left_rgb * (1.0 - t) + right_rgb * t), 0, 255).astype(np.uint8)
+                split_done[y0:y1, x0:x1] |= sub_hair
 
     # Crisp 2-layer inner aura rim light + top hair specular sheen (stays 100% inside alpha bounds!)
     opaque = a >= 180
@@ -714,14 +840,18 @@ def remap_sheet_image(sheet: Image.Image, mode_name: str, base_hair: str = 'blac
     edge_r = np.zeros_like(opaque)
     edge_r[:, :-1] |= opaque[:, :-1] & (a[:, 1:] < 110)
     rim_gi = edge_tl & (is_gi | is_trim)
-    rim_hair = edge_tl & is_hair
-    rim_back = edge_r & (~edge_tl) & (is_gi | is_trim | is_hair)
+    rim_hair_l = edge_tl & is_hair & (~hair_right_mask)
+    rim_hair_r = (edge_tl | edge_r) & hair_right_mask
+    rim_back = edge_r & (~edge_tl) & (is_gi | is_trim | (is_hair & (~hair_right_mask)))
     if np.any(rim_gi):
         rc = np.array(rim, dtype=np.int16)
         out[rim_gi, :3] = ((out[rim_gi, :3].astype(np.int16) * 144 + rc * 112) >> 8).astype(np.uint8)
-    if np.any(rim_hair):
+    if np.any(rim_hair_l):
         hc = np.array(hair_glow, dtype=np.int16)
-        out[rim_hair, :3] = ((out[rim_hair, :3].astype(np.int16) * 124 + hc * 132) >> 8).astype(np.uint8)
+        out[rim_hair_l, :3] = ((out[rim_hair_l, :3].astype(np.int16) * 124 + hc * 132) >> 8).astype(np.uint8)
+    if np.any(rim_hair_r):
+        rc_r = np.array(split_r_rim, dtype=np.int16)
+        out[rim_hair_r, :3] = ((out[rim_hair_r, :3].astype(np.int16) * 128 + rc_r * 128) >> 8).astype(np.uint8)
     if np.any(rim_back):
         rc = np.array(rim, dtype=np.int16)
         out[rim_back, :3] = ((out[rim_back, :3].astype(np.int16) * 196 + rc * 60) >> 8).astype(np.uint8)
@@ -817,6 +947,7 @@ def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tu
     p1_root = img_dir / 'ml3-p1'
 
     if img_dir.is_dir():
+        sheet_frame_rects = _collect_sheet_frame_rects(root)
         for fighter in roster['fighters']:
             fid = fighter['fighterId']
             tname = fighter['type']
@@ -831,6 +962,13 @@ def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tu
                     with Image.open(spath) as orig_im:
                         orig_rgba = orig_im.convert('RGBA')
                     w, h = orig_rgba.size
+                    raw_rects = sheet_frame_rects.get(orig_rel)
+                    sc = float((scale_map or {}).get(orig_rel, 1.0) or 1.0)
+                    scaled_rects = (
+                        [(int(round(fx * sc)), int(round(fy * sc)), max(1, int(round(fw * sc))), max(1, int(round(fh * sc))))
+                         for fx, fy, fw, fh in raw_rects]
+                        if (raw_rects and sc != 1.0) else raw_rects
+                    )
                     entry: dict[str, str] = {'0': orig_rel}
                     mod1_kb = orig_kb
 
@@ -842,7 +980,12 @@ def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tu
                         alt_dir.mkdir(parents=True, exist_ok=True)
                         alt_dst = alt_dir / spath.name
                         alt_rel = f'images/ml3-p1/f{fid}-m{alt_idx}/{spath.name}'
-                        remap_sheet_image(orig_rgba, fm['paletteMode'], base_hair=base_hair).save(alt_dst, format='PNG', compress_level=6)
+                        remap_sheet_image(
+                            orig_rgba,
+                            fm['paletteMode'],
+                            base_hair=base_hair,
+                            frame_rects=scaled_rects,
+                        ).save(alt_dst, format='PNG', compress_level=6)
                         sz = alt_dst.stat().st_size
                         if alt_idx == 1:
                             mod1_kb = round(sz / 1024, 1)

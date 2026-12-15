@@ -209,7 +209,8 @@
     const statsText = parts.length ? ` (${parts.join(', ')})` : '';
     const kind = customProfile ? 'Custom filter profile built from' : 'Real Z Legends 3 pixel-art form of';
     const ultTxt = preset.ultName ? ` · ULT: ${preset.ultName}` : '';
-    modHelp.textContent = `${kind} ${preset.baseLabel || 'the base fighter'} — click ${preset.baseLabel || 'that fighter'} in Character Select to equip ${preset.name}${ultTxt}${statsText}.`;
+    const introTxt = preset.id === 'f2-m1' ? ' · Battle starts with Gogeta + Vegito fusing into GOGITO!' : '';
+    modHelp.textContent = `${kind} ${preset.baseLabel || 'the base fighter'} — click ${preset.baseLabel || 'that fighter'} in Character Select to equip ${preset.name}${ultTxt}${introTxt}${statsText}.`;
   }
 
   function populateAllModsDropdown() {

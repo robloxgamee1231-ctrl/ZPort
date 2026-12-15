@@ -185,9 +185,33 @@
     const skinTint = Array.isArray(pal.skin_tint) && pal.skin_tint.length >= 4 ? pal.skin_tint : null;
     const luts = getPaletteLuts(pal);
     const { gi, hair, trim, right, splitR, hairGlow } = luts;
-    const useSplit = !!(splitR && right && (isPortrait || w <= 128));
     const len = data.length;
     const rowStride = w * 4;
+    const useSplit = !!(splitR && right && (isPortrait || w <= 128));
+    let splitBaseCx = w * 0.5;
+    if (useSplit && !isPortrait && baseHair && baseHair !== 'bald' && baseHair !== 'horn') {
+      let minHx = w, maxHx = -1;
+      const headH = Math.max(6, (h * 0.62) | 0);
+      for (let py = 0; py < headH; py++) {
+        const yF = py / (h || 1);
+        const rowOff = py * rowStride;
+        for (let px = 0; px < w; px++) {
+          const idx = rowOff + (px << 2);
+          if (data[idx + 3] < 16) continue;
+          const r = data[idx], g = data[idx + 1], b = data[idx + 2];
+          const mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+          const mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+          const lum = (r * 77 + g * 150 + b * 29) >> 8;
+          if (isInkOutline(r, g, b, lum, mx, mn)) continue;
+          if (keepSkin && isSkinRgb(r, g, b)) continue;
+          if (isHairPixel(r, g, b, lum, mx, mn, baseHair, yF, false)) {
+            if (px < minHx) minHx = px;
+            if (px > maxHx) maxHx = px;
+          }
+        }
+      }
+      if (maxHx >= minHx) splitBaseCx = (minHx + maxHx) * 0.5;
+    }
     const rimAmt = isCutscene ? 128 : 112;
     const invRim = 256 - rimAmt;
     const doRim = (w * h) <= (1024 * 1024);
@@ -229,7 +253,7 @@
         const hLum = hairLumBoost(lum, baseHair);
         nr = hair.r[hLum]; ng = hair.g[hLum]; nb = hair.b[hLum];
         if (useSplit) {
-          const splitCx = w * 0.5 + Math.sin(y * 0.28) * 1.9 - (y - 14) * 0.08;
+          const splitCx = splitBaseCx + Math.sin(y * 0.28) * 1.9 - (y - (isPortrait ? 14 : h * 0.22)) * 0.08;
           const dx = x - splitCx;
           if (dx >= 1.2) {
             nr = right.r[hLum]; ng = right.g[hLum]; nb = right.b[hLum];
