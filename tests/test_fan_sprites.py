@@ -128,13 +128,22 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
                 self.assertGreater(after_base.getpixel((32, 12))[0], 150, 'Kaioken x100 hair must shift bright red!')
                 # Kaioken x100 sets keep_skin=False so skin intentionally glows with crimson-gold aura!
                 self.assertGreater(after_base.getpixel((32, 26))[0], 220)
-            # Enemy sheet MUST remain completely vanilla!
+            # Enemy sheet MUST remain completely vanilla (for CPU t0..t44!)
             with Image.open(enemy_path) as after_enemy:
                 self.assertEqual(after_enemy.getpixel((32, 12))[:3], (186, 192, 204))
-            # Pre-baked Base, Form 2, and Form 3 sheets MUST exist under images/mod-sheets/!
+            # Dedicated Player 1 modded copies of inimigo sheet MUST exist in images/ml3-p1/f1-m{1,2,3}/!
+            p1_m1 = img_dir / 'ml3-p1' / 'f1-m1' / 'gokuui_inimigo-sheet0.png'
+            self.assertTrue(p1_m1.is_file())
+            self.assertTrue((img_dir / 'ml3-p1' / 'f1-m2' / 'gokuui_inimigo-sheet0.png').is_file())
+            self.assertTrue((img_dir / 'ml3-p1' / 'f1-m3' / 'gokuui_inimigo-sheet0.png').is_file())
+            with Image.open(p1_m1) as after_p1_m1:
+                self.assertNotEqual(after_p1_m1.getpixel((32, 12))[:3], (186, 192, 204))
+                self.assertGreater(after_p1_m1.getpixel((32, 12))[2], 210)
+            # Pre-baked Base, Form 2, and Form 3 jogador sheets MUST also exist!
             self.assertTrue((img_dir / 'mod-sheets' / 'base' / 'gokuui_jogador-sheet0.png').is_file())
-            self.assertTrue((img_dir / 'mod-sheets' / 'f1-m2' / 'gokuui_jogador-sheet0.png').is_file())
-            self.assertTrue((img_dir / 'mod-sheets' / 'f1-m3' / 'gokuui_jogador-sheet0.png').is_file())
+            self.assertTrue((img_dir / 'ml3-p1' / 'f1-m2' / 'gokuui_jogador-sheet0.png').is_file())
+            self.assertTrue((img_dir / 'ml3-p1' / 'f1-m3' / 'gokuui_jogador-sheet0.png').is_file())
+            self.assertTrue((root / 'sheet-audit.json').is_file())
 
             manifest = json.loads((root / 'mod-roster.json').read_text(encoding='utf-8'))
             self.assertEqual(manifest['fighterCount'], 45)
@@ -144,7 +153,8 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
             self.assertTrue(manifest['fighters'][0]['forms'][0]['defaultSlotPatched'])
             self.assertEqual(manifest['fighters'][0]['baseAtlasFrame'], 181)
             self.assertEqual(manifest['bakedStats']['form1_overwritten'], 2)
-            self.assertEqual(manifest['bakedStats']['alt_sheets'], 6)
+            self.assertEqual(manifest['bakedStats']['p1_inimigo_copies'], 1)
+            self.assertEqual(manifest['bakedStats']['alt_sheets'], 9)
             # Verify the 5 hand-crafted pixel-art portraits were tagged customArt=True
             custom_ids = [fm['id'] for f in manifest['fighters'] for fm in f['forms'] if fm.get('customArt')]
             self.assertEqual(sorted(custom_ids), ['f1-m1', 'f15-m1', 'f2-m1', 'f3-m1', 'f35-m1'])

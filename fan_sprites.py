@@ -450,22 +450,24 @@ def remap_sheet_image(sheet: Image.Image, mode_name: str, base_hair: str = 'blac
 
 
 FIRST_BASE_BACKUP_FRAME = 181
-MAX_ALT_SHEETS_MB = 260.0
+MAX_ALT_SHEETS_MB = 320.0
 
 
 def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tuple[dict[str, int], list[dict]]:
     """Build-time Construct 2 sprite & atlas modder (pure 45x3 DBZ Overdrive):
-      1. DIRECTLY modifies every fighter's real Player 1 spritesheet (images/{prefix}jogador-sheet*.png)
-         to bake their signature Overdrive Form 1 appearance right into the game's actual PNG files!
-         (Preserves exact dimensions, UVs, hotspots, collision boxes, and keeps *_inimigo-* vanilla!)
-      2. Saves unmodified Base copies to images/mod-sheets/base/ and pre-bakes Forms 2 & 3 into
-         images/mod-sheets/f{fid}-m{2,3}/ so switching forms has zero CPU pixel-loop lag.
+      1. DIRECTLY bakes modded 4-zone Hair/Gi/Trim/Skin/Sel-Out pixel art for ALL 45 fighters x 3 forms
+         across BOTH images/{prefix}jogador-sheet*.png AND Player 1 copies of images/{prefix}inimigo-sheet*.png!
+         (In Z Legends 3, Player 1 t55..t99 actually reuse *_inimigo-sheet*.png for ~90%+ of their animations,
+          so native_mod.py repoints t55..t99 to images/ml3-p1/f{fid}-m1/* while keeping t0..t44 CPU vanilla!)
+      2. Saves unmodified Base copies to images/mod-sheets/base/ and pre-bakes Form 1/2/3 into
+         images/ml3-p1/f{fid}-m{1,2,3}/ (exact dimensions, UVs, hotspots, collision boxes preserved!).
       3. Stamps personagem_select_sprite-sheet0.png:
-           - cells 1..45    = signature Form 1 modded portraits (matches baked jogador sheets out of the box!)
+           - cells 1..45    = signature Form 1 modded portraits (matches baked Form 1 sheets out of the box!)
            - cells 46..180  = all 135 modded DBZ portraits (45 x 3)
            - cells 181..225 = original Base portraits (for instant Base switching)
-      4. Installs assets/mod-art/modded-legends-3-logo.png into images/ for Main Menu replacement.
-      5. Emits mod-roster.json (with bakedSheets map, atlasFrame/hudFrame, baseAtlasFrame/baseHudFrame)
+      4. Installs assets/mod-art/modded-legends-3-logo.png into images/ for the dedicated Main Menu logo sprite
+         (NEVER overwrites t229[0] FREE BATTLE button!).
+      5. Emits mod-roster.json (with bakedSheets map, sheet audit, atlasFrame/hudFrame, baseAtlasFrame/baseHudFrame)
          and mod-portraits/ PNGs."""
     import shutil
 
@@ -497,7 +499,6 @@ def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tu
             base_tile = _crop_exact_tile(root, atlas_cache, rects, fid)
             base_tile.save(out_dir / f'{fid}-0.png', optimize=False)
 
-            # Backup Base portrait into cell 180 + fid (181..225) so players can switch back to Base cleanly.
             base_cell = FIRST_BASE_BACKUP_FRAME + (fid - 1)
             bx, by = portrait_cell_pos(base_cell)
             if bx + CELL_W <= patched_atlas.width and by + CELL_H <= patched_atlas.height:
@@ -526,8 +527,6 @@ def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tu
                     p = build_form_portrait_from_tile(base_tile, form, base_hair=base_hair)
                 p.save(out_dir / f"{fid}-{form['formIdx']}.png", optimize=False)
 
-                # Bake Form 1 directly into the default Character Select slot (cells 1..45)
-                # so the select screen & HUD match the directly-modded *_jogador-sheet*.png files!
                 if form['formIdx'] == 1:
                     sx, sy = portrait_cell_pos(fid)
                     if sx + CELL_W <= patched_atlas.width and sy + CELL_H <= patched_atlas.height:
@@ -560,79 +559,122 @@ def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tu
     else:
         print('Skipping mod portraits: personagem_select_sprite-sheet0.png not found.', flush=True)
 
-    # Directly modify every fighter's real Player 1 spritesheet(s) (images/{prefix}jogador-sheet*.png)!
-    # Form 1 overwrites images/{prefix}jogador-sheet*.png in-place; Base, Form 2, Form 3 live in images/mod-sheets/.
+    # Bake BOTH *_jogador-sheet*.png AND Player 1 dedicated copies of *_inimigo-sheet*.png!
+    # In Z Legends 3, t55..t99 (Player 1) draw most of their combat animations from *_inimigo-sheet*.png,
+    # so native_mod.py repoints t55..t99's frames from images/{prefix}inimigo-sheet*.png -> images/ml3-p1/f{fid}-m1/*
+    # while leaving images/{prefix}inimigo-sheet*.png 100% vanilla for CPU opponents (t0..t44)!
     baked_map: dict[str, dict[str, str]] = {}
+    p1_repoint_map: dict[str, dict[str, str]] = {}  # type_name -> { orig_rel -> m1_rel }
     overwritten_sheets: list[str] = []
-    alt_bytes = 0
+    sheet_audit: list[dict] = []
+    extra_bytes = 0
     alt_count = 0
-    alt_budget_bytes = int(MAX_ALT_SHEETS_MB * 1024 * 1024)
-    mod_sheets_root = img_dir / 'mod-sheets'
-    base_backup_dir = mod_sheets_root / 'base'
+    budget_bytes = int(MAX_ALT_SHEETS_MB * 1024 * 1024)
+    p1_root = img_dir / 'ml3-p1'
+    base_backup_dir = img_dir / 'mod-sheets' / 'base'
 
     if img_dir.is_dir():
         for fighter in roster['fighters']:
             fid = fighter['fighterId']
+            tname = fighter['type']
             prefix = fighter['prefix']
             base_hair = fighter.get('baseHair', 'black')
             forms_by_idx = {fm['formIdx']: fm for fm in fighter['forms']}
             f1 = forms_by_idx.get(1)
             if not f1:
                 continue
-            sheet_paths = sorted(img_dir.glob(f'{prefix}jogador-sheet*.png'))
-            for spath in sheet_paths:
+            p1_repoint_map[tname] = {}
+
+            # 1) Direct in-place overwrite of Player 1 *_jogador-sheet*.png (with Base backup + Form 2/3 copies)
+            for spath in sorted(img_dir.glob(f'{prefix}jogador-sheet*.png')):
                 rel = f'images/{spath.name}'
+                orig_kb = round(spath.stat().st_size / 1024, 1)
                 with Image.open(spath) as orig_im:
                     orig_rgba = orig_im.convert('RGBA')
+                w, h = orig_rgba.size
                 entry: dict[str, str] = {}
-
-                # Save original vanilla copy under images/mod-sheets/base/ so Base mode still works!
-                if alt_bytes < alt_budget_bytes:
+                if extra_bytes < budget_bytes:
                     base_backup_dir.mkdir(parents=True, exist_ok=True)
                     base_dst = base_backup_dir / spath.name
                     shutil.copyfile(spath, base_dst)
                     entry['0'] = f'images/mod-sheets/base/{spath.name}'
-                    alt_bytes += base_dst.stat().st_size
+                    extra_bytes += base_dst.stat().st_size
                     alt_count += 1
-
-                # DIRECTLY overwrite the real game spritesheet with Form 1 (signature Overdrive mod)!
                 mod1 = remap_sheet_image(orig_rgba, f1['paletteMode'], base_hair=base_hair)
                 mod1.save(spath, format='PNG', compress_level=6)
                 entry['1'] = rel
                 overwritten_sheets.append(rel)
-
-                # Pre-bake Form 2 & Form 3 into images/mod-sheets/f{fid}-m{idx}/ (subject to disk budget)!
                 for alt_idx in (2, 3):
                     fm = forms_by_idx.get(alt_idx)
-                    if not fm or alt_bytes >= alt_budget_bytes:
+                    if not fm or extra_bytes >= budget_bytes:
                         continue
-                    alt_dir = mod_sheets_root / f'f{fid}-m{alt_idx}'
+                    alt_dir = p1_root / f'f{fid}-m{alt_idx}'
                     alt_dir.mkdir(parents=True, exist_ok=True)
                     alt_dst = alt_dir / spath.name
-                    mod_alt = remap_sheet_image(orig_rgba, fm['paletteMode'], base_hair=base_hair)
-                    mod_alt.save(alt_dst, format='PNG', compress_level=6)
-                    entry[str(alt_idx)] = f'images/mod-sheets/f{fid}-m{alt_idx}/{spath.name}'
-                    alt_bytes += alt_dst.stat().st_size
+                    remap_sheet_image(orig_rgba, fm['paletteMode'], base_hair=base_hair).save(alt_dst, format='PNG', compress_level=6)
+                    entry[str(alt_idx)] = f'images/ml3-p1/f{fid}-m{alt_idx}/{spath.name}'
+                    extra_bytes += alt_dst.stat().st_size
                     alt_count += 1
-
                 baked_map[rel] = entry
+                sheet_audit.append({'fighter': fighter['label'], 'type': tname, 'kind': 'jogador', 'sheet': rel, 'size': [w, h], 'orig_kb': orig_kb, 'mod1_kb': round(spath.stat().st_size / 1024, 1)})
 
-        if overwritten_sheets:
-            print(
-                f"Directly baked Form 1 pixel art into {len(overwritten_sheets)} real Player 1 spritesheets "
-                f"(images/*_jogador-sheet*.png), plus {alt_count} pre-baked Base/Form2/Form3 sheets "
-                f"({alt_bytes / (1024 * 1024):.1f} MB).",
-                flush=True,
-            )
+            # 2) Player 1 modded copies of *_inimigo-sheet*.png (CPU t0..t44 keeps the vanilla originals!)
+            for spath in sorted(img_dir.glob(f'{prefix}inimigo-sheet*.png')):
+                orig_rel = f'images/{spath.name}'
+                orig_kb = round(spath.stat().st_size / 1024, 1)
+                with Image.open(spath) as orig_im:
+                    orig_rgba = orig_im.convert('RGBA')
+                w, h = orig_rgba.size
+                entry_in: dict[str, str] = {'0': orig_rel}
+
+                # Always bake Form 1 so EVERY fighter's Player 1 animations are 100% modded!
+                m1_dir = p1_root / f'f{fid}-m1'
+                m1_dir.mkdir(parents=True, exist_ok=True)
+                m1_dst = m1_dir / spath.name
+                m1_rel = f'images/ml3-p1/f{fid}-m1/{spath.name}'
+                remap_sheet_image(orig_rgba, f1['paletteMode'], base_hair=base_hair).save(m1_dst, format='PNG', compress_level=6)
+                m1_size = m1_dst.stat().st_size
+                extra_bytes += m1_size
+                alt_count += 1
+                entry_in['1'] = m1_rel
+                p1_repoint_map[tname][orig_rel] = m1_rel
+
+                for alt_idx in (2, 3):
+                    fm = forms_by_idx.get(alt_idx)
+                    if not fm or extra_bytes >= budget_bytes:
+                        continue
+                    alt_dir = p1_root / f'f{fid}-m{alt_idx}'
+                    alt_dir.mkdir(parents=True, exist_ok=True)
+                    alt_dst = alt_dir / spath.name
+                    alt_rel = f'images/ml3-p1/f{fid}-m{alt_idx}/{spath.name}'
+                    remap_sheet_image(orig_rgba, fm['paletteMode'], base_hair=base_hair).save(alt_dst, format='PNG', compress_level=6)
+                    extra_bytes += alt_dst.stat().st_size
+                    alt_count += 1
+                    entry_in[str(alt_idx)] = alt_rel
+
+                # Register under BOTH orig_rel (t236 preview / Base switch) AND m1_rel (repointed Player 1 t55..t99!)
+                baked_map[orig_rel] = entry_in
+                baked_map[m1_rel] = entry_in
+                sheet_audit.append({'fighter': fighter['label'], 'type': tname, 'kind': 'inimigo->p1', 'sheet': orig_rel, 'p1_m1': m1_rel, 'size': [w, h], 'orig_kb': orig_kb, 'mod1_kb': round(m1_size / 1024, 1)})
+
+        print(
+            f"Baked 45x3 modded fighter spritesheets: {len(overwritten_sheets)} jogador sheets overwritten, "
+            f"{sum(len(v) for v in p1_repoint_map.values())} inimigo->p1 Form 1 sheets created, "
+            f"{alt_count} total extra sheets ({extra_bytes / (1024 * 1024):.1f} MB).",
+            flush=True,
+        )
 
     roster['bakedSheets'] = baked_map
+    roster['p1RepointMap'] = p1_repoint_map
     roster['bakedStats'] = {
         'form1_overwritten': len(overwritten_sheets),
+        'p1_inimigo_copies': sum(len(v) for v in p1_repoint_map.values()),
         'alt_sheets': alt_count,
-        'alt_mb': round(alt_bytes / (1024 * 1024), 2),
+        'alt_mb': round(extra_bytes / (1024 * 1024), 2),
         'default_form': 1,
         'overwritten_files': overwritten_sheets,
     }
+    (root / 'sheet-audit.json').write_text(json.dumps(sheet_audit, indent=2) + '\n', encoding='utf-8')
 
     if logo_src.is_file():
         img_dir.mkdir(parents=True, exist_ok=True)

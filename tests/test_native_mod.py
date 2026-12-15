@@ -115,10 +115,10 @@ class NativeModTest(unittest.TestCase):
             self.assertEqual(len(next(t for t in patched['project'][3] if t[0] == 't247')[7][0][7]), 180)
             self.assertEqual(len(next(t for t in patched['project'][3] if t[0] == 't236')[7]), 2)
 
-            # Confirm old red logo pixels were overwritten with our transparent Modded Legends 3 logo!
-            with Image.open(img_dir / 'menu_logo-sheet0.png') as new_logo:
-                self.assertEqual(new_logo.size, (512, 184))
-                self.assertEqual(new_logo.getpixel((0, 0))[3], 0)
+            # Confirm dedicated t_ml3_logo sprite was appended (ZERO shifted type indices!)
+            self.assertEqual(patched['project'][3][-1][0], 't_ml3_logo')
+            self.assertEqual(patched['project'][3][-1][7][0][7][0][0], 'images/modded_legends_3_logo.png')
+            self.assertTrue((img_dir / 'modded_legends_3_logo.png').is_file())
 
             # Confirm c2runtime.js itself was patched cleanly
             rt_src = (root / 'c2runtime.js').read_text(encoding='utf-8')
@@ -126,35 +126,33 @@ class NativeModTest(unittest.TestCase):
             self.assertNotIn('"Z Legends 3"', rt_src)
             self.assertTrue((root / 'menu-inspect.json').is_file())
 
-    def test_t229_exact_logo_frame_patched_across_languages_without_touching_buttons(self):
+    def test_t229_free_battle_preserved_and_p1_inimigo_repointed_only_for_player1(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             img_dir = root / 'images'
-            img_dir.mkdir(parents=True)
+            (img_dir / 'ml3-p1' / 'f1-m1').mkdir(parents=True)
             atlas = Image.new('RGBA', (1024, 512), (0, 0, 0, 0))
             d = ImageDraw.Draw(atlas)
-            # Frame 0 (button, green) — must remain untouched!
-            d.rectangle([1, 1, 200, 90], fill=(0, 200, 0, 255))
-            # Frame 1 PT logo (red) & EN logo (blue) — both must be replaced with transparent ML3 logo!
-            d.rectangle([210, 1, 495, 126], fill=(255, 0, 0, 255))
-            d.rectangle([500, 1, 785, 126], fill=(0, 0, 255, 255))
+            # Frame 0 (FREE BATTLE button, green) — MUST remain 100% untouched!
+            d.rectangle([1, 1, 286, 126], fill=(0, 200, 0, 255))
             atlas.save(img_dir / 'hud_botoes_sprite-sheet0.png')
+            (img_dir / 'ml3-p1' / 'f1-m1' / 'gokuui_inimigo-sheet0.png').write_bytes(b'MOD123456')
+            (root / 'mod-roster.json').write_text(json.dumps({
+                'bakedStats': {'overwritten_files': []},
+                'p1RepointMap': {'t55': {'images/gokuui_inimigo-sheet0.png': 'images/ml3-p1/f1-m1/gokuui_inimigo-sheet0.png'}},
+            }), encoding='utf-8')
 
             t229 = ['t229', 9, 0, 0, 0, 0, 0, [
-                ['MenuInicial_Botoes_Portugues', 0, False, 1, 0, False, 0, [
-                    ['images/hud_botoes_sprite-sheet0.png', 100, 1, 1, 200, 90, 1, 0.5, 0.5, [], [], 0],
-                    ['images/hud_botoes_sprite-sheet0.png', 100, 210, 1, 286, 126, 1, 0.5, 0.5, [], [], 0],
-                ]],
-                ['MenuInicial_Botoes_Ingles', 0, False, 1, 0, False, 1, [
-                    ['images/hud_botoes_sprite-sheet0.png', 100, 1, 1, 200, 90, 1, 0.5, 0.5, [], [], 0],
-                    ['images/hud_botoes_sprite-sheet0.png', 100, 500, 1, 286, 126, 1, 0.5, 0.5, [], [], 0],
+                ['MenuInicial_Botoes_Ingles', 0, False, 1, 0, False, 0, [
+                    ['images/hud_botoes_sprite-sheet0.png', 100, 1, 1, 286, 126, 1, 0.5, 0.5, [], [], 0],
                 ]],
             ]]
-            logo_inst = [[235.7, 103.2, 0, 484.5, 213.5, 0, 0, 1, 0, 0, 0], 0, 101, [], [], [1, 'MenuInicial_Botoes_Portugues', 0, 1]]
-            btn_inst = [[132.6, 269.1, 0, 226.0, 119.4, 0, 0, 1, 0, 0, 0], 0, 102, [], [], [0, 'MenuInicial_Botoes_Portugues', 0, 1]]
+            t0_cpu = ['t0', 9, 0, 0, 0, 0, 0, [['Idle', 10, True, 1, 0, False, 0, [['images/gokuui_inimigo-sheet0.png', 50, 0, 0, 64, 64]]]]]
+            t55_p1 = ['t55', 9, 0, 0, 0, 0, 0, [['Idle', 10, True, 1, 0, False, 0, [['images/gokuui_inimigo-sheet0.png', 50, 0, 0, 64, 64]]]]]
+            free_battle = [[235.7, 103.2, 0, 484.5, 213.5, 0, 0, 1, 0, 0, 0], 0, 101, [], [], [0, 'MenuInicial_Botoes_Ingles', 0, 1]]
             project = [0] * 28
-            project[3] = [t229]
-            project[5] = [['Menu Inicial', 1084, 580, False, None, 0, [['MI_Menu Principal', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, [logo_inst, btn_inst]]]]]
+            project[3] = [t229, t0_cpu, t55_p1]
+            project[5] = [['Menu Inicial', 1084, 580, False, None, 0, [['MI_Menu Principal', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, [free_battle]]]]]
             project[6] = []
             project[26] = 'Z Legends 3'
 
@@ -162,15 +160,23 @@ class NativeModTest(unittest.TestCase):
             (root / 'c2runtime.js').write_text('var r={};', encoding='utf-8')
             report = native_mod.apply_native_mods(root, placed_frames=[])
             self.assertTrue(report['menu_logo']['patched'])
-            self.assertEqual(len(report['menu_logo']['targets']), 2)
-            self.assertTrue(report['c2runtime_patch']['patched'])
+            self.assertTrue(report['menu_logo']['free_battle_preserved'])
+            self.assertEqual(report['sheet_size_sync']['p1_frames_repointed'], 1)
 
             with Image.open(img_dir / 'hud_botoes_sprite-sheet0.png') as after:
-                # Button frame 0 untouched (still bright green!)
+                # FREE BATTLE button MUST stay 100% original green!
                 self.assertEqual(after.getpixel((50, 40)), (0, 200, 0, 255))
-                # Both PT and EN logo rects replaced with transparent Modded Legends 3 logo!
-                self.assertEqual(after.getpixel((210, 1))[3], 0)
-                self.assertEqual(after.getpixel((500, 1))[3], 0)
+
+            out = json.loads((root / 'data.js').read_text(encoding='utf-8'))
+            # CPU t0 stays on vanilla inimigo sheet; Player 1 t55 repoints to modded ml3-p1 sheet!
+            self.assertEqual(out['project'][3][1][7][0][7][0][0], 'images/gokuui_inimigo-sheet0.png')
+            self.assertEqual(out['project'][3][2][7][0][7][0][0], 'images/ml3-p1/f1-m1/gokuui_inimigo-sheet0.png')
+            self.assertEqual(out['project'][3][2][7][0][7][0][1], 9)
+            # Dedicated t_ml3_logo sprite appended cleanly to MI_Menu Principal
+            self.assertEqual(out['project'][3][-1][0], 't_ml3_logo')
+            menu_insts = out['project'][5][0][6][0][14]
+            self.assertEqual(len(menu_insts), 2)
+            self.assertEqual(menu_insts[-1][1], 3)
 
 
 if __name__ == '__main__':

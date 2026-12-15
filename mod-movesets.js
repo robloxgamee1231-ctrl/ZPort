@@ -24,8 +24,17 @@
   let fxPromise = null;
   let lastAnimName = '';
   let timeSkipTimer = 0;
-  let activeChain = null; // { timer, parts, index, profileId, typeName }
-  const spawnedFx = [];   // [{ inst, timer }]
+  let activeChain = null; // { timer, parts, index, profileId, typeName, currentAnim, holdUntil }
+  const spawnedFx = [];   // [{ inst, timer, vx, bornAt, lifeMs }]
+  let fxLoopTimer = 0;
+
+  function resolveActiveProfile(runtime) {
+    const skins = window.ZLFanSkins;
+    if (!skins) return null;
+    if (typeof skins.getEffectiveProfile === 'function') return skins.getEffectiveProfile(runtime);
+    const st = skins.status?.();
+    return st?.effectiveProfile || st?.profile || null;
+  }
 
   const cooldowns = { E: 0, R: 0, T: 0 };
   const CD_MS = { E: 2800, R: 4200, T: 7800 };
@@ -295,29 +304,50 @@
     cancelActiveChain();
     const parts = Array.isArray(chain?.parts) && chain.parts.length ? chain.parts : [];
     if (!p1 || !parts.length) return false;
-    const state = { timer: 0, parts, index: 0, profileId: profile.id, typeName: p1.type?.name || '' };
+    const state = { timer: 0, parts, index: 0, profileId: profile.id, typeName: p1.type?.name || '', currentAnim: '', holdUntil: 0 };
     activeChain = state;
 
     const runStep = () => {
       if (activeChain !== state) return;
       const rt = window.cr_getC2Runtime?.();
       if (!rt || rt.running_layout?.name !== BATTLE_LAYOUT) { cancelActiveChain(); return; }
-      const curProf = window.ZLFanSkins?.status?.()?.profile;
+      const curProf = resolveActiveProfile(rt);
       if (!curProf || curProf.id !== state.profileId) { cancelActiveChain(); return; }
       const inst = findPlayerInst(rt, curProf);
       if (!inst) { cancelActiveChain(); return; }
       const [animName, frames, speed] = state.parts[state.index];
+      const durMs = Math.max(180, Math.min(900, Math.round((Number(frames || 6) / Math.max(1, Number(speed || 12))) * 1000)));
+      state.currentAnim = animName;
+      state.holdUntil = Date.now() + durMs;
       playRealAnim(inst, animName);
       state.index++;
       if (state.index < state.parts.length) {
-        const durMs = Math.max(110, Math.min(900, Math.round((Number(frames || 6) / Math.max(1, Number(speed || 12))) * 1000)));
         state.timer = setTimeout(runStep, durMs);
       } else {
-        activeChain = null;
+        state.timer = setTimeout(() => { if (activeChain === state) activeChain = null; }, durMs);
       }
     };
     runStep();
     return true;
+  }
+
+  function stepSpawnedFx() {
+    if (!spawnedFx.length) return;
+    const rt = window.cr_getC2Runtime?.();
+    const now = Date.now();
+    for (let i = spawnedFx.length - 1; i >= 0; i--) {
+      const rec = spawnedFx[i];
+      if (!rec || !rec.inst) { spawnedFx.splice(i, 1); continue; }
+      const elapsed = now - (rec.bornAt || now);
+      if (rec.vx && typeof rec.inst.x === 'number') {
+        rec.inst.x += rec.vx;
+        rec.inst.set_bbox_changed?.();
+      }
+      if (rec.lifeMs && elapsed >= rec.lifeMs * 0.65 && typeof rec.inst.opacity === 'number') {
+        rec.inst.opacity = Math.max(0.15, 1 - (elapsed - rec.lifeMs * 0.65) / (rec.lifeMs * 0.35));
+      }
+      if (rt) rt.redraw = true;
+    }
   }
 
   function destroyFxEntry(runtime, entry) {
@@ -398,6 +428,9 @@
       }
       if (!inst) continue;
       inst._zlModOwner = profile.id;
+      inst.visible = true;
+      inst.opacity = 1;
+      const isAura = !!(cand.anim && /aura/i.test(cand.anim));
       if (typeof inst.width === 'number' && facing < 0 && inst.width > 0) inst.width = -inst.width;
       if (isUlt && typeof inst.width === 'number' && typeof inst.height === 'number') {
         inst.width *= 1.18;
@@ -405,8 +438,8 @@
       }
       inst.set_bbox_changed?.();
       if (cand.anim) playRealAnim(inst, cand.anim);
-      const lifeMs = isUlt ? 950 : 620;
-      const rec = { inst, timer: 0 };
+      const lifeMs = isUlt ? 1050 : 720;
+      const rec = { inst, timer: 0, vx: isAura ? 0 : facing * (isUlt ? 13 : 10), bornAt: Date.now(), lifeMs };
       rec.timer = setTimeout(() => {
         const idx = spawnedFx.indexOf(rec);
         if (idx >= 0) spawnedFx.splice(idx, 1);
@@ -416,6 +449,7 @@
       spawnedFx.push(rec);
       spawnedCount++;
     }
+    if (spawnedCount > 0 && runtime) runtime.redraw = true;
     return spawnedCount;
   }
 
@@ -442,12 +476,23 @@
     }
   }
 
+  function fireNativeCombatTap(code) {
+    try {
+      const ctrl = window.ZLControls;
+      if (!ctrl || typeof ctrl.keyDown !== 'function') return;
+      ctrl.keyDown(code);
+      if (typeof setTimeout === 'function' && typeof ctrl.keyUp === 'function') {
+        setTimeout(() => { try { ctrl.keyUp(code); } catch (_) {} }, 90);
+      }
+    } catch (_) {}
+  }
+
   function triggerSignature(slot) {
     const key = String(slot || '').toUpperCase();
     if (!Object.prototype.hasOwnProperty.call(cooldowns, key)) return false;
     const runtime = window.cr_getC2Runtime?.();
     if (!runtime || runtime.running_layout?.name !== BATTLE_LAYOUT) return false;
-    const profile = window.ZLFanSkins?.status?.()?.profile;
+    const profile = resolveActiveProfile(runtime);
     if (!profile || profile.id === 'original' || !profile.formIdx) return false;
     if (getGlobalNum(runtime, 'INTRO_DOS_PERSONAGENS') === 1 || getGlobalNum(runtime, 'INTRO_DE_VITORIA_DOS_PERSONAGENS') === 1) return false;
 
@@ -461,12 +506,14 @@
     const fxTypes = ms.realChains.fighterFxTypes;
 
     if (key === 'E') {
+      fireNativeCombatTap('KeyK');
       if (p1 && ms.realChains.sig1) startAnimChain(runtime, p1, ms.realChains.sig1, profile);
       spawnMoveFxAssets(runtime, p1, profile, ms.realChains.sig1?.assets || ['beam'], fxTypes, false);
       nudgePlayerForward(runtime, profile, arch.id === 'slash' ? 68 : 48);
       applyGlobalScale(runtime, 'Kamehameha_Dano', ms.beamDmg * 1.15);
       applyGlobalScale(runtime, 'Kamehameha_Empurrar', ms.beamPush * 1.12);
     } else if (key === 'R') {
+      fireNativeCombatTap('KeyL');
       if (p1 && ms.realChains.sig2) startAnimChain(runtime, p1, ms.realChains.sig2, profile);
       spawnMoveFxAssets(runtime, p1, profile, ms.realChains.sig2?.assets || ['aura', 'lightning'], fxTypes, false);
       if (arch.id === 'timeskip') {
@@ -487,6 +534,7 @@
       }
       applyGlobalScale(runtime, 'EsferaDeKiGigante_Dano', ms.sphereDmg * 1.18);
     } else if (key === 'T') {
+      fireNativeCombatTap('KeyP');
       if (p1 && ms.realChains.ult) startAnimChain(runtime, p1, ms.realChains.ult, profile);
       spawnMoveFxAssets(runtime, p1, profile, [...(ms.realChains.ult?.assets || ['beam', 'explosion']), 'aura'], fxTypes, true);
       applyGlobalScale(runtime, 'Kamehameha_Dano', ms.beamDmg * ms.ultimateMult);
@@ -506,7 +554,8 @@
       if (runtime && savedGlobals.size) restoreGlobals(runtime);
       return;
     }
-    const profile = window.ZLFanSkins?.status?.()?.profile;
+    stepSpawnedFx();
+    const profile = resolveActiveProfile(runtime);
     if (!profile || profile.id === 'original') {
       cancelActiveChain();
       if (spawnedFx.length) clearSpawnedFx(runtime);
@@ -515,6 +564,14 @@
     }
     const spriteInst = findPlayerInst(runtime, profile);
     if (!spriteInst || !profile.types?.includes(spriteInst.type?.name)) return;
+
+    // Re-assert active signature chain animation if Construct 2's idle event resets it mid-move!
+    if (activeChain && activeChain.currentAnim && Date.now() < activeChain.holdUntil) {
+      const curName = spriteInst.cur_animation?.name || '';
+      if (curName !== activeChain.currentAnim && /^(idle|parado|stand|respir)/i.test(curName)) {
+        playRealAnim(spriteInst, activeChain.currentAnim);
+      }
+    }
 
     const ms = buildMovesetFromProfile(profile);
     if (!ms) return;
@@ -587,7 +644,10 @@
   if (typeof window.addEventListener === 'function') window.addEventListener('keydown', onKeyDown, true);
   loadMoveManifest();
   loadFxCatalog();
-  if (typeof setInterval === 'function') setInterval(() => { try { tick(); } catch (_) {} }, 90);
+  if (typeof setInterval === 'function') {
+    setInterval(() => { try { tick(); } catch (_) {} }, 90);
+    fxLoopTimer = setInterval(() => { try { stepSpawnedFx(); } catch (_) {} }, 33);
+  }
 
   window.ZLModMovesets = {
     classifyMove,
