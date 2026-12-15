@@ -1,50 +1,8 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Z Legends 3</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<style>
-html,body{background:#000;color:#fff;margin:0;padding:0;overflow:hidden;touch-action:none;font:14px system-ui,-apple-system,sans-serif}
-canvas{touch-action:none}
-canvas.pixelated{image-rendering:-moz-crisp-edges;image-rendering:crisp-edges;image-rendering:pixelated}
-#status{
-  position:fixed;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;
-  background:
-    radial-gradient(520px 320px at 38% 42%,rgba(110,242,255,.16),transparent 70%),
-    radial-gradient(460px 280px at 64% 58%,rgba(196,68,255,.14),transparent 72%),
-    radial-gradient(620px 420px at 50% 50%,#0b1629,#03060d 78%);
-}
-#status[hidden]{display:none}
-.zl-load-card{
-  width:min(380px,88vw);padding:26px 26px 22px;border-radius:16px;text-align:center;
-  background:rgba(10,19,36,.88);
-  border:1px solid rgba(130,204,255,.32);
-  box-shadow:0 24px 60px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.08);
-  backdrop-filter:blur(10px);
-}
-.zl-load-brand{
-  display:inline-block;font-size:10px;font-weight:850;letter-spacing:.18em;text-transform:uppercase;
-  padding:4px 10px;border-radius:999px;margin-bottom:10px;
-  background:linear-gradient(90deg,#6ef2ff,#ffd84c);color:#061120;
-}
-.zl-load-title{font-size:24px;font-weight:900;letter-spacing:.02em;margin:0 0 6px;color:#fff}
-#status-text{font-size:12.5px;color:#b2cbe6;line-height:1.45;margin:0 0 16px}
-.zl-load-bar{
-  width:100%;height:8px;border-radius:999px;overflow:hidden;
-  background:rgba(255,255,255,.09);border:1px solid rgba(126,178,236,.24);
-}
-#zl-load-fill{
-  height:100%;width:28%;border-radius:999px;
-  background:linear-gradient(90deg,#6ef2ff,#eaf4ff,#c444ff,#ffd84c);
-  background-size:240% 100%;
-  box-shadow:0 0 14px rgba(110,242,255,.55);
-  transition:width .25s ease;
-  animation:zl-shimmer 2.2s linear infinite;
-}
-#status.is-error .zl-load-card{border-color:rgba(255,96,120,.58)}
-#status.is-error #zl-load-fill{background:linear-gradient(90deg,#ff4f6c,#ff9a76);width:100%!important;animation:none}
-.zl-load-sub{margin-top:12px;font-size:10.5px;color:#7895b5;letter-spacing:.04em}
-@keyframes zl-shimmer{0%{background-position:0% 0}100%{background-position:240% 0}}
-</style>
+<style>html,body{background:#000;color:#fff;margin:0;padding:0;overflow:hidden;touch-action:none;font:14px system-ui,sans-serif}canvas{touch-action:none}canvas.pixelated{image-rendering:-moz-crisp-edges;image-rendering:crisp-edges;image-rendering:pixelated}#status{position:fixed;z-index:5;top:10px;left:10px;background:rgba(12,24,44,0.92);border:1px solid rgba(110,242,255,0.45);padding:9px 14px;border-radius:8px;box-shadow:0 6px 22px rgba(0,0,0,0.5)}#status[hidden]{display:none}</style>
 </head><body><div id="fb-root"></div><div id="c2canvasdiv"><canvas id="c2canvas" width="1084" height="580">This game requires an HTML5 canvas.</canvas></div>
-<div id="status" role="status"><div class="zl-load-card"><span class="zl-load-brand">45 × 3 Overdrive Mods</span><div class="zl-load-title">Z Legends 3</div><div id="status-text">Loading Z Legends 3…</div><div class="zl-load-bar"><div id="zl-load-fill"></div></div><div class="zl-load-sub">Made &amp; ported by ndx · Press F / Tab in Select for mods</div></div></div>
+<div id="status" role="status">Loading Z Legends 3…</div>
 <script src="jquery-3.4.1.min.js"></script><script src="low-memory.js"></script><script src="c2runtime.js"></script><script src="resolution.js"></script><script src="pixel-fx.js"></script><script src="fusion-intro.js"></script><script src="fan-skins.js"></script><script src="game-mod.js"></script><script src="mod-movesets.js"></script><script src="in-game-select.js"></script><script src="game-setup.js"></script><script src="pc-controls.js"></script><script src="browser.js"></script>
 </body></html>
