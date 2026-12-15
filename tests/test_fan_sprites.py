@@ -329,7 +329,9 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
                     ['Idle', 10, True, 1, 0, False, 0, [['images/vegettossjblue_inimigo-sheet0.png', 0, 0, 0, 54, 60]]],
                 ]],
                 ['t267', 9, 0, 0, 0, 0, 0, [
-                    ['GogetaBlue_Ultimate', 10, False, 1, 0, False, 0, [['images/cutscenes_sprite-sheet0.png', 0, 0, 0, 64, 64]]],
+                    ['GogetaBlue_Pt1', 10, False, 1, 0, False, 0, [['images/cutscenes_sprite-sheet0.png', 0, 0, 0, 64, 45]]],
+                    ['GogetaBlue_Final', 10, False, 1, 0, False, 0, [['images/cutscenes_sprite-sheet0.png', 0, 64, 0, 64, 45]]],
+                    ['GogetaBlue_Ultimate', 10, False, 1, 0, False, 0, [['images/cutscenes_sprite-sheet0.png', 0, 0, 45, 64, 19]]],
                 ]],
             ]
             (root / 'data.js').write_text(json.dumps(data_doc), encoding='utf-8')
@@ -351,12 +353,23 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
             with Image.open(img_dir / 'gogetassjblue_inimigo-sheet0.png') as orig:
                 self.assertEqual(orig.getpixel((20, 90)), (255, 0, 0, 255))
 
-            # Pre-bake spotlight t267 cutscene sheet
+            # Pre-bake spotlight t267 cutscene sheet AND replace GogetaBlue_Pt1..Final intro cutscenes!
             cut_map, cut_stats = fan_sprites._bake_spotlight_cutscenes(root, img_dir / 'ml3-p1', mod_data.build_roster_dict())
             self.assertIn('f2-m1', cut_map)
             self.assertIn('images/cutscenes_sprite-sheet0.png', cut_map['f2-m1'])
             self.assertTrue((p1_f2m1 / 'cutscenes_sprite-sheet0.png').is_file())
             self.assertGreaterEqual(cut_stats['baked_sheets'], 1)
+
+            cs_stats = fan_sprites._bake_gogito_cutscenes_into_sheets(root, img_dir / 'ml3-p1', cut_map)
+            self.assertEqual(cs_stats['patched_cells'], 2)
+            self.assertEqual(cs_stats['sheets_touched'], 1)
+            with Image.open(p1_f2m1 / 'cutscenes_sprite-sheet0.png') as cimg:
+                # Pt1 background left should be cyan-tinted anime sky, right should be gold/navy!
+                px_l = cimg.getpixel((2, 2))
+                px_r = cimg.getpixel((61, 2))
+                self.assertGreater(px_l[2], px_l[0], f'Left Pt1 sky should skew cool cyan/blue, got {px_l}')
+                self.assertGreater(px_r[0], px_l[0], f'Right Pt1 sky should warm toward gold, got {px_r}')
+                self.assertIsNotNone(cimg.crop((64, 0, 128, 45)).getbbox())
 
 
 if __name__ == '__main__':

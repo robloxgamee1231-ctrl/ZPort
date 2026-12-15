@@ -578,6 +578,24 @@
       img.onerror = () => { rec.failed = true; };
       img.src = url;
     }
+    const cutMap = bakedCutscenesMap[profile.id];
+    if (cutMap) {
+      for (const targetRel of Object.values(cutMap)) {
+        if (!targetRel || bakedTexCache.has(targetRel)) continue;
+        const img = new Image();
+        const url = cacheBust(targetRel);
+        const rec = { img, source: img, ready: false, texture: null, failed: false, standalone: false, url };
+        bakedTexCache.set(targetRel, rec);
+        img.onload = () => {
+          if (rec.failed) return;
+          rec.ready = true;
+          const rt = window.cr_getC2Runtime?.();
+          if (rt) rt.redraw = true;
+        };
+        img.onerror = () => { rec.failed = true; };
+        img.src = url;
+      }
+    }
   }
 
   function isPlayerAuraOrEffect(instance, profile) {
@@ -640,6 +658,11 @@
       const baked = getBakedSheetEntry(instance, frame.texture_file, String(profile.formIdx));
       if (baked?.nativeBaked) return null;
       if (baked) return baked;
+      if (profile.id === 'f2-m1' && isBattleFighter && /^Intro_Pt\d+$/i.test(instance?.cur_animation?.name || '')) {
+        const targetRel = bakedSheetsMap[frame.texture_file]?.[String(profile.formIdx)];
+        const pending = targetRel && targetRel !== frame.texture_file ? bakedTexCache.get(targetRel) : null;
+        if (pending && !pending.ready && !pending.failed) return { skipDraw: true };
+      }
     }
 
     const srcImg = frame.texture_img;
@@ -702,7 +725,8 @@
         img.src = url;
       }
       if (bent?.ready) return bent;
-      if (bent && !bent.failed) return null;
+      // Hold off flashing raw vanilla Goku/Vegeta intro cutscene while pre-baked GOGITO cutscene finishes loading!
+      if (bent && !bent.failed) return { skipDraw: true };
     }
     const srcImg = frame.texture_img;
     if (srcImg.complete === false || !(srcImg.naturalWidth || srcImg.width)) return null;
@@ -794,6 +818,7 @@
     if (glLost || !glw || !this?.curFrame || !this?.runtime) return drawGL.call(this, glw);
     const entry = resolveEntry(this);
     if (!entry) return drawGL.call(this, glw);
+    if (entry.skipDraw) return;
     if (entry.borrowFrame) {
       const oldFrame = this.curFrame;
       this.curFrame = entry.borrowFrame;
@@ -830,6 +855,7 @@
     if (!ctx || !this?.curFrame || !this?.runtime) return draw2d.call(this, ctx);
     const entry = resolveEntry(this);
     if (!entry) return draw2d.call(this, ctx);
+    if (entry.skipDraw) return;
     if (entry.borrowFrame) {
       const oldFrame = this.curFrame;
       this.curFrame = entry.borrowFrame;
