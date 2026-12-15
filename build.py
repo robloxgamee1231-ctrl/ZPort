@@ -176,6 +176,8 @@ def main():
                 'project_title': native_mod_report.get('project_title', {}),
                 'menu_logo': native_mod_report.get('menu_logo', {}),
                 'c2runtime_patch': native_mod_report.get('c2runtime_patch', {}),
+                'baked_sheets': native_mod_report.get('baked_sheets', {}),
+                'sheet_size_sync': native_mod_report.get('sheet_size_sync', {}),
                 'hud_faceset': native_mod_report['hud_faceset'],
                 'english_default': native_mod_report['english_default'],
                 'overdrive_globals': native_mod_report['overdrive_globals'],

@@ -645,6 +645,39 @@ def _patch_c2runtime(root: Path) -> dict:
     return {'patched': replacements > 0, 'replacements': replacements}
 
 
+def _sync_modified_sheet_sizes(types_arr: list, root: Path) -> dict:
+    """Update Construct 2 data.js frame byte sizes for every overwritten PNG sheet in images/."""
+    size_cache: dict[str, int] = {}
+    updated_frames = 0
+    roster_path = root / 'mod-roster.json'
+    overwritten = set()
+    if roster_path.is_file():
+        try:
+            rj = json.loads(roster_path.read_text(encoding='utf-8'))
+            overwritten = set(rj.get('bakedStats', {}).get('overwritten_files', []))
+        except Exception:
+            pass
+    overwritten.add('images/personagem_select_sprite-sheet0.png')
+    for rel in overwritten:
+        p = root / rel
+        if p.is_file():
+            size_cache[rel] = p.stat().st_size
+
+    for t in types_arr:
+        if not isinstance(t, list) or len(t) < 8 or not isinstance(t[7], list):
+            continue
+        for anim in t[7]:
+            if not isinstance(anim, list) or len(anim) < 8 or not isinstance(anim[7], list):
+                continue
+            for fr in anim[7]:
+                if isinstance(fr, list) and len(fr) >= 2 and isinstance(fr[0], str) and fr[0] in size_cache:
+                    new_sz = size_cache[fr[0]]
+                    if fr[1] != new_sz:
+                        fr[1] = new_sz
+                        updated_frames += 1
+    return {'sheets_tracked': len(size_cache), 'frames_updated': updated_frames}
+
+
 def apply_native_mods(root: Path, placed_frames: list[dict] | None = None) -> dict:
     data_path = root / 'data.js'
     with data_path.open(encoding='utf-8-sig') as f:
@@ -657,10 +690,19 @@ def apply_native_mods(root: Path, placed_frames: list[dict] | None = None) -> di
     eng_info = _patch_english_default(project)
     od_info = _patch_overdrive_globals(project)
     native_select_extra, hud_faceset_info = _patch_t240_and_t247(types_arr, root, placed_frames)
+    sheet_sync_info = _sync_modified_sheet_sizes(types_arr, root)
     menu_logo_info, _ = _patch_main_menu_logo_and_inspect(project, root)
     c2_info = _patch_c2runtime(root)
     fx_catalog, fighter_fx_types = _build_fx_catalog(types_arr, roster)
     manifest = _build_move_manifest(types_arr, roster, fighter_fx_types)
+
+    baked_stats = {}
+    roster_path = root / 'mod-roster.json'
+    if roster_path.is_file():
+        try:
+            baked_stats = json.loads(roster_path.read_text(encoding='utf-8')).get('bakedStats', {})
+        except Exception:
+            pass
 
     t240_frames = _count_frames(types_arr, 't240')
     preview_anims = _collect_preview_anims(types_arr)
@@ -675,6 +717,8 @@ def apply_native_mods(root: Path, placed_frames: list[dict] | None = None) -> di
         'project_title': title_info,
         'menu_logo': menu_logo_info,
         'c2runtime_patch': c2_info,
+        'baked_sheets': baked_stats,
+        'sheet_size_sync': sheet_sync_info,
         'layouts': layouts,
         'preview_anim_count': len(preview_anims),
         'preview_anims': preview_anims,
