@@ -93,7 +93,7 @@
   let bakedSheetsMap = {};
   const PRESETS = {};
 
-  let selected = 'original';
+  let selected = 'auto-m1';
   let activeProfile = null;
   let baseViewMode = false;
   let glLost = false;
@@ -459,7 +459,8 @@
   }
 
   function getModdedCutsceneEntry(instance) {
-    const profile = activeProfile;
+    if (baseViewMode) return null;
+    const profile = activeProfile || resolveAutoForm1(instance?.runtime, '', '');
     const frame = instance?.curFrame;
     if (!profile || !frame || !frame.texture_img) return null;
     if (instance?.type?.name !== 't267') return null;
@@ -636,9 +637,21 @@
     if (!t247 || !Array.isArray(t247.instances)) return;
     for (const inst of t247.instances) {
       if (!inst || (typeof inst.x === 'number' && inst.x >= 542)) continue;
-      if (!profile || !profile.formIdx || !profile.hudFrame) continue;
       const frames = inst.cur_animation?.frames;
-      if (!Array.isArray(frames) || !frames[profile.hudFrame]) continue;
+      if (!Array.isArray(frames)) continue;
+      if (baseViewMode) {
+        const cf = Number(inst.cur_frame || 0);
+        const fid = (cf >= 0 && cf < 45) ? (cf + 1) : (Number(runtime.all_global_vars?.find(v => v && v.name === 'Jogador')?.data || 0));
+        const bIdx = Number(rosterByFighterId.get(fid)?.baseHudFrame || 0);
+        if (bIdx > 0 && frames[bIdx] && inst.cur_frame !== bIdx) {
+          inst.cur_frame = bIdx;
+          inst.curFrame = frames[bIdx];
+          runtime.redraw = true;
+        }
+        continue;
+      }
+      if (!profile || !profile.formIdx || !profile.hudFrame) continue;
+      if (!frames[profile.hudFrame]) continue;
       if (inst.cur_frame !== profile.hudFrame && (inst.cur_frame === profile.fighterId - 1 || inst.cur_frame >= 45)) {
         inst.cur_frame = profile.hudFrame;
         inst.curFrame = frames[profile.hudFrame];
@@ -698,11 +711,12 @@
     restoreBehaviors();
     const runtime = window.cr_getC2Runtime?.();
     runWatchdog(runtime);
-    const profile = activeProfile;
-    updateNativeNameplate(runtime, profile);
-    syncNativeHudFaceset(runtime, profile);
+    const p1 = findPlayerInst(runtime, activeProfile);
+    const profile = activeProfile || (!baseViewMode && runtime ? resolveAutoForm1(runtime, p1?.type?.name || '', '') : null);
+    updateNativeNameplate(runtime, baseViewMode ? null : profile);
+    syncNativeHudFaceset(runtime, baseViewMode ? null : profile);
     if (!runtime || !profile || runtime.running_layout?.name !== BATTLE_LAYOUT) return;
-    const spriteInst = findPlayerInst(runtime, profile);
+    const spriteInst = p1 || findPlayerInst(runtime, profile);
     if (!spriteInst || !matchesType(profile, spriteInst.type?.name)) return;
     if (window.ZLModMovesets) return;
     if (profile.speed === 1 && profile.jump === 1) return;
@@ -766,6 +780,9 @@
     getRoster: () => rosterData,
     findPlayerInst,
     getFormsForFighter,
+    setAutoForm1() {
+      return applySelection('auto-m1', null);
+    },
     setForm(fighterId, formIdx) {
       const fid = Number(fighterId);
       const idx = Number(formIdx);
@@ -778,6 +795,7 @@
       return applySelection(key, normalizeProfile(preset));
     },
     set(name) {
+      if (name === 'auto-m1' || name === '' || name == null) return applySelection('auto-m1', null);
       const mapped = LEGACY_ALIASES[name] || name;
       const preset = PRESETS[mapped];
       if (!preset) return applySelection('original', null);
@@ -788,7 +806,11 @@
       if (!profile) return applySelection('original', null);
       return applySelection(profile.id, profile);
     },
-    matchesCutsceneAnim(animName) { return matchesCutsceneAnim(activeProfile, animName); },
+    matchesCutsceneAnim(animName) {
+      if (baseViewMode) return false;
+      const prof = activeProfile || resolveAutoForm1(window.cr_getC2Runtime?.(), '', '');
+      return matchesCutsceneAnim(prof, animName);
+    },
     getEffectiveProfile(runtime) {
       if (activeProfile) return activeProfile;
       if (baseViewMode) return null;

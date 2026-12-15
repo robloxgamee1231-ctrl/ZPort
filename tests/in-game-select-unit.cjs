@@ -33,7 +33,8 @@ const sandbox = {
       curProfile = null;
       return id;
     },
-    status: () => ({ profile: curProfile }),
+    status: () => ({ profile: curProfile, baseViewMode: false, effectiveProfile: curProfile }),
+    getEffectiveProfile: () => curProfile || { fighterId: 2, formIdx: 1 },
   },
 };
 sandbox.window = sandbox;
@@ -51,15 +52,14 @@ assert.equal(A[21], 'Zamasu');
 assert.equal(A[34], 'VegetaUltraEgo');
 assert.equal(A[39], 'GohanMistico');
 
+// Boot default is Form 1 (auto-m1), so FIRST KeyF immediately advances to Form 2!
 assert.equal(sandbox.ZLInGameSelect.handleKey('KeyF'), true);
-assert.deepEqual(calls[0], [2, 1]);
-assert.equal(sandbox.ZLInGameSelect.handleKey('KeyF'), true);
-assert.deepEqual(calls[1], [2, 2]);
+assert.deepEqual(calls[0], [2, 2]);
 assert.equal(sandbox.ZLInGameSelect.handleKey('Tab'), true);
-assert.deepEqual(calls[2], [2, 3]);
+assert.deepEqual(calls[1], [2, 3]);
 assert.equal(sandbox.ZLInGameSelect.handleKey('KeyF'), true);
-assert.deepEqual(calls[3], ['set', 'original']);
+assert.deepEqual(calls[2], ['set', 'original']);
 assert.equal(sandbox.ZLInGameSelect.handleKey('Digit3'), true);
-assert.deepEqual(calls[4], [2, 2]);
+assert.deepEqual(calls[3], [2, 2]);
 
 console.log('in-game-select-unit.cjs PASSED');
