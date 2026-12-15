@@ -516,7 +516,15 @@ def _patch_main_menu_logo_and_inspect(project: list, root: Path) -> tuple[dict, 
             new_inst[0][1] = 134.0
             new_inst[0][3] = 300.0
             new_inst[0][4] = round(300.0 * (lh / max(1.0, lw)), 1)
+            if len(new_inst[0]) > 5:
+                new_inst[0][5] = 0  # depth
+            if len(new_inst[0]) > 6:
+                new_inst[0][6] = 0  # angle
             new_inst[0][7] = 1  # full opacity
+            if len(new_inst[0]) > 8:
+                new_inst[0][8] = 0.5  # hotspot X matching frame[7]
+            if len(new_inst[0]) > 9:
+                new_inst[0][9] = 0.5  # hotspot Y matching frame[8]
             new_inst[1] = new_type_idx
             new_inst[2] = max_uid + 101
             new_inst[5] = [0, 'Default', 0, 1]

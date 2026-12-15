@@ -110,10 +110,19 @@ sandbox.ZLFanSkins.registerRoster({
   }],
 });
 
+assert.equal(sandbox.ZLFanSkins.status().selected, 'auto-m1');
+assert.equal(sandbox.ZLFanSkins.status().baseViewMode, false);
 assert.equal(sandbox.ZLFanSkins.setForm(2, 1), 'f2-m1');
 assert.equal(domOverlayCalls, 0);
 assert.equal(nameTextInst.text, 'GOGITO Fusion');
 assert.equal(sandbox.ZLFanSkins.setCrossover, undefined, 'Crossovers must be completely removed!');
+// Verify setAutoForm1() restores modded Form 1 default after explicit Vanilla Base switch
+assert.equal(sandbox.ZLFanSkins.set('original'), 'original');
+assert.equal(sandbox.ZLFanSkins.status().baseViewMode, true);
+assert.equal(sandbox.ZLFanSkins.setAutoForm1(), 'auto-m1');
+assert.equal(sandbox.ZLFanSkins.status().baseViewMode, false);
+assert.equal(sandbox.ZLFanSkins.getEffectiveProfile(runtime)?.id, 'f2-m1');
+assert.equal(sandbox.ZLFanSkins.setForm(2, 1), 'f2-m1');
 
 // 1) Active-frame sub-rect transform (64x64 inside 2048x2048 sheet -> standalone=true)
 const battleInst = {
