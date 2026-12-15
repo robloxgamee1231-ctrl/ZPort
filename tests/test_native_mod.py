@@ -122,16 +122,15 @@ class NativeModTest(unittest.TestCase):
             self.assertEqual(report['hud_faceset']['after_frames'], 180)
             self.assertEqual(report['mod_moves_fighters'], 45)
             self.assertEqual(report['fx_asset_types'], 3)
-            # Original characters' own movesets are patched directly inside data.js!
-            self.assertEqual(report['moveset_source_patch']['fighters_patched'], 45)
-            self.assertEqual(report['moveset_source_patch']['anims_tuned'], 45 * 7)
+            # Original characters' native animation timing, hitboxes, and intro sync stay 100% intact!
+            self.assertTrue(report['intro_timing_preserved'])
             patched_doc = json.loads(data_path.read_text(encoding='utf-8'))
             t56_after = next(t for t in patched_doc['project'][3] if isinstance(t, list) and t[0] == 't56')
             spd_map = {a[0]: a[1] for a in t56_after[7]}
-            self.assertAlmostEqual(spd_map['Attack_Light_1'], 11.8)
-            self.assertAlmostEqual(spd_map['Dash'], 12.2)
-            self.assertAlmostEqual(spd_map['Special_GodPunisher_Pt1'], 13.92)
-            self.assertAlmostEqual(spd_map['Ultimate_BigBangKamehameha_Final'], 11.2)
+            self.assertEqual(spd_map['Attack_Light_1'], 10)
+            self.assertEqual(spd_map['Dash'], 10)
+            self.assertEqual(spd_map['Special_GodPunisher_Pt1'], 12)
+            self.assertEqual(spd_map['Ultimate_BigBangKamehameha_Final'], 10)
             self.assertEqual(spd_map['StaticPose'], 0)
             self.assertEqual(spd_map['Idle'], 10)
 

@@ -221,7 +221,8 @@
         if (mpUlt) {
           const bits = [];
           if (preset.ultName) bits.push(`ULT: ${preset.ultName}`);
-          if (preset.id === 'f2-m1') bits.push('Native Gogeta + Vegito Intro');
+          if (preset.id === 'f2-m1' || preset.id === 'f3-m2') bits.push('Native Gogeta + Vegito Intro');
+          else if (preset.id === 'f45-m1') bits.push('Native SSJ5 Transform Cutscene');
           else if (customProfile) bits.push('Custom Filter Profile');
           else if (preset.archetype) bits.push(preset.archetype);
           mpUlt.textContent = bits.join(' · ');
@@ -249,7 +250,9 @@
     const statsText = parts.length ? ` (${parts.join(', ')})` : '';
     const kind = customProfile ? 'Custom filter profile built from' : 'Real Z Legends 3 pixel-art form of';
     const ultTxt = preset.ultName ? ` · ULT: ${preset.ultName}` : '';
-    const introTxt = preset.id === 'f2-m1' ? ' · Source-baked Gogeta + Vegito intro & GOGITO cutscenes!' : '';
+    const introTxt = (preset.id === 'f2-m1' || preset.id === 'f3-m2')
+      ? ' · Source-baked Gogeta + Vegito intro & GOGITO cutscenes!'
+      : (preset.id === 'f45-m1' ? ' · Source-baked SSJ5 Goku GT transform intro cutscene!' : '');
     modHelp.textContent = `${kind} ${preset.baseLabel || 'the base fighter'} — click ${preset.baseLabel || 'that fighter'} in Character Select to equip ${preset.name}${ultTxt}${introTxt}${statsText}.`;
   }
 
