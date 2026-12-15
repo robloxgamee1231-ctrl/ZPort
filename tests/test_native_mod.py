@@ -326,6 +326,31 @@ console.log('LOADER_BEHAVIOR_OK');
                 self.assertEqual(proc2.returncode, 0, proc2.stdout + proc2.stderr)
                 self.assertIn('LOADER_BEHAVIOR_OK', proc2.stdout)
 
+    def test_ensure_intros_enabled_handles_any_sheet_and_value_type(self):
+        # Nested var with int 1 in non-standard sheet & node kind
+        proj_int = [0] * 7
+        proj_int[6] = [['Global Sheet', [[9, 'Pular_Introducoes', 0, 1]]]]
+        res_int = native_mod._ensure_intros_enabled(proj_int)
+        self.assertTrue(res_int['found'])
+        self.assertTrue(res_int['patched'])
+        self.assertEqual(proj_int[6][0][1][0][3], 0)
+
+        # Bool True
+        proj_bool = [0] * 7
+        proj_bool[6] = [['VARIAVEIS', [[1, 'Pular_Introducoes', 0, True]]]]
+        res_bool = native_mod._ensure_intros_enabled(proj_bool)
+        self.assertTrue(res_bool['found'])
+        self.assertTrue(res_bool['patched'])
+        self.assertIs(proj_bool[6][0][1][0][3], False)
+
+        # String '1'
+        proj_str = [0] * 7
+        proj_str[6] = [['Battle', [[2, 'Pular_Introducoes', 0, '1']]]]
+        res_str = native_mod._ensure_intros_enabled(proj_str)
+        self.assertTrue(res_str['found'])
+        self.assertTrue(res_str['patched'])
+        self.assertEqual(proj_str[6][0][1][0][3], '0')
+
 
 if __name__ == '__main__':
     unittest.main()

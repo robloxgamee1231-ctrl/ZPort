@@ -37,7 +37,7 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
     def test_roster_covers_all_45_fighters_with_hair_and_4zone_palettes(self):
         roster = mod_data.build_roster_dict()
         self.assertEqual(roster['fighterCount'], 45)
-        self.assertEqual(roster['formCount'], 135)
+        self.assertEqual(roster['formCount'], 153)
         for pkey, pal in roster['palettes'].items():
             self.assertIn('hair', pal, f'{pkey} missing hair ramp')
             self.assertIn('gi', pal, f'{pkey} missing gi ramp')
@@ -49,14 +49,18 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
             self.assertNotIn(f['fighterId'], seen_fids)
             seen_fids.add(f['fighterId'])
             self.assertIn(f['baseHair'], ('silver', 'blue', 'red', 'white', 'gold', 'black', 'green', 'purple', 'pink', 'bald'))
-            self.assertEqual(len(f['forms']), 3)
+            self.assertGreaterEqual(len(f['forms']), 3)
             self.assertTrue(len(f['cutscenePrefixes']) >= 1)
             for fm in f['forms']:
                 self.assertNotIn(fm['id'], seen_ids)
                 seen_ids.add(fm['id'])
                 self.assertIn(fm['paletteMode'], mod_data.PALETTE_MODES)
         self.assertEqual(len(seen_fids), 45)
-        self.assertEqual(len(seen_ids), 135)
+        self.assertEqual(len(seen_ids), 153)
+        self.assertIn('f2-m4', seen_ids)
+        self.assertIn('f3-m4', seen_ids)
+        self.assertIn('f1-m4', seen_ids)
+        self.assertIn('f45-m4', seen_ids)
 
     def test_hair_only_remapper_leaves_body_gi_trim_and_skin_untouched(self):
         tile = Image.new('RGBA', (40, 56), (0, 0, 0, 0))
@@ -106,10 +110,10 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
 
             counts, placed = fan_sprites.build_fan_sprites(root)
             self.assertEqual(len(counts), 45)
-            # Per-fighter opt-in: ONLY the 135 modded portraits (46..180) are stamped — slots 1..45 stay vanilla!
-            self.assertEqual(len(placed), 135)
+            # Per-fighter opt-in: all 153 modded portraits (46..198) stamped — slots 1..45 stay vanilla!
+            self.assertEqual(len(placed), 153)
             self.assertEqual(placed[0]['frame'], 46)
-            self.assertEqual(placed[-1]['frame'], 180)
+            self.assertEqual(placed[-1]['frame'], 198)
 
             # ALL original game PNG sheets (jogador AND inimigo) MUST remain 100% vanilla!
             with Image.open(goku_path) as after_goku:
@@ -140,15 +144,15 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
 
             manifest = json.loads((root / 'mod-roster.json').read_text(encoding='utf-8'))
             self.assertEqual(manifest['fighterCount'], 45)
-            self.assertEqual(manifest['formCount'], 135)
+            self.assertEqual(manifest['formCount'], 153)
             self.assertEqual(manifest['fighters'][0]['forms'][0]['atlasFrame'], 46)
             self.assertEqual(manifest['fighters'][0]['forms'][0]['hudFrame'], 45)
             self.assertEqual(manifest['bakedStats']['form1_overwritten'], 0)
             self.assertTrue(manifest['bakedStats']['original_sheets_untouched'])
-            self.assertEqual(manifest['bakedStats']['alt_sheets'], 9)
-            # Verify the 5 hand-crafted pixel-art portraits were tagged customArt=True
+            self.assertEqual(manifest['bakedStats']['alt_sheets'], 14)
+            # Verify all 7 hand-crafted pixel-art portraits (including SSJ5 Goku GT 45-1 & SSJ5 GOGITO 2-4) were tagged customArt=True
             custom_ids = [fm['id'] for f in manifest['fighters'] for fm in f['forms'] if fm.get('customArt')]
-            self.assertEqual(sorted(custom_ids), ['f1-m1', 'f15-m1', 'f2-m1', 'f3-m1', 'f35-m1'])
+            self.assertEqual(sorted(custom_ids), ['f1-m1', 'f15-m1', 'f2-m1', 'f2-m4', 'f3-m1', 'f35-m1', 'f45-m1'])
 
             # Verify Modded Legends 3 logo is NOT installed and crossovers are gone
             self.assertFalse((img_dir / 'modded_legends_3_logo.png').exists())
@@ -158,14 +162,14 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
                 self.assertEqual(after.size, (1024, 1024))
                 # Default slot 1 MUST remain identical to the original vanilla atlas!
                 cx1, cy1 = fan_sprites.portrait_cell_pos(1)
-                self.assertEqual(list(after.crop((cx1, cy1, cx1 + 40, cy1 + 56)).getdata()),
-                                 list(atlas.crop((cx1, cy1, cx1 + 40, cy1 + 56)).getdata()))
-                for cell in (46, 49, 180):
+                self.assertEqual(after.crop((cx1, cy1, cx1 + 40, cy1 + 56)).tobytes(),
+                                 atlas.crop((cx1, cy1, cx1 + 40, cy1 + 56)).tobytes())
+                for cell in (46, 49, 180, 198):
                     cx, cy = fan_sprites.portrait_cell_pos(cell)
                     crop = after.crop((cx, cy, cx + 40, cy + 56))
                     self.assertIsNotNone(crop.getbbox(), f'Atlas cell {cell} must have stamped pixels')
 
-            self.assertEqual(len(list((root / 'mod-portraits').glob('*.png'))), 45 * 4)
+            self.assertEqual(len(list((root / 'mod-portraits').glob('*.png'))), 45 + 153)
 
     def test_hair_and_eye_only_visual_quality_guards(self):
         # 1) Vegito Blue portrait keeps blue outer gi AND orange inner shirt 100% untouched,
@@ -489,6 +493,35 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
                 self.assertIsNotNone(c1.crop((0, 0, 160, 90)).getbbox())
             with Image.open(p1_root / 'f4-m2' / 'cutscenes_sprite-sheet1.png') as c4:
                 self.assertIsNotNone(c4.crop((320, 0, 480, 90)).getbbox())
+
+    def test_all_modded_cutscene_types_and_ssj5_assets(self):
+        # Verify hand-crafted SSJ5 Goku GT & SSJ5 GOGITO art assets exist at exact dimensions
+        repo = Path(__file__).resolve().parent.parent
+        for rel, size in (
+            ('assets/mod-art/portraits/45-1.png', (40, 56)),
+            ('assets/mod-art/portraits/2-4.png', (40, 56)),
+            ('assets/mod-art/cutscenes/ssj5_gokugt_charge.png', (160, 90)),
+            ('assets/mod-art/cutscenes/ssj5_gokugt_splash.png', (160, 90)),
+            ('assets/mod-art/cutscenes/ssj5_gogito_splash.png', (160, 90)),
+        ):
+            p = repo / rel
+            self.assertTrue(p.is_file(), f'Missing art asset: {rel}')
+            with Image.open(p) as im:
+                self.assertEqual(im.size, size, f'{rel} wrong size {im.size}')
+        # Verify _is_start_cutscene_anim now replaces Victory, WinPose, Ultimate, bare GokuUi, VegetaEgo_Intro
+        self.assertTrue(fan_sprites._is_start_cutscene_anim('GokuUi', ('GokuUi', 'GokuMUI')))
+        self.assertTrue(fan_sprites._is_start_cutscene_anim('GokuUi_Ultimate', ('GokuUi', 'GokuMUI')))
+        self.assertTrue(fan_sprites._is_start_cutscene_anim('GogetaBlue_WinPose', ('GogetaBlue_',)))
+        self.assertTrue(fan_sprites._is_start_cutscene_anim('VegettoBlue_Vitoria_Pt1', ('VegettoBlue_',)))
+        self.assertTrue(fan_sprites._is_start_cutscene_anim('VegetaEgo_Intro', ('VegetaEgo_', 'VegetaEgo')))
+        self.assertFalse(fan_sprites._is_start_cutscene_anim('Freeza_Vitoria', ('GokuUi',)))
+        # Verify SSJ5 Goku GT renderer uses real charge + splash pixel art
+        dummy = Image.new('RGBA', (48, 60), (200, 200, 200, 255))
+        f_pt1 = fan_sprites._render_ssj5_cutscene_frame(160, 90, 'GokuGT_Intro_Pt1', 0.5, dummy, dummy)
+        f_fin = fan_sprites._render_ssj5_cutscene_frame(160, 90, 'GokuGT_Intro_Final', 0.85, dummy, dummy)
+        self.assertEqual(f_pt1.size, (160, 90))
+        self.assertEqual(f_fin.size, (160, 90))
+        self.assertNotEqual(f_pt1.tobytes(), f_fin.tobytes())
 
 
 if __name__ == '__main__':

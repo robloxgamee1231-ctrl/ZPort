@@ -81,7 +81,7 @@
     if (!skins) return false;
     const fid = Number(fighterId);
     const idx = Number(formIdx);
-    const key = idx >= 1 && idx <= 3 ? skins.setForm(fid, idx) : skins.set('original');
+    const key = idx >= 1 && idx <= 9 ? skins.setForm(fid, idx) : skins.set('original');
     if (runtime && fid >= 1 && fid <= 45) {
       setPreviewAnim(runtime, ANIM_BY_FIGHTER_ID[fid]);
       runtime.redraw = true;
@@ -94,8 +94,10 @@
     const fid = Number(fighterId);
     if (!(fid >= 1 && fid <= 45)) return false;
     const active = window.ZLFanSkins?.status?.()?.profile;
+    const forms = window.ZLFanSkins?.getFormsForFighter?.(fid) || [];
+    const total = Math.max(4, forms.length);
     const curIdx = (active && active.fighterId === fid) ? Number(active.formIdx || 0) : 0;
-    return selectForm(runtime, fid, (curIdx + 1) % 4);
+    return selectForm(runtime, fid, (curIdx + 1) % total);
   }
 
   function clientToLayout(runtime, canvas, clientX, clientY) {
@@ -171,6 +173,9 @@
     if (e.code === 'Digit2') { e.preventDefault?.(); selectForm(runtime, jog, 1); return true; }
     if (e.code === 'Digit3') { e.preventDefault?.(); selectForm(runtime, jog, 2); return true; }
     if (e.code === 'Digit4') { e.preventDefault?.(); selectForm(runtime, jog, 3); return true; }
+    if (e.code === 'Digit5') { e.preventDefault?.(); selectForm(runtime, jog, 4); return true; }
+    if (e.code === 'Digit6') { e.preventDefault?.(); selectForm(runtime, jog, 5); return true; }
+    if (e.code === 'Digit7') { e.preventDefault?.(); selectForm(runtime, jog, 6); return true; }
     return false;
   }
 

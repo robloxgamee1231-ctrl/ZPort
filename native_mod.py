@@ -95,29 +95,39 @@ def _patch_english_default(project: list) -> dict:
 
 
 def _ensure_intros_enabled(project: list) -> dict:
-    """Ensure VARIAVEIS.Pular_Introducoes defaults to 0 so battle-start intros & custom
-    t267 start cutscenes play automatically instead of being skipped."""
+    """Ensure Pular_Introducoes defaults to 0/false across ALL event sheets so battle-start
+    intros & custom t267 start cutscenes play automatically instead of being skipped."""
     sheets = project[6] if len(project) > 6 and isinstance(project[6], list) else []
+    hits = []
     for ev in sheets:
         if not isinstance(ev, list) or len(ev) < 2:
             continue
+        sheet_name = ev[0] if isinstance(ev[0], str) else ''
+
         def walk(node):
             if not isinstance(node, list):
-                return None
-            if len(node) >= 4 and node[0] == 1 and node[1] == 'Pular_Introducoes' and isinstance(node[3], (int, float)):
+                return
+            if len(node) >= 4 and node[1] == 'Pular_Introducoes':
                 old_val = node[3]
-                node[3] = 0
-                return {'found': True, 'old': old_val, 'new': 0, 'patched': old_val != 0}
+                if isinstance(old_val, bool):
+                    node[3] = False
+                    hits.append({'sheet': sheet_name, 'kind': node[0], 'old': old_val, 'new': False, 'changed': old_val is not False})
+                elif isinstance(old_val, (int, float)):
+                    node[3] = 0
+                    hits.append({'sheet': sheet_name, 'kind': node[0], 'old': old_val, 'new': 0, 'changed': old_val != 0})
+                elif isinstance(old_val, str) and old_val.strip() in ('0', '1', 'true', 'false'):
+                    node[3] = '0' if old_val.strip() in ('0', '1') else 'false'
+                    hits.append({'sheet': sheet_name, 'kind': node[0], 'old': old_val, 'new': node[3], 'changed': old_val != node[3]})
+                else:
+                    hits.append({'sheet': sheet_name, 'kind': node[0], 'old': repr(old_val)[:40], 'new': old_val, 'changed': False})
             for ch in node:
                 if isinstance(ch, list):
-                    res = walk(ch)
-                    if res is not None:
-                        return res
-            return None
-        res = walk(ev[1])
-        if res is not None:
-            return res
-    return {'found': False, 'patched': False}
+                    walk(ch)
+
+        walk(ev[1])
+    if hits:
+        return {'found': True, 'patched': any(h['changed'] for h in hits), 'hits': hits[:8]}
+    return {'found': False, 'patched': False, 'hits': []}
 
 
 UNLOCK_GLOBAL_RE = re.compile(r'desbloquead', re.I)
