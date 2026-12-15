@@ -214,19 +214,6 @@
 
   function populateAllModsDropdown() {
     const prev = fanSkin.value;
-    const xoGroup = document.getElementById('jus-crossovers-group');
-    const xoList = skinApi()?.getJusFighters?.();
-    if (xoGroup && Array.isArray(xoList)) {
-      while (xoGroup.firstChild) xoGroup.removeChild(xoGroup.firstChild);
-      for (const cf of xoList) {
-        for (const fm of (cf.forms || [])) {
-          const opt = document.createElement('option');
-          opt.value = fm.id;
-          opt.textContent = `${cf.name} — ${fm.name}`;
-          xoGroup.appendChild(opt);
-        }
-      }
-    }
     const group = document.getElementById('all-mods-group');
     const roster = skinApi()?.getRoster?.();
     if (!group || !roster || !Array.isArray(roster.fighters)) return;

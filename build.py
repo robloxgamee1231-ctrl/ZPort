@@ -76,7 +76,7 @@ def main():
             shutil.copyfile(ROOT / source, staging / source)
         if (ROOT / 'assets').is_dir():
             for child in (ROOT / 'assets').iterdir():
-                if child.name in ('audio-en', 'jus'):
+                if child.name in ('audio-en', 'mod-art'):
                     continue
                 dst = staging / 'assets' / child.name
                 if child.is_dir():
@@ -133,14 +133,14 @@ def main():
         audio_digest = b''.join(
             (en_audio_dir / name).read_bytes() for name in en_replaced
         ) if en_audio_dir.is_dir() else b''
-        jus_manifest_bytes = (ROOT / 'assets' / 'jus' / 'manifest.json').read_bytes() if (ROOT / 'assets' / 'jus' / 'manifest.json').is_file() else b''
+        mod_art_logo_bytes = (ROOT / 'assets' / 'mod-art' / 'modded-legends-3-logo.png').read_bytes() if (ROOT / 'assets' / 'mod-art' / 'modded-legends-3-logo.png').is_file() else b''
         build_id = hashlib.sha256(b''.join(
             (staging / n).read_bytes() for n in (
                 'index.html', 'game.html', 'shell.js', 'pc-controls.js',
                 'browser.js', 'pixel-fx.js', 'fan-skins.js', 'game-mod.js', 'mod-movesets.js',
                 'in-game-select.js', 'resolution.js', 'low-memory.js', 'game-setup.js'
             )
-        ) + (ROOT / 'mod_data.py').read_bytes() + (ROOT / 'fan_sprites.py').read_bytes() + (ROOT / 'native_mod.py').read_bytes() + jus_manifest_bytes + audio_digest).hexdigest()[:10]
+        ) + (ROOT / 'mod_data.py').read_bytes() + (ROOT / 'fan_sprites.py').read_bytes() + (ROOT / 'native_mod.py').read_bytes() + mod_art_logo_bytes + audio_digest).hexdigest()[:10]
         # Bust browser/CDN caches across deploys on HTML and script references.
         index_html = (staging / 'index.html').read_text(encoding='utf-8')
         index_html = index_html.replace('src="game.html"', f'src="game.html?v={build_id}"')
@@ -155,10 +155,9 @@ def main():
         portrait_count = sum(1 for p in (staging / 'mod-portraits').glob('*.png')) if (staging / 'mod-portraits').is_dir() else 0
         preview_count = sum(1 for p in (staging / 'mod-previews').rglob('*.png')) if (staging / 'mod-previews').is_dir() else 0
         roster_meta = json.loads((staging / 'mod-roster.json').read_text(encoding='utf-8')) if (staging / 'mod-roster.json').is_file() else {}
-        xo_meta = json.loads((staging / 'assets' / 'jus' / 'manifest.json').read_text(encoding='utf-8')) if (staging / 'assets' / 'jus' / 'manifest.json').is_file() else {}
         info = {
             'build_id': build_id,
-            'edition': 'NDX Overdrive 45x3 + JUS Crossovers',
+            'edition': 'Modded Legends 3 — NDX Overdrive 45x3',
             'quality_mode': 'full' if args.full_quality else 'optimized',
             'file_count': len(all_files),
             'disk_mb': round(disk_bytes / (1024 * 1024), 2),
@@ -172,13 +171,12 @@ def main():
             'mod_previews': preview_count,
             'mod_roster_fighters': roster_meta.get('fighterCount', 0),
             'mod_roster_forms': roster_meta.get('formCount', 0),
-            'crossover_fighters': xo_meta.get('count', 0),
             'native_select': native_select_info,
             'native_mod': {
+                'project_title': native_mod_report.get('project_title', {}),
+                'menu_logo': native_mod_report.get('menu_logo', {}),
+                'c2runtime_patch': native_mod_report.get('c2runtime_patch', {}),
                 'hud_faceset': native_mod_report['hud_faceset'],
-                'preview_anims_added': native_mod_report.get('preview_anims_added', 0),
-                't414_crossover_slots': native_mod_report.get('t414_crossover_slots', 0),
-                'menu_credit': native_mod_report.get('menu_credit', {}),
                 'english_default': native_mod_report['english_default'],
                 'overdrive_globals': native_mod_report['overdrive_globals'],
                 'mod_moves_fighters': native_mod_report['mod_moves_fighters'],

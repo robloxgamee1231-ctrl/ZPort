@@ -94,27 +94,37 @@ def _patch_english_default(project: list) -> dict:
     return {'patched': False, 'reason': 'SelecionarIdioma-not-found'}
 
 
+UNLOCK_GLOBAL_RE = re.compile(r'desbloquead', re.I)
+UNLOCK_SKIP_RE = re.compile(r'(nao|sem_|custo|preco|price|cost|qtd|quant|count|total)', re.I)
+
+
 def _patch_overdrive_globals(project: list) -> dict:
     sheets = project[6] if len(project) > 6 and isinstance(project[6], list) else []
     tuned = {}
+    unlocked = {}
     for ev in sheets:
         if not isinstance(ev, list) or len(ev) < 2 or ev[0] != 'VARIAVEIS':
             continue
         def walk(node):
             if not isinstance(node, list):
                 return
-            if len(node) >= 4 and node[0] == 1 and isinstance(node[1], str) and node[1] in OVERDRIVE_DEFAULTS:
-                if isinstance(node[3], (int, float)):
+            if len(node) >= 4 and node[0] == 1 and isinstance(node[1], str):
+                vname = node[1]
+                if vname in OVERDRIVE_DEFAULTS and isinstance(node[3], (int, float)):
                     old = node[3]
-                    new = max(old, OVERDRIVE_DEFAULTS[node[1]])
+                    new = max(old, OVERDRIVE_DEFAULTS[vname])
                     node[3] = new
-                    tuned[node[1]] = {'old': old, 'new': new}
-                return
+                    tuned[vname] = {'old': old, 'new': new}
+                    return
+                if UNLOCK_GLOBAL_RE.search(vname) and not UNLOCK_SKIP_RE.search(vname) and node[3] == 0:
+                    node[3] = 1
+                    unlocked[vname] = {'old': 0, 'new': 1}
+                    return
             for ch in node:
                 if isinstance(ch, list):
                     walk(ch)
         walk(ev[1])
-    return {'tuned_count': len(tuned), 'globals': tuned}
+    return {'tuned_count': len(tuned), 'globals': tuned, 'unlocked_count': len(unlocked), 'unlocked': unlocked}
 
 
 def _collect_preview_anims(types_arr: list) -> list[str]:
@@ -305,7 +315,7 @@ def _make_atlas_frame(sheet_rel: str, byte_size: int, x: int, y: int, w: int, h:
 
 
 def _patch_t240_and_t247(types_arr: list, root: Path, placed_frames: list[dict] | None) -> tuple[dict, dict]:
-    """Append real personagem_select_sprite-sheet0.png frames (46..204) directly into t240 & t247 in data.js."""
+    """Append real personagem_select_sprite-sheet0.png frames (46..180) directly into t240 & t247 in data.js."""
     if not placed_frames:
         t240_f = _count_frames(types_arr, 't240')
         t247_f = _count_frames(types_arr, 't247')
@@ -340,7 +350,6 @@ def _patch_t240_and_t247(types_arr: list, root: Path, placed_frames: list[dict] 
     if t247 and len(t247) >= 8 and isinstance(t247[7], list) and t247[7] and isinstance(t247[7][0][7], list):
         frames_247 = t247[7][0][7]
         for pf in ordered:
-            # t247 has 45 base frames (0..44); append cells 46..204 sequentially at indices 45..203 (frame - 1).
             target_idx = int(pf['frame']) - 1
             while len(frames_247) < target_idx:
                 frames_247.append(_make_atlas_frame(sheet_rel, byte_size, pf['x'], pf['y'], pf['w'], pf['h']))
@@ -359,149 +368,202 @@ def _patch_t240_and_t247(types_arr: list, root: Path, placed_frames: list[dict] 
     )
 
 
-def _patch_t236_crossover_previews(types_arr: list, root: Path, jus_manifest: dict | None) -> int:
-    """Append real 8-frame animated JUS pixel-art preview animations directly into t236 in data.js."""
-    if not jus_manifest or not isinstance(jus_manifest.get('fighters'), list):
-        return 0
-    t236 = _find_type(types_arr, 't236')
-    if not t236 or len(t236) < 8 or not isinstance(t236[7], list):
-        return 0
-    sheet_rel = jus_manifest.get('previewSheet', 'images/crossover_previews-sheet0.png')
-    sheet_path = root / sheet_rel
-    byte_size = sheet_path.stat().st_size if sheet_path.is_file() else 48000
-    preview_rects = jus_manifest.get('previewFrames', {})
-    existing_names = {a[0] for a in t236[7] if isinstance(a, list) and a and isinstance(a[0], str)}
-    added = 0
-    for cf in jus_manifest['fighters']:
-        anim_name = cf.get('previewAnim') or cf.get('name')
-        rects = preview_rects.get(cf['id'])
-        if not anim_name or anim_name in existing_names or not rects:
-            continue
-        frames = [_make_atlas_frame(sheet_rel, byte_size, rx, ry, rw, rh, 0.5, 0.96875) for rx, ry, rw, rh in rects]
-        # Construct 2 animation tuple: [name, speed, loop, repeatCount, repeatTo, pingPong, sid, frames]
-        sid = 923600000000000 + added + 1
-        t236[7].append([anim_name, 8, True, 1, 0, False, sid, frames])
-        existing_names.add(anim_name)
-        added += 1
-    return added
+def _patch_project_title(project: list) -> dict:
+    """Rename the Construct 2 project title inside data.js to 'Modded Legends 3'."""
+    old_title = project[26] if len(project) > 26 else None
+    title_rewrites = 0
+    if len(project) > 26 and isinstance(project[26], str):
+        project[26] = 'Modded Legends 3'
+        title_rewrites += 1
+    title_re = re.compile(r'z\s*legends\s*3', re.I)
 
+    def rewrite_strings(node):
+        nonlocal title_rewrites
+        if isinstance(node, list):
+            for i, v in enumerate(node):
+                if isinstance(v, str) and title_re.search(v):
+                    # Preserve asset paths (images/*.png, media/*.ogg) untouched!
+                    if v.startswith('images/') or v.startswith('media/') or v.endswith('.png') or v.endswith('.ogg'):
+                        continue
+                    node[i] = title_re.sub('Modded Legends 3', v)
+                    title_rewrites += 1
+                elif isinstance(v, list):
+                    rewrite_strings(v)
 
-def _scan_max_uid(project: list) -> int:
-    max_uid = 1000
     layouts = project[5] if len(project) > 5 and isinstance(project[5], list) else []
     for lay in layouts:
-        if not isinstance(lay, list) or len(lay) < 7 or not isinstance(lay[6], list):
-            continue
-        for layer in lay[6]:
-            if not isinstance(layer, list) or len(layer) < 15 or not isinstance(layer[14], list):
-                continue
-            for inst in layer[14]:
-                if isinstance(inst, list) and len(inst) >= 3 and isinstance(inst[2], int):
-                    if inst[2] > max_uid:
-                        max_uid = inst[2]
-    return max_uid
+        if isinstance(lay, list) and lay and lay[0] == 'Menu Inicial':
+            rewrite_strings(lay)
+    sheets = project[6] if len(project) > 6 and isinstance(project[6], list) else []
+    for ev in sheets:
+        if isinstance(ev, list) and ev and ev[0] == 'eMenu Inicial':
+            rewrite_strings(ev)
+
+    return {'old_title': old_title, 'new_title': 'Modded Legends 3', 'rewrites': title_rewrites}
 
 
-def _patch_t414_crossover_slots(project: list, root: Path, jus_manifest: dict | None) -> int:
-    """Create a dedicated Construct 2 Sprite object type (t414) NOT touched by [230,47] page events,
-    and place 6 real layout instances directly onto Nova Selecao De Personagens -> SP_HUD."""
-    import copy
+def _patch_main_menu_logo_and_inspect(project: list, root: Path) -> tuple[dict, dict]:
+    """Inspect every object in Menu Inicial, emit menu-inspect.json, AND overwrite the real
+    Construct 2 Main Menu logo sprite texture in staging/images/ with 'MODDED LEGENDS 3'."""
+    from PIL import Image
 
-    if not jus_manifest or not isinstance(jus_manifest.get('fighters'), list):
-        return 0
-    types_arr = project[3]
-    layouts = project[5] if len(project) > 5 and isinstance(project[5], list) else []
-    t240_idx, t240 = next(((i, t) for i, t in enumerate(types_arr) if isinstance(t, list) and t and t[0] == 't240'), (None, None))
-    if t240 is None or len(t240) < 12 or not isinstance(t240[7], list) or not t240[7]:
-        return 0
-    # Guard against double-patching
-    if _find_type(types_arr, 't414') is not None:
-        return 0
-
-    sel_lay = next((l for l in layouts if isinstance(l, list) and l and l[0] == 'Nova Selecao De Personagens'), None)
-    if not sel_lay or len(sel_lay) < 7 or not isinstance(sel_lay[6], list):
-        return 0
-    hud_layer = next((ly for ly in sel_lay[6] if isinstance(ly, list) and ly and ly[0] == 'SP_HUD'), None)
-    if not hud_layer or len(hud_layer) < 15 or not isinstance(hud_layer[14], list):
-        return 0
-    template_inst = next((ins for ins in hud_layer[14] if isinstance(ins, list) and len(ins) >= 6 and ins[1] == t240_idx), None)
-    if template_inst is None:
-        return 0
-
-    sheet_rel = 'images/personagem_select_sprite-sheet0.png'
-    atlas_path = root / sheet_rel
-    byte_size = atlas_path.stat().st_size if atlas_path.is_file() else 347752
-
-    xo_frames = []
-    for cf in jus_manifest['fighters']:
-        for fm in cf.get('forms', []):
-            cell = int(fm.get('atlasFrame', 181))
-            px = (cell % 24) * 42 + 1
-            py = (cell // 24) * 58 + 1
-            xo_frames.append(_make_atlas_frame(sheet_rel, byte_size, px, py, 40, 56, 0.5, 0.5))
-    if not xo_frames:
-        return 0
-
-    t414_idx = len(types_arr)
-    t414 = copy.deepcopy(t240)
-    t414[0] = 't414'
-    t414[7] = [['Default', 0, False, 1, 0, False, 914000000000002, xo_frames]]
-    if len(t414) > 11:
-        t414[11] = 914000000000001
-    # Ensure t414 is strictly non-global so it resets cleanly outside Character Select.
-    if len(t414) > 9 and isinstance(t414[9], bool):
-        t414[9] = False
-    types_arr.append(t414)
-
-    next_uid = _scan_max_uid(project) + 1
-    placed = 0
-    for cf in jus_manifest['fighters']:
-        sx, sy = cf.get('selectPos', [286 + placed * 64, 415])
-        base_frame = int(cf.get('t414BaseFrame', placed * 4))
-        inst = copy.deepcopy(template_inst)
-        inst[1] = t414_idx
-        inst[2] = next_uid
-        next_uid += 1
-        if isinstance(inst[0], list) and len(inst[0]) >= 5:
-            inst[0][0] = float(sx)
-            inst[0][1] = float(sy)
-            inst[0][3] = 52.0
-            inst[0][4] = 72.0
-        # Safely set initial animation name & frame index inside Construct 2 Sprite initial properties list (inst[5]).
-        if isinstance(inst[5], list):
-            # Format may be [vis, "Default", frame, ...] or ["Default", frame, ...]
-            for pi, pval in enumerate(inst[5]):
-                if isinstance(pval, str):
-                    inst[5][pi] = 'Default'
-                    if pi + 1 < len(inst[5]) and isinstance(inst[5][pi + 1], (int, float)):
-                        inst[5][pi + 1] = base_frame
-                    break
-        hud_layer[14].append(inst)
-        placed += 1
-    return placed
-
-
-def _patch_menu_credit_in_datajs(project: list) -> dict:
-    """Stamp 'Made and ported by ndx' directly into Menu Inicial Text initial state in data.js."""
     types_arr = project[3]
     layouts = project[5] if len(project) > 5 and isinstance(project[5], list) else []
     menu_lay = next((l for l in layouts if isinstance(l, list) and l and l[0] == 'Menu Inicial'), None)
+    logo_path = root / 'images' / 'modded_legends_3_logo.png'
+    if not logo_path.is_file():
+        repo_logo = Path(__file__).resolve().parent / 'assets' / 'mod-art' / 'modded-legends-3-logo.png'
+        if repo_logo.is_file():
+            logo_path = repo_logo
+
     if not menu_lay or len(menu_lay) < 7 or not isinstance(menu_lay[6], list):
-        return {'patched': False, 'reason': 'menu-layout-not-found'}
-    credit_re = re.compile(r'^(v?\d+\.\d+|beta|z legends|credit)', re.I)
-    patched_count = 0
+        return {'patched': False, 'reason': 'menu-layout-not-found'}, {'instances': []}
+
+    logo_re = re.compile(r'(logo|titulo|title|zlegends|nome_?jogo|name_?game|menu_.*logo)', re.I)
+    credit_re = re.compile(r'^(v?\d+\.\d+|beta|vers|geneildo|z\s*legends|credit|port|feito|criad)', re.I)
+    skip_re = re.compile(r'(fundo|bg|background|back_|wall|stage|cenario|button|btn|botao|jogar|play|opco|config|loja|shop|torneio|tourn|sair|exit|icon|seta|arrow)', re.I)
+
+    inspected = []
+    logo_candidates = []
+    patched_credits = 0
+
     for layer in menu_lay[6]:
         if not isinstance(layer, list) or len(layer) < 15 or not isinstance(layer[14], list):
             continue
+        layer_name = layer[0]
         for inst in layer[14]:
-            if not isinstance(inst, list) or len(inst) < 6 or not isinstance(inst[5], list):
+            if not isinstance(inst, list) or len(inst) < 6:
                 continue
-            for pi, val in enumerate(inst[5]):
-                if isinstance(val, str) and credit_re.match(val.strip()) and 'ndx' not in val.lower():
-                    inst[5][pi] = f'{val.strip()} · Made and ported by ndx'
-                    patched_count += 1
-                    break
-    return {'patched': patched_count > 0, 'count': patched_count}
+            tidx = inst[1]
+            if not isinstance(tidx, int) or tidx < 0 or tidx >= len(types_arr):
+                continue
+            tobj = types_arr[tidx]
+            tname = tobj[0] if isinstance(tobj, list) and tobj else ''
+            pos = inst[0] if isinstance(inst[0], list) else []
+            x = round(float(pos[0]), 1) if len(pos) > 0 and isinstance(pos[0], (int, float)) else 0.0
+            y = round(float(pos[1]), 1) if len(pos) > 1 and isinstance(pos[1], (int, float)) else 0.0
+            w = round(float(pos[3]), 1) if len(pos) > 3 and isinstance(pos[3], (int, float)) else 0.0
+            h = round(float(pos[4]), 1) if len(pos) > 4 and isinstance(pos[4], (int, float)) else 0.0
+
+            anims = tobj[7] if isinstance(tobj, list) and len(tobj) >= 8 and isinstance(tobj[7], list) else []
+            first_sheet = ''
+            frame_rect = None
+            total_frames = 0
+            if anims and isinstance(anims[0], list) and len(anims[0]) >= 8 and isinstance(anims[0][7], list) and anims[0][7]:
+                total_frames = sum(len(a[7]) for a in anims if isinstance(a, list) and len(a) >= 8 and isinstance(a[7], list))
+                fr0 = anims[0][7][0]
+                if isinstance(fr0, list) and len(fr0) >= 6:
+                    first_sheet = str(fr0[0])
+                    frame_rect = [int(fr0[2]), int(fr0[3]), int(fr0[4]), int(fr0[5])]
+
+            str_props = [p for p in inst[5] if isinstance(p, str)] if isinstance(inst[5], list) else []
+            # Patch Menu Inicial credit text in-place
+            if isinstance(inst[5], list):
+                for pi, val in enumerate(inst[5]):
+                    if isinstance(val, str) and credit_re.match(val.strip()) and 'ndx' not in val.lower() and not val.lower().startswith('default'):
+                        inst[5][pi] = f'{val.strip()} · Modded Legends 3 · Made and ported by ndx'
+                        patched_credits += 1
+                        break
+
+            entry = {
+                'layer': layer_name, 'type': tname, 'x': x, 'y': y, 'w': w, 'h': h,
+                'sheet': first_sheet, 'frame_rect': frame_rect, 'total_frames': total_frames,
+                'strings': str_props[:4],
+            }
+            inspected.append(entry)
+
+            if first_sheet.endswith('.png') and frame_rect and not skip_re.search(first_sheet):
+                is_named_logo = bool(logo_re.search(first_sheet))
+                is_top_banner = (y < 320 and w >= 180 and h >= 50 and w < 960 and h < 380 and (w / max(1.0, h)) >= 1.3 and total_frames <= 6)
+                if is_named_logo or is_top_banner:
+                    logo_candidates.append((0 if is_named_logo else 1, -w, to_obj := tobj, entry))
+
+    patched_targets = []
+    if logo_path.is_file() and logo_candidates:
+        with Image.open(logo_path) as lim:
+            ml3_logo = lim.convert('RGBA')
+        logo_candidates.sort(key=lambda item: (item[0], item[1]))
+        # Overwrite the top-scoring real Menu Inicial logo sprite(s) directly inside staging/images/*.png!
+        seen_rects = set()
+        for prio, _, tobj, entry in logo_candidates:
+            # Prefer explicit logo-named sprites; if none exist, overwrite only the single top-scoring banner.
+            if prio == 1 and any(c[0] == 0 for c in logo_candidates):
+                continue
+            if prio == 1 and patched_targets:
+                break
+            for anim in (tobj[7] if isinstance(tobj[7], list) else []):
+                if not isinstance(anim, list) or len(anim) < 8 or not isinstance(anim[7], list):
+                    continue
+                for fr in anim[7]:
+                    if not isinstance(fr, list) or len(fr) < 6:
+                        continue
+                    rel = str(fr[0])
+                    ox, oy, fw, fh = int(fr[2]), int(fr[3]), int(fr[4]), int(fr[5])
+                    sig = (rel, ox, oy, fw, fh)
+                    if sig in seen_rects or fw <= 16 or fh <= 16:
+                        continue
+                    target_file = root / rel
+                    if not target_file.is_file():
+                        continue
+                    with Image.open(target_file) as sh_im:
+                        sheet_rgba = sh_im.convert('RGBA')
+                        # Fit Modded Legends 3 logo crisply inside the exact frame rect (zero UV distortion!).
+                        sc = min((fw - 2) / ml3_logo.width, (fh - 2) / ml3_logo.height)
+                        nw = max(1, int(round(ml3_logo.width * sc)))
+                        nh = max(1, int(round(ml3_logo.height * sc)))
+                        resized = ml3_logo.resize((nw, nh), Image.LANCZOS)
+                        # Clear old logo pixels strictly inside this frame rect, leaving neighbors untouched!
+                        clear_box = Image.new('RGBA', (fw, fh), (0, 0, 0, 0))
+                        sheet_rgba.paste(clear_box, (ox, oy))
+                        px = ox + (fw - nw) // 2
+                        py = oy + (fh - nh) // 2
+                        sheet_rgba.alpha_composite(resized, (px, py))
+                        sheet_rgba.save(target_file, optimize=True)
+                    fr[1] = target_file.stat().st_size
+                    seen_rects.add(sig)
+                    patched_targets.append({'type': entry['type'], 'sheet': rel, 'rect': [ox, oy, fw, fh], 'priority': prio})
+
+    menu_report = {
+        'layout': 'Menu Inicial',
+        'instance_count': len(inspected),
+        'logo_candidates': [c[3] for c in logo_candidates[:8]],
+        'patched_targets': patched_targets,
+        'instances': inspected,
+    }
+    (root / 'menu-inspect.json').write_text(json.dumps(menu_report, indent=2) + '\n', encoding='utf-8')
+    return (
+        {
+            'patched': len(patched_targets) > 0,
+            'targets': patched_targets,
+            'credit_patched_count': patched_credits,
+            'candidate_count': len(logo_candidates),
+        },
+        menu_report,
+    )
+
+
+def _patch_c2runtime(root: Path) -> dict:
+    """Apply real build-time engine patches directly to Construct 2's c2runtime.js."""
+    rt_path = root / 'c2runtime.js'
+    if not rt_path.is_file():
+        return {'patched': False, 'reason': 'c2runtime-not-found'}
+    src = rt_path.read_text(encoding='utf-8', errors='replace')
+    replacements = 0
+    for old_str in ('"Z Legends 3"', "'Z Legends 3'", '"Z LEGENDS 3"', "'Z LEGENDS 3'"):
+        cnt = src.count(old_str)
+        if cnt:
+            quote = old_str[0]
+            src = src.replace(old_str, f'{quote}Modded Legends 3{quote}')
+            replacements += cnt
+    # Also ensure Construct 2 project-name document.title assignment stays "Modded Legends 3"
+    title_hook = 'document.title="Modded Legends 3";'
+    marker = '/*ML3_PATCHED*/'
+    if marker not in src and 'cr.getProjectName' in src:
+        src = src + f'\n{marker}if(typeof document!=="undefined"){{{title_hook}}}\n'
+        replacements += 1
+    if replacements:
+        rt_path.write_text(src, encoding='utf-8')
+    return {'patched': replacements > 0, 'replacements': replacements}
 
 
 def apply_native_mods(root: Path, placed_frames: list[dict] | None = None) -> dict:
@@ -512,17 +574,12 @@ def apply_native_mods(root: Path, placed_frames: list[dict] | None = None) -> di
     types_arr = project[3]
     roster = build_roster_dict()
 
-    jus_manifest_path = root / 'assets' / 'jus' / 'manifest.json'
-    if not jus_manifest_path.is_file():
-        jus_manifest_path = Path(__file__).resolve().parent / 'assets' / 'jus' / 'manifest.json'
-    jus_manifest = json.loads(jus_manifest_path.read_text(encoding='utf-8')) if jus_manifest_path.is_file() else None
-
+    title_info = _patch_project_title(project)
     eng_info = _patch_english_default(project)
     od_info = _patch_overdrive_globals(project)
     native_select_extra, hud_faceset_info = _patch_t240_and_t247(types_arr, root, placed_frames)
-    preview_anims_added = _patch_t236_crossover_previews(types_arr, root, jus_manifest)
-    t414_slots = _patch_t414_crossover_slots(project, root, jus_manifest)
-    menu_credit = _patch_menu_credit_in_datajs(project)
+    menu_logo_info, _ = _patch_main_menu_logo_and_inspect(project, root)
+    c2_info = _patch_c2runtime(root)
     fx_catalog, fighter_fx_types = _build_fx_catalog(types_arr, roster)
     manifest = _build_move_manifest(types_arr, roster, fighter_fx_types)
 
@@ -535,17 +592,16 @@ def apply_native_mods(root: Path, placed_frames: list[dict] | None = None) -> di
     (root / 'fx-assets.json').write_text(json.dumps(fx_catalog, separators=(',', ':')) + '\n', encoding='utf-8')
 
     report = {
-        'edition': 'NDX Overdrive 45x3 + JUS Crossovers',
+        'edition': 'Modded Legends 3 — NDX Overdrive 45x3',
+        'project_title': title_info,
+        'menu_logo': menu_logo_info,
+        'c2runtime_patch': c2_info,
         'layouts': layouts,
         'preview_anim_count': len(preview_anims),
-        'preview_anims_added': preview_anims_added,
         'preview_anims': preview_anims,
-        't414_crossover_slots': t414_slots,
-        'menu_credit': menu_credit,
         'native_select': {
             'added_frames': native_select_extra['added_frames'],
             't240_frames': t240_frames,
-            't414_slots': t414_slots,
             'roster_fighters': roster['fighterCount'],
             'roster_forms': roster['formCount'],
         },
@@ -559,11 +615,12 @@ def apply_native_mods(root: Path, placed_frames: list[dict] | None = None) -> di
     }
     (root / 'native-mod-report.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
     print(
-        f"Applied NDX build-time data.js mods: english_default={eng_info.get('patched')}, "
+        f"Applied Modded Legends 3 build-time source mods: title={title_info['new_title']} "
+        f"(rewrites={title_info['rewrites']}), menu_logo={menu_logo_info['patched']} "
+        f"(targets={len(menu_logo_info.get('targets', []))}), c2runtime={c2_info['patched']} "
+        f"({c2_info.get('replacements', 0)}), english_default={eng_info.get('patched')}, "
         f"overdrive_globals={od_info['tuned_count']}, t240={t240_frames}f (+{native_select_extra['added_frames']}), "
         f"t247={hud_faceset_info['after_frames']}f (patched={hud_faceset_info['patched']}), "
-        f"t236=+{preview_anims_added} anims, t414={t414_slots} crossover slots, "
-        f"menu_credit={menu_credit.get('patched')}, "
         f"mod_moves={manifest['fighter_count']} fighters / {manifest['total_anims']} anims / {manifest['total_chains']} chains, "
         f"fx_assets={fx_catalog['fx_type_count']} types.",
         flush=True,

@@ -1,4 +1,4 @@
-"""Unit tests for mod_data.py and build-time atlas modder fan_sprites.py (DBZ 46..180 + JUS 181..204)."""
+"""Unit tests for mod_data.py and build-time atlas modder fan_sprites.py (Modded Legends 3 — pure 45x3)."""
 from __future__ import annotations
 
 import json
@@ -77,7 +77,7 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
         self.assertNotEqual(gi_px, trim_px)
         self.assertNotEqual(hair_px, gi_px)
 
-    def test_build_fan_sprites_stamps_dbz_and_jus_into_real_atlas_and_copies_sheets(self):
+    def test_build_fan_sprites_stamps_135_dbz_mods_and_custom_art_and_logo(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             img_dir = root / 'images'
@@ -88,40 +88,33 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
 
             counts, placed = fan_sprites.build_fan_sprites(root)
             self.assertEqual(len(counts), 45)
-            # 135 DBZ modded portraits (46..180) + 24 JUS crossover portraits (181..204) = 159 placed!
-            self.assertEqual(len(placed), 159)
-            dbz_frames = [p for p in placed if p['kind'] == 'dbz']
-            xo_frames = [p for p in placed if p['kind'] == 'crossover']
-            self.assertEqual(len(dbz_frames), 135)
-            self.assertEqual(len(xo_frames), 24)
-            self.assertEqual(dbz_frames[0]['frame'], 46)
-            self.assertEqual(dbz_frames[-1]['frame'], 180)
-            self.assertEqual(xo_frames[0]['frame'], 181)
-            self.assertEqual(xo_frames[-1]['frame'], 204)
+            # Pure 45x3 DBZ Overdrive: exactly 135 modded portraits (cells 46..180), ZERO crossovers!
+            self.assertEqual(len(placed), 135)
+            self.assertEqual(placed[0]['frame'], 46)
+            self.assertEqual(placed[-1]['frame'], 180)
+            self.assertTrue(all(p['kind'] == 'dbz' for p in placed))
 
-            # Verify mod-roster.json records exact atlasFrame / hudFrame
             manifest = json.loads((root / 'mod-roster.json').read_text(encoding='utf-8'))
             self.assertEqual(manifest['fighterCount'], 45)
             self.assertEqual(manifest['formCount'], 135)
             self.assertEqual(manifest['fighters'][0]['forms'][0]['atlasFrame'], 46)
             self.assertEqual(manifest['fighters'][0]['forms'][0]['hudFrame'], 45)
+            # Verify the 5 hand-crafted pixel-art portraits were tagged customArt=True
+            custom_ids = [fm['id'] for f in manifest['fighters'] for fm in f['forms'] if fm.get('customArt')]
+            self.assertEqual(sorted(custom_ids), ['f1-m1', 'f15-m1', 'f2-m1', 'f3-m1', 'f35-m1'])
 
-            # Verify real JUS sprite sheets & manifest were installed into staging
-            self.assertTrue((img_dir / 'crossover_previews-sheet0.png').is_file())
-            self.assertTrue((img_dir / 'crossover_fighters-sheet0.png').is_file())
-            self.assertTrue((root / 'assets' / 'jus' / 'manifest.json').is_file())
+            # Verify Modded Legends 3 logo installed into staging/images/
+            self.assertTrue((img_dir / 'modded_legends_3_logo.png').is_file())
+            self.assertFalse((img_dir / 'crossover_fighters-sheet0.png').exists())
 
-            # Verify patched atlas dimensions AND non-empty pixels in cell 46 AND cell 181!
             with Image.open(atlas_path) as after:
                 self.assertEqual(after.size, (1024, 1024))
-                for cell in (46, 180, 181, 204):
+                for cell in (46, 49, 180):
                     cx, cy = fan_sprites.portrait_cell_pos(cell)
                     crop = after.crop((cx, cy, cx + 40, cy + 56))
                     self.assertIsNotNone(crop.getbbox(), f'Atlas cell {cell} must have stamped pixels')
 
-            # Verify standalone mod-portraits still exported cleanly
-            portraits_dir = root / 'mod-portraits'
-            self.assertEqual(len(list(portraits_dir.glob('*.png'))), 45 * 4)
+            self.assertEqual(len(list((root / 'mod-portraits').glob('*.png'))), 45 * 4)
 
 
 if __name__ == '__main__':
