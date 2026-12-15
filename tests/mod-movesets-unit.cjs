@@ -123,28 +123,23 @@ assert.ok(beh.maxspeed > 120);
 assert.ok(runtime.all_global_vars[0].data > 20);
 assert.ok(anim.speed > 10);
 
-// 4) [E] fires for the equipped modded fighter (f2-m1) with native combat tap + moving C2 FX sprite!
+// 4) [E] fires ONLY the character's own real animation chain + native combat tap (ZERO spawned overlay FX!)
 assert.equal(sandbox.ZLModMovesets.handleKey('KeyE'), true);
 assert.equal(tappedKeys[0], 'KeyK');
 assert.equal(playedAnims[0], ms1.signatures[0].anim);
-assert.ok(spawnedInstances.length >= 1, 'Expected real C2 FX instance spawned on [E]');
-assert.equal(spawnedInstances[0]._zlModOwner, 'f2-m1');
+assert.equal(spawnedInstances.length, 0, 'Must NOT spawn fake overlay FX instances on [E]');
 // Advance scheduled chain timer (skip 90ms keyUp tap release timer) to prove _Pt2 / _Final plays automatically!
 const nextStep = scheduled.find(s => s.ms >= 150 && s.ms <= 300);
 assert.ok(nextStep, 'Multi-stage chain should schedule next animation part');
 nextStep.fn();
 assert.ok(playedAnims.some(a => /_Final$/.test(a)), 'Multi-stage chain must advance to _Final');
 
-// 4b) Verify spawned FX projectile actually flies forward across the arena!
-const startX = spawnedInstances[0].x;
-sandbox.ZLModMovesets.tick();
-assert.ok(spawnedInstances[0].x > startX, 'Spawned FX projectile must move forward across the screen');
-
-// 5) [T] triggers Ultimate + 2 real C2 FX assets + native KeyP tap + micro hitstop pulse
+// 5) [T] triggers the fighter's own real Ultimate chain + native KeyP tap + micro hitstop pulse (zero fake FX)
 assert.equal(sandbox.ZLModMovesets.handleKey('KeyT'), true);
 assert.ok(tappedKeys.includes('KeyP'));
 assert.equal(runtime.timescale, 0.35);
-assert.ok(sandbox.ZLModMovesets.activeFxCount() >= 2);
+assert.equal(spawnedInstances.length, 0, 'Must NOT spawn fake overlay FX instances on [T]');
+assert.equal(sandbox.ZLModMovesets.activeFxCount(), 0);
 
 // 6) Verify strict per-fighter isolation: if Jogador switches to Goku (1), Gogeta's f2-m1 moveset does NOT fire!
 runtime.all_global_vars.push({ name: 'Jogador', data: 1 });

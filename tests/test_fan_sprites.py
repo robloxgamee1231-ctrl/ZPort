@@ -283,6 +283,81 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
         pad = sh.getpixel((13, 38))[:3]
         self.assertGreater(pad[0], pad[2] + 40, f'Sheet gold shoulder pad must stay gold, got {pad}')
 
+    def test_native_gogito_intro_and_cutscene_baking(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            img_dir = root / 'images'
+            p1_f2m1 = img_dir / 'ml3-p1' / 'f2-m1'
+            p1_f2m1.mkdir(parents=True)
+
+            # Build fake Gogeta Blue (t56) sheet: Idle cell (0,0,48,60), shared Intro cell (48,0,48,60),
+            # and exclusive Intro_Pt1 wide cell (0,64,96,60) painted solid red (standing in for Goku/Vegeta!).
+            g_sheet = Image.new('RGBA', (128, 128), (0, 0, 0, 0))
+            gd = ImageDraw.Draw(g_sheet)
+            gd.rectangle([10, 6, 36, 20], fill=(38, 168, 244, 255))   # blue hair
+            gd.rectangle([12, 20, 34, 34], fill=(240, 188, 144, 255)) # skin
+            gd.rectangle([8, 34, 38, 56], fill=(30, 38, 68, 255))     # vest
+            gd.rectangle([48, 0, 95, 59], fill=(0, 255, 0, 255))      # shared gameplay cell (must NOT be overwritten)
+            gd.rectangle([0, 64, 95, 123], fill=(255, 0, 0, 255))     # exclusive Intro_Pt1 cell (must be replaced!)
+            g_sheet.save(img_dir / 'gogetassjblue_inimigo-sheet0.png')
+            g_sheet.save(p1_f2m1 / 'gogetassjblue_inimigo-sheet0.png')
+
+            # Build fake Vegito Blue (t57) sheet
+            v_sheet = Image.new('RGBA', (64, 64), (0, 0, 0, 0))
+            vd = ImageDraw.Draw(v_sheet)
+            vd.rectangle([14, 6, 40, 20], fill=(40, 160, 245, 255))
+            vd.rectangle([16, 20, 38, 34], fill=(240, 188, 144, 255))
+            vd.rectangle([10, 34, 44, 56], fill=(28, 52, 150, 255))
+            v_sheet.save(img_dir / 'vegettossjblue_inimigo-sheet0.png')
+
+            # Build fake t267 cutscene sheet
+            cut_sheet = Image.new('RGBA', (128, 64), (0, 0, 0, 0))
+            cd = ImageDraw.Draw(cut_sheet)
+            cd.rectangle([8, 6, 56, 26], fill=(40, 164, 244, 255))
+            cd.rectangle([10, 26, 54, 58], fill=(26, 36, 68, 255))
+            cut_sheet.save(img_dir / 'cutscenes_sprite-sheet0.png')
+
+            data_doc = {'project': [0] * 28}
+            data_doc['project'][3] = [
+                ['t56', 9, 0, 0, 0, 0, 0, [
+                    ['Idle', 10, True, 1, 0, False, 0, [['images/gogetassjblue_inimigo-sheet0.png', 0, 0, 0, 48, 60]]],
+                    ['Attack_Light_1', 10, False, 1, 0, False, 0, [['images/gogetassjblue_inimigo-sheet0.png', 0, 48, 0, 48, 60]]],
+                    ['Intro_Pt1', 8, False, 1, 0, False, 0, [['images/gogetassjblue_inimigo-sheet0.png', 0, 0, 64, 96, 60]]],
+                    ['Intro_Pt2', 8, False, 1, 0, False, 0, [['images/gogetassjblue_inimigo-sheet0.png', 0, 48, 0, 48, 60]]],
+                ]],
+                ['t57', 9, 0, 0, 0, 0, 0, [
+                    ['Idle', 10, True, 1, 0, False, 0, [['images/vegettossjblue_inimigo-sheet0.png', 0, 0, 0, 54, 60]]],
+                ]],
+                ['t267', 9, 0, 0, 0, 0, 0, [
+                    ['GogetaBlue_Ultimate', 10, False, 1, 0, False, 0, [['images/cutscenes_sprite-sheet0.png', 0, 0, 0, 64, 64]]],
+                ]],
+            ]
+            (root / 'data.js').write_text(json.dumps(data_doc), encoding='utf-8')
+
+            stats = fan_sprites._bake_gogito_intro_into_sheets(root, img_dir / 'ml3-p1')
+            self.assertEqual(stats['patched_cells'], 1)
+            self.assertEqual(stats['skipped_shared_cells'], 1)
+            self.assertEqual(stats['sheets_touched'], 1)
+
+            with Image.open(p1_f2m1 / 'gogetassjblue_inimigo-sheet0.png') as baked:
+                # Shared gameplay cell (48,0,48,60) MUST stay untouched green!
+                self.assertEqual(baked.getpixel((70, 30)), (0, 255, 0, 255))
+                # Exclusive Intro_Pt1 cell (0,64,96,60) must NO longer be flat red Goku/Vegeta placeholder!
+                intro_crop = baked.crop((0, 64, 96, 124))
+                self.assertNotEqual(intro_crop.getpixel((20, 90 - 64)), (255, 0, 0, 255))
+                self.assertIsNotNone(intro_crop.getbbox())
+
+            # Original vanilla game sheet MUST stay completely untouched!
+            with Image.open(img_dir / 'gogetassjblue_inimigo-sheet0.png') as orig:
+                self.assertEqual(orig.getpixel((20, 90)), (255, 0, 0, 255))
+
+            # Pre-bake spotlight t267 cutscene sheet
+            cut_map, cut_stats = fan_sprites._bake_spotlight_cutscenes(root, img_dir / 'ml3-p1', mod_data.build_roster_dict())
+            self.assertIn('f2-m1', cut_map)
+            self.assertIn('images/cutscenes_sprite-sheet0.png', cut_map['f2-m1'])
+            self.assertTrue((p1_f2m1 / 'cutscenes_sprite-sheet0.png').is_file())
+            self.assertGreaterEqual(cut_stats['baked_sheets'], 1)
+
 
 if __name__ == '__main__':
     unittest.main()

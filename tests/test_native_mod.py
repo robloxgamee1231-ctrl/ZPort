@@ -42,14 +42,23 @@ def _make_fake_data_js() -> dict:
     types.append(['t268', 9, 0, 0, 0, 0, 0, [['Full', 10, False, 1, 0, False, 0, [['images/sparking_icon_jogador_sprite-sheet0.png', 0, 0, 0, 64, 64]]]]])
     types.append(['t306', 9, 0, 0, 0, 0, 0, [['Hakai', 15, False, 1, 0, False, 0, [['images/bigbang_attack_inimigo_sprite-sheet0.png', 0, 0, 0, 64, 64]]]]])
     for f in mod_data.build_roster_dict()['fighters']:
-        types.append([f['type'], 9, 0, 0, 0, 0, 0, [
+        anims = [
             ['Idle', 10, True, 1, 0, False, 0, [[f"images/{f['prefix']}-sheet0.png", 0, 0, 0, 64, 64]]],
+            ['StaticPose', 0, False, 1, 0, False, 0, [[f"images/{f['prefix']}-sheet0.png", 0, 0, 0, 64, 64]]],
+            ['Dash', 10, True, 1, 0, False, 0, [[f"images/{f['prefix']}-sheet0.png", 0, 0, 0, 64, 64]]],
+            ['Attack_Light_1', 10, False, 1, 0, False, 0, [[f"images/{f['prefix']}-sheet0.png", 0, 0, 0, 64, 64]]],
             ['Special_GodPunisher_Pt1', 12, False, 1, 0, False, 0, [[f"images/{f['prefix']}-sheet0.png", 0, 0, 0, 64, 64]] * 3],
             ['Special_GodPunisher_Pt2', 12, False, 1, 0, False, 0, [[f"images/{f['prefix']}-sheet0.png", 0, 0, 0, 64, 64]] * 4],
             ['Special_GodPunisher_Final', 10, False, 1, 0, False, 0, [[f"images/{f['prefix']}-sheet0.png", 0, 0, 0, 64, 64]] * 5],
             ['Ultimate_BigBangKamehameha_Pt1', 12, False, 1, 0, False, 0, [[f"images/{f['prefix']}-sheet0.png", 0, 0, 0, 64, 64]] * 4],
             ['Ultimate_BigBangKamehameha_Final', 10, False, 1, 0, False, 0, [[f"images/{f['prefix']}-sheet0.png", 0, 0, 0, 64, 64]] * 6],
-        ]])
+        ]
+        if f['type'] == 't56':
+            anims.extend([
+                ['Intro_Pt1', 8, False, 1, 0, False, 0, [['images/gogetassjblue_inimigo-sheet0.png', 0, 64, 0, 96, 64]]],
+                ['Intro_Pt2', 8, False, 1, 0, False, 0, [['images/gogetassjblue_inimigo-sheet0.png', 0, 0, 0, 64, 64]]],
+            ])
+        types.append([f['type'], 9, 0, 0, 0, 0, 0, anims])
     types.append(['t236', 9, 0, 0, 0, 0, 0, [['GokuUi', 0, False, 1, 0, False, 0, []], ['Tienshinhan', 0, False, 1, 0, False, 0, []]]])
     sheets = [[
         'VARIAVEIS',
@@ -113,36 +122,30 @@ class NativeModTest(unittest.TestCase):
             self.assertEqual(report['hud_faceset']['after_frames'], 180)
             self.assertEqual(report['mod_moves_fighters'], 45)
             self.assertEqual(report['fx_asset_types'], 3)
-            self.assertIn('f2-m1', report['fusion_intro_forms'])
+            # Original characters' own movesets are patched directly inside data.js!
+            self.assertEqual(report['moveset_source_patch']['fighters_patched'], 45)
+            self.assertEqual(report['moveset_source_patch']['anims_tuned'], 45 * 7)
+            patched_doc = json.loads(data_path.read_text(encoding='utf-8'))
+            t56_after = next(t for t in patched_doc['project'][3] if isinstance(t, list) and t[0] == 't56')
+            spd_map = {a[0]: a[1] for a in t56_after[7]}
+            self.assertAlmostEqual(spd_map['Attack_Light_1'], 11.8)
+            self.assertAlmostEqual(spd_map['Dash'], 12.2)
+            self.assertAlmostEqual(spd_map['Special_GodPunisher_Pt1'], 13.92)
+            self.assertAlmostEqual(spd_map['Ultimate_BigBangKamehameha_Final'], 11.2)
+            self.assertEqual(spd_map['StaticPose'], 0)
+            self.assertEqual(spd_map['Idle'], 10)
 
+            # No overlay fusionIntro manifest left in mod-roster.json!
             roster_out = json.loads((root / 'mod-roster.json').read_text(encoding='utf-8'))
-            fi = roster_out['fusionIntro']['f2-m1']
-            self.assertEqual(fi['left']['type'], 't56')
-            self.assertEqual(fi['right']['type'], 't57')
-            self.assertEqual(fi['danceSfx'], 'media/gogetafusiondancesound.ogg')
-            self.assertEqual(fi['boomSfx'], 'media/kefla_fusion_sounds.ogg')
-            self.assertTrue(fi['left']['idle'])
-            self.assertTrue(fi['right']['idle'])
+            self.assertNotIn('fusionIntro', roster_out)
 
-            # Regression guard: reject 2x2 foreign dummy placeholders and huge splash frames
-            dummy_types = [
-                ['t57', 0, False, [], 0, False, None, [
-                    ['Intro_Pt1', 5, False, 1, 0, False, 0, [
-                        ['images/brolyikari_inimigo-sheet0.png', 10, 0, 0, 2, 2, 0, 0.5, 0.5],
-                        ['images/vegettossjblue_-sheet0.png', 10, 0, 0, 357, 209, 0, 0.5, 0.5],
-                    ]],
-                    ['Idle', 5, False, 1, 0, False, 0, [
-                        ['images/vegettossjblue_-sheet0.png', 10, 0, 0, 30, 56, 0, 0.5, 1.0],
-                    ]],
-                ]],
-            ]
-            (img_dir / 'brolyikari_inimigo-sheet0.png').write_bytes(b'\x89PNG')
-            cleaned = native_mod._extract_fighter_frames(
-                dummy_types, root, 't57', (r'^Intro_Pt1$', r'^Idle$'), 4, 'vegettossjblue_'
-            )
-            self.assertEqual(len(cleaned), 1)
-            self.assertEqual(cleaned[0]['file'], 'images/vegettossjblue_-sheet0.png')
-            self.assertEqual((cleaned[0]['w'], cleaned[0]['h']), (30, 56))
+            # X-ray audit report exported cleanly!
+            self.assertEqual(report['intro_audit']['t56_intro_count'], 2)
+            self.assertEqual(report['intro_audit']['t267_fusion_cutscenes'], 2)
+            intro_audit = json.loads((root / 'gogito-intro-audit.json').read_text(encoding='utf-8'))
+            pt1 = next(x for x in intro_audit['t56_intros'] if x['name'] == 'Intro_Pt1')
+            self.assertEqual(pt1['exclusive_frames'], 1)
+            self.assertEqual(pt1['shared_frames'], 0)
 
             # Confirm data.js keeps original Z Legends 3 title, credit text, and ZERO t_ml3_logo/t414 objects!
             patched = json.loads(data_path.read_text(encoding='utf-8'))

@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from pathlib import Path
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageDraw
 
 from mod_data import PALETTE_MODES, build_roster_dict
 
@@ -864,6 +865,442 @@ def remap_sheet_image(
 
 
 MAX_ALT_SHEETS_MB = 320.0
+MAX_CUTSCENE_BAKE_MB = 140.0
+SPOTLIGHT_CUTSCENE_FORMS = ('f2-m1', 'f2-m2', 'f3-m1', 'f3-m3', 'f1-m1', 'f15-m1', 'f35-m1', 'f3-m2')
+
+
+def _find_c2_type(types_arr: list, tname: str):
+    for t in types_arr:
+        if isinstance(t, list) and t and t[0] == tname:
+            return t
+    return None
+
+
+def _trim_alpha(im: Image.Image) -> Image.Image:
+    bbox = im.getbbox()
+    if not bbox:
+        return im
+    return im.crop(bbox)
+
+
+def _tint_edge_aura(im: Image.Image, rgb: tuple[int, int, int]) -> Image.Image:
+    """Add a crisp 1px outer pixel-art ki rim matching the fighter's fusion aura."""
+    rgba = im.convert('RGBA')
+    w, h = rgba.size
+    out = Image.new('RGBA', (w + 2, h + 2), (0, 0, 0, 0))
+    px = rgba.load()
+    opx = out.load()
+    ar, ag, ab = rgb
+    for y in range(h):
+        for x in range(w):
+            if px[x, y][3] >= 120:
+                for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                    nx, ny = x + 1 + dx, y + 1 + dy
+                    if 0 <= nx < w + 2 and 0 <= ny < h + 2 and opx[nx, ny][3] == 0:
+                        opx[nx, ny] = (ar, ag, ab, 195)
+    out.alpha_composite(rgba, (1, 1))
+    return out
+
+
+def _pick_source_sprites(
+    root: Path,
+    types_arr: list,
+    tname: str,
+    patterns: tuple[str, ...],
+    expected_prefix: str,
+    scale_map: dict[str, int] | None,
+    max_count: int = 3,
+    flip_x: bool = False,
+) -> tuple[list[Image.Image], list[str]]:
+    t = _find_c2_type(types_arr, tname)
+    if not t or len(t) < 8 or not isinstance(t[7], list):
+        return [], []
+    anims = {a[0]: a for a in t[7] if isinstance(a, list) and a and isinstance(a[0], str)}
+    sheet_cache: dict[str, Image.Image] = {}
+    sprites: list[Image.Image] = []
+    sources: list[str] = []
+    seen_rects: set[tuple[str, int, int, int, int]] = set()
+
+    for pat in patterns:
+        rx = re.compile(pat, re.I)
+        for aname, anim in anims.items():
+            if not rx.search(aname) or re.match(r'^Intro_Pt\d+$', aname, re.I):
+                continue
+            frames = anim[7] if len(anim) > 7 and isinstance(anim[7], list) else []
+            for fr in frames:
+                if not isinstance(fr, list) or len(fr) < 6 or not isinstance(fr[0], str):
+                    continue
+                rel = fr[0]
+                if expected_prefix and ('/' + expected_prefix.lower()) not in rel.lower():
+                    continue
+                fpath = root / rel
+                if not fpath.is_file():
+                    continue
+                fw, fh = int(fr[4]), int(fr[5])
+                if not (20 <= fw <= 180 and 26 <= fh <= 200):
+                    continue
+                fx, fy = int(fr[2]), int(fr[3])
+                rkey = (rel, fx, fy, fw, fh)
+                if rkey in seen_rects:
+                    continue
+                sc = float((scale_map or {}).get(rel, 1.0) or 1.0)
+                if rel not in sheet_cache:
+                    with Image.open(fpath) as im:
+                        sheet_cache[rel] = im.convert('RGBA')
+                src = sheet_cache[rel]
+                sx, sy = int(round(fx * sc)), int(round(fy * sc))
+                sw, sh = max(1, int(round(fw * sc))), max(1, int(round(fh * sc)))
+                sx2, sy2 = min(src.width, sx + sw), min(src.height, sy + sh)
+                if sx2 <= sx or sy2 <= sy:
+                    continue
+                crop = _trim_alpha(src.crop((sx, sy, sx2, sy2)))
+                if crop.width < 12 or crop.height < 18:
+                    continue
+                if flip_x:
+                    crop = crop.transpose(Image.FLIP_LEFT_RIGHT)
+                sprites.append(crop)
+                sources.append(f'{aname}:{rel}')
+                seen_rects.add(rkey)
+                if len(sprites) >= max_count:
+                    return sprites, sources
+    return sprites, sources
+
+
+def _fit_sprite(im: Image.Image, max_w: int, max_h: int) -> Image.Image:
+    if im.width <= 0 or im.height <= 0 or max_w <= 0 or max_h <= 0:
+        return im
+    scale = min(max_w / im.width, max_h / im.height)
+    nw = max(1, int(round(im.width * scale)))
+    nh = max(1, int(round(im.height * scale)))
+    if nw == im.width and nh == im.height:
+        return im
+    return im.resize((nw, nh), Image.NEAREST)
+
+
+def _draw_fusion_burst(canvas: Image.Image, t: float) -> None:
+    """Crisp pixel-art cyan/gold/white fusion core drawn directly into a native C2 Intro frame."""
+    w, h = canvas.size
+    cx, cy = w * 0.5, h * 0.54
+    d = ImageDraw.Draw(canvas, 'RGBA')
+    max_r = max(8.0, min(w, h) * (0.34 + 0.36 * t))
+    outer_r = int(round(max_r))
+    mid_r = max(4, int(round(max_r * 0.68)))
+    core_r = max(2, int(round(max_r * 0.36)))
+    d.ellipse((cx - outer_r, cy - outer_r, cx + outer_r, cy + outer_r), fill=(72, 224, 255, int(135 + 80 * t)))
+    d.ellipse((cx - mid_r, cy - mid_r, cx + mid_r, cy + mid_r), fill=(255, 220, 74, int(185 + 55 * t)))
+    d.ellipse((cx - core_r, cy - core_r, cx + core_r, cy + core_r), fill=(255, 255, 255, 245))
+    for i in range(8):
+        ang = i * (math.pi / 4.0) + t * 0.6
+        rx = cx + math.cos(ang) * max_r * 1.15
+        ry = cy + math.sin(ang) * max_r * 1.05
+        col = (104, 245, 255, 220) if i % 2 == 0 else (255, 222, 84, 220)
+        d.line((cx, cy, rx, ry), fill=col, width=max(1, min(w, h) // 28))
+
+
+def _render_gogito_intro_frame(
+    fw: int,
+    fh: int,
+    progress: float,
+    gogeta_im: Image.Image,
+    vegito_im: Image.Image,
+    gogito_im: Image.Image,
+) -> Image.Image:
+    """Compose one real native spritesheet frame of Gogeta Blue + Vegito Blue fusing into GOGITO.
+    Zero Goku, zero Vegeta, zero overlays — baked directly into the PNG frame cell!"""
+    canvas = Image.new('RGBA', (fw, fh), (0, 0, 0, 0))
+    if fw < 8 or fh < 8:
+        return canvas
+
+    # Climax burst -> GOGITO reveal!
+    if progress >= 0.88:
+        gf = _fit_sprite(gogito_im, max(6, fw - 2), max(6, fh - 2))
+        ox = (fw - gf.width) // 2
+        oy = fh - gf.height
+        canvas.alpha_composite(gf, (max(0, ox), max(0, oy)))
+        if progress < 0.94:
+            flash = Image.new('RGBA', (fw, fh), (0, 0, 0, 0))
+            _draw_fusion_burst(flash, 0.35)
+            flash.putalpha(flash.getchannel('A').point(lambda a: int(a * 0.45)))
+            canvas.alpha_composite(flash, (0, 0))
+        return canvas
+
+    if progress >= 0.74:
+        t = (progress - 0.74) / 0.14
+        _draw_fusion_burst(canvas, t)
+        return canvas
+
+    # Two-fighter clash (Gogeta Blue left, Vegito Blue right mirrored) for wide frames,
+    # or clean rapid fusion alternation for narrow single-body frame cells.
+    if fw >= 46 and fh >= 36:
+        max_fw = max(14, int(round(fw * 0.48)))
+        max_fh = max(20, int(round(fh * 0.92)))
+        g_fit = _fit_sprite(gogeta_im, max_fw, max_fh)
+        v_fit = _fit_sprite(vegito_im, max_fw, max_fh)
+        if progress < 0.44:
+            gap_t = 0.0
+        else:
+            gap_t = min(1.0, (progress - 0.44) / 0.30)
+        left_x = int(round(0 + (fw * 0.5 - g_fit.width * 0.65) * gap_t))
+        right_x = int(round((fw - v_fit.width) - (fw * 0.5 - v_fit.width * 0.65) * gap_t))
+        left_x = max(0, min(fw - g_fit.width, left_x))
+        right_x = max(0, min(fw - v_fit.width, right_x))
+        canvas.alpha_composite(g_fit, (left_x, max(0, fh - g_fit.height)))
+        canvas.alpha_composite(v_fit, (right_x, max(0, fh - v_fit.height)))
+        if gap_t > 0.15:
+            d = ImageDraw.Draw(canvas, 'RGBA')
+            cy = fh * 0.52
+            r = max(2, int(round(min(fw, fh) * (0.08 + 0.16 * gap_t))))
+            d.ellipse((fw * 0.5 - r, cy - r, fw * 0.5 + r, cy + r), fill=(255, 255, 255, int(150 + 95 * gap_t)))
+            d.line((left_x + g_fit.width * 0.55, cy, fw * 0.5, cy), fill=(96, 244, 255, 220), width=max(1, fh // 34))
+            d.line((fw * 0.5, cy, right_x + v_fit.width * 0.45, cy), fill=(255, 220, 74, 220), width=max(1, fh // 34))
+    else:
+        # Narrow single-fighter cell: crisp Gogeta Blue -> Vegito Blue -> energy clash!
+        if progress < 0.34:
+            sp = _fit_sprite(gogeta_im, max(6, fw - 2), max(6, fh - 2))
+            canvas.alpha_composite(sp, ((fw - sp.width) // 2, max(0, fh - sp.height)))
+        elif progress < 0.64:
+            sp = _fit_sprite(vegito_im, max(6, fw - 2), max(6, fh - 2))
+            canvas.alpha_composite(sp, ((fw - sp.width) // 2, max(0, fh - sp.height)))
+        else:
+            t = (progress - 0.64) / 0.10
+            sp = _fit_sprite(gogito_im, max(6, fw - 2), max(6, fh - 2))
+            canvas.alpha_composite(sp, ((fw - sp.width) // 2, max(0, fh - sp.height)))
+            _draw_fusion_burst(canvas, min(1.0, t))
+    return canvas
+
+
+def _gogito_intro_sort_key(aname: str) -> tuple[int, str]:
+    m = re.search(r'Pt(\d+)', aname, re.I)
+    if m:
+        return (int(m.group(1)), aname)
+    return (999, aname)
+
+
+def _bake_gogito_intro_into_sheets(root: Path, p1_root: Path, scale_map: dict[str, int] | None = None) -> dict:
+    """Physically replace t56's exclusive Intro_Pt1..Intro_Pt10 frame cells inside
+    images/ml3-p1/f2-m1/<sheet>.png so GOGITO's REAL native Construct 2 intro shows
+    Gogeta Blue + Vegito Blue fusing into split-hair GOGITO (ZERO Goku, ZERO Vegeta, ZERO overlays!)."""
+    data_path = root / 'data.js'
+    f2m1_dir = p1_root / 'f2-m1'
+    if not data_path.is_file() or not f2m1_dir.is_dir():
+        return {'patched_cells': 0, 'skipped_shared_cells': 0, 'sheets_touched': 0, 'reason': 'missing_inputs'}
+    try:
+        doc = json.loads(data_path.read_text(encoding='utf-8-sig'))
+        types_arr = doc['project'][3]
+    except Exception as exc:
+        return {'patched_cells': 0, 'skipped_shared_cells': 0, 'sheets_touched': 0, 'reason': str(exc)}
+
+    t56 = _find_c2_type(types_arr, 't56')
+    if not t56 or len(t56) < 8 or not isinstance(t56[7], list):
+        return {'patched_cells': 0, 'skipped_shared_cells': 0, 'sheets_touched': 0, 'reason': 'no_t56'}
+
+    gogeta_idle, g_src = _pick_source_sprites(
+        root, types_arr, 't56', (r'^Idle$', r'^Parado$', r'^Stand$', r'^Intro_Final$'),
+        'gogetassjblue_', scale_map, max_count=3, flip_x=False,
+    )
+    gogeta_dash, _ = _pick_source_sprites(
+        root, types_arr, 't56', (r'^Dash$', r'^Dash_Start$', r'^Special_StardustBreaker', r'^Idle$'),
+        'gogetassjblue_', scale_map, max_count=2, flip_x=False,
+    )
+    vegito_idle, v_src = _pick_source_sprites(
+        root, types_arr, 't57', (r'^Idle$', r'^Parado$', r'^Stand$', r'^Intro_Final$'),
+        'vegettossjblue_', scale_map, max_count=3, flip_x=True,
+    )
+    vegito_dash, _ = _pick_source_sprites(
+        root, types_arr, 't57', (r'^Dash$', r'^Dash_Start$', r'^Special_Barrier', r'^Idle$'),
+        'vegettossjblue_', scale_map, max_count=2, flip_x=True,
+    )
+    if not gogeta_idle or not vegito_idle:
+        return {
+            'patched_cells': 0, 'skipped_shared_cells': 0, 'sheets_touched': 0,
+            'reason': 'missing_source_sprites', 'gogeta_found': len(gogeta_idle), 'vegito_found': len(vegito_idle),
+        }
+
+    gogeta_pose = [_tint_edge_aura(im, (72, 240, 255)) for im in gogeta_idle]
+    gogeta_rush = [_tint_edge_aura(im, (72, 240, 255)) for im in (gogeta_dash or gogeta_idle)]
+    vegito_pose = [_tint_edge_aura(im, (255, 222, 68)) for im in vegito_idle]
+    vegito_rush = [_tint_edge_aura(im, (255, 222, 68)) for im in (vegito_dash or vegito_idle)]
+    gogito_climax = [
+        _tint_edge_aura(
+            remap_sheet_image(im, 'gogito-fusion', base_hair='blue', frame_rects=[(0, 0, im.width, im.height)]),
+            (255, 232, 130),
+        )
+        for im in gogeta_idle
+    ]
+
+    intro_anims = []
+    non_intro_rects: set[tuple[str, int, int, int, int]] = set()
+    for anim in t56[7]:
+        if not isinstance(anim, list) or len(anim) < 8 or not isinstance(anim[0], str) or not isinstance(anim[7], list):
+            continue
+        aname = anim[0]
+        if re.match(r'^Intro_Pt\d+$', aname, re.I):
+            intro_anims.append(anim)
+        else:
+            for fr in anim[7]:
+                if isinstance(fr, list) and len(fr) >= 6 and isinstance(fr[0], str):
+                    non_intro_rects.add((fr[0], int(fr[2]), int(fr[3]), int(fr[4]), int(fr[5])))
+
+    intro_anims.sort(key=lambda a: _gogito_intro_sort_key(a[0]))
+    ordered_frames: list[tuple[str, str, int, int, int, int]] = []
+    for anim in intro_anims:
+        for fr in anim[7]:
+            if isinstance(fr, list) and len(fr) >= 6 and isinstance(fr[0], str):
+                fw, fh = int(fr[4]), int(fr[5])
+                if fw > 0 and fh > 0:
+                    ordered_frames.append((anim[0], fr[0], int(fr[2]), int(fr[3]), fw, fh))
+
+    if not ordered_frames:
+        return {'patched_cells': 0, 'skipped_shared_cells': 0, 'sheets_touched': 0, 'reason': 'no_intro_frames'}
+
+    total = len(ordered_frames)
+    patched_rects: dict[tuple[str, int, int, int, int], float] = {}
+    skipped_shared = 0
+    for idx, (_aname, rel, fx, fy, fw, fh) in enumerate(ordered_frames):
+        key = (rel, fx, fy, fw, fh)
+        if key in non_intro_rects:
+            skipped_shared += 1
+            continue
+        # Keep the latest chronological stage if a rect appears twice across Intro_Pt*.
+        patched_rects[key] = idx / max(1, total - 1)
+
+    sheets_opened: dict[Path, Image.Image] = {}
+    patched_cells = 0
+    for (rel, fx, fy, fw, fh), prog in patched_rects.items():
+        target_path = f2m1_dir / Path(rel).name
+        if not target_path.is_file():
+            continue
+        if target_path not in sheets_opened:
+            with Image.open(target_path) as sim:
+                sheets_opened[target_path] = sim.convert('RGBA')
+        sheet_im = sheets_opened[target_path]
+        sc = float((scale_map or {}).get(rel, 1.0) or 1.0)
+        sx, sy = int(round(fx * sc)), int(round(fy * sc))
+        sw, sh = max(1, int(round(fw * sc))), max(1, int(round(fh * sc)))
+        if sx >= sheet_im.width or sy >= sheet_im.height:
+            continue
+        cw, ch = min(sw, sheet_im.width - sx), min(sh, sheet_im.height - sy)
+        if cw <= 0 or ch <= 0:
+            continue
+
+        g_list = gogeta_rush if prog >= 0.44 else gogeta_pose
+        v_list = vegito_rush if prog >= 0.44 else vegito_pose
+        g_im = g_list[int(prog * len(g_list)) % len(g_list)]
+        v_im = v_list[int(prog * len(v_list)) % len(v_list)]
+        f_im = gogito_climax[int(prog * len(gogito_climax)) % len(gogito_climax)]
+        cell = _render_gogito_intro_frame(cw, ch, prog, g_im, v_im, f_im)
+        sheet_im.paste((0, 0, 0, 0), (sx, sy, sx + cw, sy + ch))
+        sheet_im.paste(cell, (sx, sy))
+        patched_cells += 1
+
+    for target_path, sheet_im in sheets_opened.items():
+        sheet_im.save(target_path, format='PNG', compress_level=6)
+
+    return {
+        'patched_cells': patched_cells,
+        'skipped_shared_cells': skipped_shared,
+        'sheets_touched': len(sheets_opened),
+        'intro_anims': [a[0] for a in intro_anims],
+        'total_intro_frames': total,
+        'gogeta_sources': g_src,
+        'vegito_sources': v_src,
+    }
+
+
+def _bake_spotlight_cutscenes(
+    root: Path,
+    p1_root: Path,
+    roster: dict,
+    scale_map: dict[str, int] | None = None,
+) -> tuple[dict[str, dict[str, str]], dict]:
+    """Pre-bake t267 (cutscenes_sprite) frames directly into images/ml3-p1/{form_id}/
+    for signature spotlight forms so Ultimate & Intro cutscenes render natively with ZERO lag."""
+    data_path = root / 'data.js'
+    if not data_path.is_file():
+        return {}, {'baked_sheets': 0, 'baked_mb': 0.0, 'forms': []}
+    try:
+        doc = json.loads(data_path.read_text(encoding='utf-8-sig'))
+        types_arr = doc['project'][3]
+    except Exception:
+        return {}, {'baked_sheets': 0, 'baked_mb': 0.0, 'forms': []}
+
+    t267 = _find_c2_type(types_arr, 't267')
+    if not t267 or len(t267) < 8 or not isinstance(t267[7], list):
+        return {}, {'baked_sheets': 0, 'baked_mb': 0.0, 'forms': []}
+
+    form_lookup: dict[str, tuple[dict, dict]] = {}
+    for fighter in roster['fighters']:
+        for fm in fighter['forms']:
+            form_lookup[fm['id']] = (fighter, fm)
+
+    cut_map: dict[str, dict[str, str]] = {}
+    budget_bytes = int(MAX_CUTSCENE_BAKE_MB * 1024 * 1024)
+    used_bytes = 0
+    baked_sheets = 0
+    forms_done: list[str] = []
+    sheet_cache: dict[str, Image.Image] = {}
+
+    for form_id in SPOTLIGHT_CUTSCENE_FORMS:
+        if used_bytes >= budget_bytes or form_id not in form_lookup:
+            continue
+        fighter, fm = form_lookup[form_id]
+        prefixes = [p.lower() for p in fighter.get('cutscenePrefixes', []) if p]
+        if not prefixes:
+            continue
+        rects_by_sheet: dict[str, set[tuple[int, int, int, int]]] = {}
+        for anim in t267[7]:
+            if not isinstance(anim, list) or len(anim) < 8 or not isinstance(anim[0], str) or not isinstance(anim[7], list):
+                continue
+            alow = anim[0].lower()
+            if not any(alow.startswith(p) for p in prefixes):
+                continue
+            for fr in anim[7]:
+                if isinstance(fr, list) and len(fr) >= 6 and isinstance(fr[0], str):
+                    fx, fy, fw, fh = int(fr[2]), int(fr[3]), int(fr[4]), int(fr[5])
+                    if fw > 0 and fh > 0:
+                        rects_by_sheet.setdefault(fr[0], set()).add((fx, fy, fw, fh))
+        if not rects_by_sheet:
+            continue
+        form_entries: dict[str, str] = {}
+        base_hair = fighter.get('baseHair', 'black')
+        out_dir = p1_root / form_id
+        out_dir.mkdir(parents=True, exist_ok=True)
+        for rel, raw_rects in sorted(rects_by_sheet.items()):
+            if used_bytes >= budget_bytes:
+                break
+            src_path = root / rel
+            if not src_path.is_file():
+                continue
+            if rel not in sheet_cache:
+                with Image.open(src_path) as cim:
+                    sheet_cache[rel] = cim.convert('RGBA')
+            base_im = sheet_cache[rel]
+            patched = base_im.copy()
+            sc = float((scale_map or {}).get(rel, 1.0) or 1.0)
+            for fx, fy, fw, fh in sorted(raw_rects):
+                sx, sy = int(round(fx * sc)), int(round(fy * sc))
+                sw, sh = max(1, int(round(fw * sc))), max(1, int(round(fh * sc)))
+                sx2, sy2 = min(patched.width, sx + sw), min(patched.height, sy + sh)
+                if sx2 <= sx or sy2 <= sy:
+                    continue
+                crop = patched.crop((sx, sy, sx2, sy2))
+                remapped = remap_sheet_image(crop, fm['paletteMode'], base_hair=base_hair)
+                patched.paste(remapped, (sx, sy))
+            dst_path = out_dir / Path(rel).name
+            patched.save(dst_path, format='PNG', compress_level=6)
+            sz = dst_path.stat().st_size
+            used_bytes += sz
+            baked_sheets += 1
+            form_entries[rel] = f'images/ml3-p1/{form_id}/{Path(rel).name}'
+        if form_entries:
+            cut_map[form_id] = form_entries
+            forms_done.append(form_id)
+
+    return cut_map, {
+        'baked_sheets': baked_sheets,
+        'baked_mb': round(used_bytes / (1024 * 1024), 2),
+        'forms': forms_done,
+    }
 
 
 def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tuple[dict[str, int], list[dict]]:
@@ -1010,13 +1447,30 @@ def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tu
             flush=True,
         )
 
+    gogito_intro_stats = _bake_gogito_intro_into_sheets(root, p1_root, scale_map)
+    baked_cutscenes, cutscene_stats = _bake_spotlight_cutscenes(root, p1_root, roster, scale_map)
+    print(
+        f"Baked native GOGITO intro into f2-m1 sheets: cells={gogito_intro_stats.get('patched_cells', 0)}, "
+        f"skipped_shared={gogito_intro_stats.get('skipped_shared_cells', 0)}, "
+        f"sheets={gogito_intro_stats.get('sheets_touched', 0)}.",
+        flush=True,
+    )
+    print(
+        f"Pre-baked spotlight t267 cutscenes: sheets={cutscene_stats.get('baked_sheets', 0)} "
+        f"({cutscene_stats.get('baked_mb', 0.0):.1f} MB), forms={cutscene_stats.get('forms', [])}.",
+        flush=True,
+    )
+
     roster['bakedSheets'] = baked_map
+    roster['bakedCutscenes'] = baked_cutscenes
     roster['bakedStats'] = {
         'form1_overwritten': 0,
         'original_sheets_untouched': True,
         'alt_sheets': alt_count,
         'alt_mb': round(extra_bytes / (1024 * 1024), 2),
         'default_form': 0,
+        'gogito_intro_bake': gogito_intro_stats,
+        'cutscene_bake': cutscene_stats,
     }
     (root / 'sheet-audit.json').write_text(json.dumps(sheet_audit, indent=2) + '\n', encoding='utf-8')
     (root / 'mod-roster.json').write_text(json.dumps(roster, separators=(',', ':')) + '\n', encoding='utf-8')

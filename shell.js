@@ -221,7 +221,7 @@
         if (mpUlt) {
           const bits = [];
           if (preset.ultName) bits.push(`ULT: ${preset.ultName}`);
-          if (preset.id === 'f2-m1') bits.push('Gogeta + Vegito Fusion Intro');
+          if (preset.id === 'f2-m1') bits.push('Native Gogeta + Vegito Intro');
           else if (customProfile) bits.push('Custom Filter Profile');
           else if (preset.archetype) bits.push(preset.archetype);
           mpUlt.textContent = bits.join(' · ');
@@ -249,7 +249,7 @@
     const statsText = parts.length ? ` (${parts.join(', ')})` : '';
     const kind = customProfile ? 'Custom filter profile built from' : 'Real Z Legends 3 pixel-art form of';
     const ultTxt = preset.ultName ? ` · ULT: ${preset.ultName}` : '';
-    const introTxt = preset.id === 'f2-m1' ? ' · Battle starts with Gogeta + Vegito fusing into GOGITO!' : '';
+    const introTxt = preset.id === 'f2-m1' ? ' · Source-baked Gogeta + Vegito intro & GOGITO cutscenes!' : '';
     modHelp.textContent = `${kind} ${preset.baseLabel || 'the base fighter'} — click ${preset.baseLabel || 'that fighter'} in Character Select to equip ${preset.name}${ultTxt}${introTxt}${statsText}.`;
   }
 
