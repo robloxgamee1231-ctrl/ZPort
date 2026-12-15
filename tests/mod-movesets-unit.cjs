@@ -6,13 +6,9 @@ const beh = { maxspeed: 400, acc: 1000, dec: 1000, jumpstrength: 600, g: 1500 };
 const anim = { name: 'Special_Kamehameha', speed: 12 };
 const p1Sprite = {
   type: { name: 't56' },
-  x: 300, y: 400, width: 64, height: 96, angle: 0, opacity: 1,
-  cur_animation: anim,
-  curFrame: { id: 'f0' },
-  curWebGLTexture: 'tex-orig',
-  set_bbox_changed() {}
+  cur_animation: anim
 };
-const hitbox = { x: 300, y: 400, behavior_insts: [beh], set_bbox_changed() {} };
+const hitbox = { behavior_insts: [beh] };
 const gVars = [
   { name: 'Jogador', data: 2 },
   { name: 'ContadorDeHits', data: 0 },
@@ -21,20 +17,13 @@ const gVars = [
   { name: 'EsferaDeKiGigante_Dano', data: 200 }
 ];
 const runtime = {
-  running_layout: { name: 'Cena De Luta', width: 1708 },
+  running_layout: { name: 'Cena De Luta' },
   all_global_vars: gVars,
-  redraw: false,
   types_by_index: [
     { name: 't403', instances: [p1Sprite] },
     { name: 't384', instances: [hitbox] }
   ]
 };
-p1Sprite.runtime = runtime;
-
-const drawnAlpha = [];
-function Sprite() {}
-Sprite.prototype.Instance = function () {};
-Sprite.prototype.Instance.prototype.drawGL = function () { drawnAlpha.push(this.opacity); };
 
 let active = {
   selected: 'gogito',
@@ -42,87 +31,77 @@ let active = {
 };
 const badgeSpan = { textContent: '' };
 const badgeEl = { hidden: false, firstChild: badgeSpan };
-let fakeNow = 10000;
 const window = {
-  cr: { plugins_: { Sprite } },
   cr_getC2Runtime: () => runtime,
   ZLFanSkins: { status: () => active },
   addEventListener() {}
 };
 vm.runInNewContext(fs.readFileSync('mod-movesets.js', 'utf8'), {
   window,
-  cr: window.cr,
   document: { getElementById: id => id === 'zl-mod-badge' ? badgeEl : null },
-  Date: { now: () => fakeNow },
-  Map, Math, Number, String, Array, Object, console
+  WeakMap, Math, Number, String, Array, Object, console
 });
 
 const api = window.ZLModMovesets;
-// All 15 modded fighters have bespoke moveset entries
+// No fake/custom moves exposed — strictly real C2 game move tuning!
 assert.equal(Object.keys(api.MOVESETS).length, 15);
+assert.equal(api.triggerOverdrive, undefined);
+assert.equal(api.triggerDash, undefined);
+assert.equal(api.getGhosts, undefined);
 
-// 1) Tick applies Gogito speed/jump/gravity/animSpeed/damage ONCE (non-compounding!)
+// 1) Non-compounding scaling of real C2 physics, damage, knockback, and animation speed
+const gm = api.MOVESETS.gogito;
 api.tick();
 const spd1 = beh.maxspeed;
 const dmg1 = gVars[2].data;
-assert.equal(Math.round(spd1), Math.round(400 * 1.40));
-assert.equal(Math.round(gVars[0].data), 2);
-assert.equal(dmg1, 135);
-assert.equal(gVars[3].data, 72.5);
-assert.equal(gVars[4].data, 270);
-assert.equal(Math.round(anim.speed * 100) / 100, Math.round(12 * 1.28 * 100) / 100);
-// Ticking again must NOT compound!
+const r2 = n => Math.round(n * 100) / 100;
+assert.equal(r2(spd1), r2(400 * gm.speed));
+assert.equal(r2(beh.jumpstrength), r2(600 * gm.jump));
+assert.equal(r2(dmg1), r2(100 * gm.beamDmg));
+assert.equal(r2(gVars[3].data), r2(50 * gm.beamPush));
+assert.equal(r2(gVars[4].data), r2(200 * gm.sphereDmg));
+assert.equal(r2(anim.speed), r2(12 * gm.animSpeed));
+assert.match(badgeSpan.textContent, /GOGITO/);
+// Repeated ticks must NOT compound!
 api.tick();
 assert.equal(beh.maxspeed, spd1);
 assert.equal(gVars[2].data, dmg1);
 
-// 2) Combo scaling increases damage as hit counter rises
-gVars[1].data = 10; // 10 hits * 0.03 = +30%
+// 2) Real ContadorDeHits combo bonus scales real move damage
+gVars[1].data = 10;
 api.tick();
-assert.equal(gVars[2].data, Math.round(100 * 1.35 * 1.30 * 100) / 100);
+const comboMul = 1 + Math.min(gm.comboCap, 10 * gm.comboScale);
+assert.equal(r2(gVars[2].data), r2(100 * gm.beamDmg * comboMul));
+assert.equal(api.getState().modId, 'gogito');
+assert.equal(api.getState().savedGlobals, 3);
+assert.match(badgeSpan.textContent, /\+32% COMBO/);
 
-// 3) Gogito Overdrive [F] swaps base Jogador 2 -> 3 and boosts speed temporarily
-assert.equal(api.triggerOverdrive(), true);
-assert.equal(gVars[0].data, 3); // Swapped Gogeta -> Vegito!
-assert.ok(beh.maxspeed > spd1);
-assert.ok(api.getGhosts().length >= 1);
-assert.match(badgeSpan.textContent, /FUSION OVERDRIVE/);
-// Cooldown prevents spamming
-assert.equal(api.triggerOverdrive(), false);
+// 3) If C2 itself resets a move damage global for a new attack, adopt the fresh base value cleanly
+gVars[1].data = 0;
+gVars[2].data = 160; // C2 wrote a different move's base damage!
+api.tick();
+assert.equal(r2(gVars[2].data), r2(160 * gm.beamDmg));
 
-// 4) Vanish Dash [R] teleports forward & emits 3 crisp WebGL afterimage ghosts
-const startX = hitbox.x;
-fakeNow += 300;
-assert.equal(api.triggerDash(), true);
-assert.equal(hitbox.x, startX + 175);
-assert.equal(p1Sprite.x, startX + 175);
-assert.ok(api.getGhosts().length >= 3);
-// Drawing P1 renders ghost afterimages behind the player, does NOT store stale curWebGLTexture, and restores opacity/pos
-assert.ok(api.getGhosts().every(g => !('curWebGLTexture' in g)));
-drawnAlpha.length = 0;
-Sprite.prototype.Instance.prototype.drawGL.call(p1Sprite, {});
-assert.ok(drawnAlpha.length >= 2);
-assert.equal(p1Sprite.opacity, 1);
-assert.equal(p1Sprite.x, startX + 175);
-
-// 5) Restore returns every modified value cleanly back to base
+// 4) Switching back to Original / restoreAll restores exact base C2 values
 api.restoreAll();
 assert.equal(beh.maxspeed, 400);
 assert.equal(beh.jumpstrength, 600);
 assert.equal(beh.g, 1500);
 assert.equal(anim.speed, 12);
-assert.equal(gVars[2].data, 100);
+assert.equal(gVars[2].data, 160);
+assert.equal(gVars[3].data, 50);
+assert.equal(gVars[4].data, 200);
 
-// 6) Verify Black Frieza gets distinct high-burst moveset
+// 5) Distinct fighter profile (Black Frieza) applies its own tuned real-move multipliers
+const fm = api.MOVESETS['black-frieza'];
 active = {
   selected: 'black-frieza',
   profile: { id: 'black-frieza', name: 'Black Frieza', types: ['t89'], speed: 1.28, jump: 1.14, badge: '#a389ff' }
 };
 p1Sprite.type.name = 't89';
-gVars[1].data = 0;
-fakeNow += 12000;
+gVars[2].data = 100;
 api.tick();
-assert.equal(gVars[2].data, 145);
-assert.equal(gVars[4].data, 290);
+assert.equal(r2(gVars[2].data), r2(100 * fm.beamDmg));
+assert.equal(r2(gVars[4].data), r2(200 * fm.sphereDmg));
 
-console.log('Custom movesets (15 fighters), non-compounding stats/damage, combo scaling, Overdrive [F] + Gogito swap, Vanish Dash [R], WebGL ghosts, and restore checks passed');
+console.log('Real-game-moves scaling (15 fighters), non-compounding stats/damage, fresh C2 base adoption, combo bonus, and restore checks passed');

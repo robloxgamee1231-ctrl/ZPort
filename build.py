@@ -72,7 +72,7 @@ def main():
         import json
         (staging / 'game-setup.js').write_text('window.gameUnlockKeys=' + json.dumps(keys) + ';\n', encoding='utf-8')
         del data
-        for source in ('index.html', 'game.html', 'shell.js', 'pc-controls.js', 'browser.js', 'fan-skins.js', 'mod-movesets.js', 'mod-cinematics.js', 'mod-audio-engine.js', 'mod-stage-fx.js', 'mod-vfx-engine.js', 'mod-ai-engine.js', 'mod-combo-system.js', 'mod-replay.js', 'mod-hud.js', 'in-game-select.js', 'resolution.js'):
+        for source in ('index.html', 'game.html', 'shell.js', 'pc-controls.js', 'browser.js', 'fan-skins.js', 'mod-movesets.js', 'in-game-select.js', 'resolution.js'):
             shutil.copyfile(ROOT / source, staging / source)
         if (ROOT / 'assets').is_dir():
             for child in (ROOT / 'assets').iterdir():
@@ -104,42 +104,10 @@ def main():
             optimize(staging)
         from fan_sprites import build_fan_sprites
         mod_sheet_counts, placed_select_frames = build_fan_sprites(staging)
-        # Register frames 46..60 natively inside Construct 2's Character Select sprite (t240) in data.js.
-        native_select_info = {'added_frames': 0, 'atlas_bytes': 0, 't240_anims': {}}
-        if placed_select_frames:
-            import copy
-            atlas_path = staging / 'images' / 'personagem_select_sprite-sheet0.png'
-            atlas_bytes = atlas_path.stat().st_size
-            data_path = staging / 'data.js'
-            raw_obj = json.loads(data_path.read_text(encoding='utf-8-sig'))
-            types_arr = raw_obj['project'][3]
-            t240 = next((t for t in types_arr if isinstance(t, list) and t and t[0] == 't240'), None)
-            if t240 is None or len(t240) < 8 or not isinstance(t240[7], list):
-                raise ValueError('Could not locate native Character Select sprite t240 in data.js')
-            for anim in t240[7]:
-                if not isinstance(anim, list) or len(anim) < 8 or not isinstance(anim[7], list):
-                    continue
-                frames = anim[7]
-                if len(frames) != 46 or frames[45][0] != 'images/personagem_select_sprite-sheet0.png':
-                    raise ValueError(f'Unexpected t240 animation schema in {anim[0]!r}: len={len(frames)}')
-                for fr in frames:
-                    if isinstance(fr, list) and len(fr) >= 6 and fr[0] == 'images/personagem_select_sprite-sheet0.png':
-                        fr[1] = atlas_bytes
-                template = frames[45]
-                for entry in placed_select_frames:
-                    nf = copy.deepcopy(template)
-                    nf[1] = atlas_bytes
-                    nf[2] = entry['x']
-                    nf[3] = entry['y']
-                    nf[4] = entry['w']
-                    nf[5] = entry['h']
-                    frames.append(nf)
-                native_select_info['t240_anims'][anim[0]] = len(frames)
-            data_path.write_text(json.dumps(raw_obj, separators=(',', ':'), ensure_ascii=False), encoding='utf-8')
-            del raw_obj
-            native_select_info['added_frames'] = len(placed_select_frames)
-            native_select_info['atlas_bytes'] = atlas_bytes
-            print(f'Registered {len(placed_select_frames)} native frames across {len(native_select_info["t240_anims"])} t240 animations in data.js.', flush=True)
+        # Apply real Construct 2 data.js mods (t240 select, t247 HUD faceset, English default, real move manifest).
+        from native_mod import apply_native_mods
+        native_mod_report = apply_native_mods(staging, placed_select_frames)
+        native_select_info = native_mod_report['native_select']
         for name in ('data.js', 'c2runtime.js', 'jquery-3.4.1.min.js'):
             source_path = staging / name
             with source_path.open('rb') as source, (staging / (name + '.gz')).open('wb') as output:
@@ -167,9 +135,7 @@ def main():
         build_id = hashlib.sha256(b''.join(
             (staging / n).read_bytes() for n in (
                 'index.html', 'game.html', 'shell.js', 'pc-controls.js',
-                'browser.js', 'fan-skins.js', 'mod-movesets.js', 'mod-cinematics.js',
-                'mod-audio-engine.js', 'mod-stage-fx.js', 'mod-vfx-engine.js', 'mod-ai-engine.js',
-                'mod-combo-system.js', 'mod-replay.js', 'mod-hud.js',
+                'browser.js', 'fan-skins.js', 'mod-movesets.js',
                 'in-game-select.js', 'resolution.js', 'low-memory.js', 'game-setup.js'
             )
         ) + audio_digest).hexdigest()[:10]
@@ -179,15 +145,12 @@ def main():
         index_html = index_html.replace('src="shell.js"', f'src="shell.js?v={build_id}"')
         (staging / 'index.html').write_text(index_html, encoding='utf-8')
         game_html = (staging / 'game.html').read_text(encoding='utf-8')
-        for script_name in ('jquery-3.4.1.min.js', 'low-memory.js', 'mod-audio-engine.js', 'c2runtime.js', 'resolution.js', 'fan-skins.js', 'mod-movesets.js', 'mod-cinematics.js', 'mod-stage-fx.js', 'mod-vfx-engine.js', 'mod-ai-engine.js', 'mod-combo-system.js', 'mod-replay.js', 'in-game-select.js', 'mod-hud.js', 'game-setup.js', 'pc-controls.js', 'browser.js'):
+        for script_name in ('jquery-3.4.1.min.js', 'low-memory.js', 'c2runtime.js', 'resolution.js', 'fan-skins.js', 'mod-movesets.js', 'in-game-select.js', 'game-setup.js', 'pc-controls.js', 'browser.js'):
             game_html = game_html.replace(f'src="{script_name}"', f'src="{script_name}?v={build_id}"')
         (staging / 'game.html').write_text(game_html, encoding='utf-8')
         scaled_map = json.loads((staging / 'low-memory.js').read_text(encoding='utf-8').split('=', 1)[1].rstrip(';\n '))
         fan_count = sum(1 for p in (staging / 'fan-sprites').rglob('*.png'))
         portrait_count = sum(1 for p in (staging / 'mod-portraits').glob('*.png')) if (staging / 'mod-portraits').is_dir() else 0
-        emblem_count = sum(1 for p in (staging / 'mod-emblems').glob('*.png')) if (staging / 'mod-emblems').is_dir() else 0
-        fx_strip_count = sum(1 for p in (staging / 'mod-fx').glob('*.png')) if (staging / 'mod-fx').is_dir() else 0
-        has_palettes_json = (staging / 'mod-palettes.json').is_file()
         info = {
             'build_id': build_id,
             'quality_mode': 'full' if args.full_quality else 'optimized',
@@ -200,10 +163,13 @@ def main():
             'fan_sprites': fan_count,
             'mod_sheets': mod_sheet_counts,
             'mod_portraits': portrait_count,
-            'mod_emblems': emblem_count,
-            'mod_fx_strips': fx_strip_count,
-            'mod_palettes': has_palettes_json,
             'native_select': native_select_info,
+            'native_mod': {
+                'hud_faceset': native_mod_report['hud_faceset'],
+                'english_default': native_mod_report['english_default'],
+                'mod_moves_fighters': native_mod_report['mod_moves_fighters'],
+                'mod_moves_total_anims': native_mod_report['mod_moves_total_anims'],
+            },
             'english_audio': {'replaced_count': len(en_replaced), 'replaced': en_replaced, 'skipped': en_skipped},
             'png_count': len(png_stats),
             'fighters': bucket(lambda n: n.startswith('images/') and ('_inimigo-' in n or '_jogador-' in n)),

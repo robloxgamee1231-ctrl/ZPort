@@ -230,7 +230,6 @@
       showReadyButton(runtime);
     }
     syncParentDropdown(modId);
-    window.ZLModAudio?.play?.('selectConfirm', { modId });
     if (slot) {
       const slots = getSlots(runtime);
       for (const s of slots) {
