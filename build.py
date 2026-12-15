@@ -72,7 +72,7 @@ def main():
         import json
         (staging / 'game-setup.js').write_text('window.gameUnlockKeys=' + json.dumps(keys) + ';\n', encoding='utf-8')
         del data
-        for source in ('index.html', 'game.html', 'shell.js', 'pc-controls.js', 'browser.js', 'pixel-fx.js', 'fan-skins.js', 'game-mod.js', 'mod-movesets.js', 'in-game-select.js', 'resolution.js'):
+        for source in ('index.html', 'game.html', 'shell.js', 'pc-controls.js', 'browser.js', 'pixel-fx.js', 'fan-skins.js', 'crossovers.js', 'game-mod.js', 'mod-movesets.js', 'in-game-select.js', 'resolution.js'):
             shutil.copyfile(ROOT / source, staging / source)
         if (ROOT / 'assets').is_dir():
             for child in (ROOT / 'assets').iterdir():
@@ -80,7 +80,10 @@ def main():
                     continue
                 dst = staging / 'assets' / child.name
                 if child.is_dir():
-                    shutil.copytree(child, dst, dirs_exist_ok=True)
+                    shutil.copytree(
+                        child, dst, dirs_exist_ok=True,
+                        ignore=shutil.ignore_patterns('src') if child.name == 'crossovers' else None,
+                    )
                 else:
                     dst.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(child, dst)
@@ -136,7 +139,7 @@ def main():
         build_id = hashlib.sha256(b''.join(
             (staging / n).read_bytes() for n in (
                 'index.html', 'game.html', 'shell.js', 'pc-controls.js',
-                'browser.js', 'pixel-fx.js', 'fan-skins.js', 'game-mod.js', 'mod-movesets.js',
+                'browser.js', 'pixel-fx.js', 'fan-skins.js', 'crossovers.js', 'game-mod.js', 'mod-movesets.js',
                 'in-game-select.js', 'resolution.js', 'low-memory.js', 'game-setup.js'
             )
         ) + (ROOT / 'mod_data.py').read_bytes() + (ROOT / 'fan_sprites.py').read_bytes() + (ROOT / 'native_mod.py').read_bytes() + audio_digest).hexdigest()[:10]
@@ -147,13 +150,14 @@ def main():
         (staging / 'index.html').write_text(index_html, encoding='utf-8')
         game_html = (staging / 'game.html').read_text(encoding='utf-8')
         game_html = game_html.replace('<script src="jquery-3.4.1.min.js"', f'<script>window.ZLBuildId="{build_id}";</script><script src="jquery-3.4.1.min.js"')
-        for script_name in ('jquery-3.4.1.min.js', 'low-memory.js', 'c2runtime.js', 'resolution.js', 'pixel-fx.js', 'fan-skins.js', 'game-mod.js', 'mod-movesets.js', 'in-game-select.js', 'game-setup.js', 'pc-controls.js', 'browser.js'):
+        for script_name in ('jquery-3.4.1.min.js', 'low-memory.js', 'c2runtime.js', 'resolution.js', 'pixel-fx.js', 'fan-skins.js', 'crossovers.js', 'game-mod.js', 'mod-movesets.js', 'in-game-select.js', 'game-setup.js', 'pc-controls.js', 'browser.js'):
             game_html = game_html.replace(f'src="{script_name}"', f'src="{script_name}?v={build_id}"')
         (staging / 'game.html').write_text(game_html, encoding='utf-8')
         fan_count = sum(1 for p in (staging / 'fan-sprites').rglob('*.png')) if (staging / 'fan-sprites').is_dir() else 0
         portrait_count = sum(1 for p in (staging / 'mod-portraits').glob('*.png')) if (staging / 'mod-portraits').is_dir() else 0
         preview_count = sum(1 for p in (staging / 'mod-previews').rglob('*.png')) if (staging / 'mod-previews').is_dir() else 0
         roster_meta = json.loads((staging / 'mod-roster.json').read_text(encoding='utf-8')) if (staging / 'mod-roster.json').is_file() else {}
+        xo_meta = json.loads((staging / 'assets' / 'crossovers' / 'manifest.json').read_text(encoding='utf-8')) if (staging / 'assets' / 'crossovers' / 'manifest.json').is_file() else {}
         info = {
             'build_id': build_id,
             'edition': 'NDX Overdrive 45x3',
@@ -170,6 +174,7 @@ def main():
             'mod_previews': preview_count,
             'mod_roster_fighters': roster_meta.get('fighterCount', 0),
             'mod_roster_forms': roster_meta.get('formCount', 0),
+            'crossover_fighters': xo_meta.get('count', 0),
             'native_select': native_select_info,
             'native_mod': {
                 'hud_faceset': native_mod_report['hud_faceset'],

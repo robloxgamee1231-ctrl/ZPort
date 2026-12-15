@@ -17,6 +17,7 @@ on:
       - 'browser.js'
       - 'pixel-fx.js'
       - 'fan-skins.js'
+      - 'crossovers.js'
       - 'game-mod.js'
       - 'mod-movesets.js'
       - 'in-game-select.js'
@@ -52,6 +53,7 @@ jobs:
           python tests/test_fan_sprites.py
           python tests/test_native_mod.py
           node tests/fan-skins-unit.cjs
+          node tests/crossovers-unit.cjs
           node tests/mod-movesets-unit.cjs
           node tests/in-game-select-unit.cjs
           node tests/resolution-unit.cjs
