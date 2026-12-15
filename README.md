@@ -1,5 +1,7 @@
 # Z Legends 3: browser, PC and Chromebook build
 
+**Made and ported by ndx · Mods made by ndx.**
+
 This build extracts the Construct 2 web export from the supplied `base.apk`, replaces Cordova startup, adds keyboard-to-touch controls, and uses reduced-size spritesheets for lower memory use, with selected fusion and roster art kept sharper. It is not Android emulation. The game files are downloaded during the build and are not included in this source package. APK SHA-256: `7d1314da7799718361ee245352a23c2884f630106ad8e349627daca504d3fa4a`.
 
 ## Run
