@@ -1,22 +1,21 @@
-/* Real-art form & Ultimate cutscene renderer mod for Z Legends 3: NDX Overdrive Edition.
-   Supports ALL 45 base fighters x 3 modded forms (135 forms total) driven by mod-roster.json:
-     1. Remaps ONLY the active fighter's real sheets (matching BOTH type AND texture prefix!)
-        — never tints shared enemy/assist/explosion sheets belonging to other characters!
-     2. Remaps the Character Select P1 big preview (t236, x < 542) live using exact C2 previewAnim names.
-     3. Swaps P1 in-battle HUD faceset (t247, x < 542) to mod-portraits/<fid>-<formIdx>.png.
-     4. Remaps active sub-rect of matching t267 Ultimate/Intro/Victory cutscenes (case-insensitive,
-        standalone spritesheeted=false + full sheetTex={0,0,1,1} — zero 2048x2048 OOM!).
-     5. Retries cleanly if an image is still decoding (never caches an unmodded sheet permanently!).
-     6. Maps legacy PR #25 saved mod IDs cleanly via LEGACY_ALIASES. */
+/* 100% native in-game Construct 2 renderer mod for Z Legends 3: NDX Overdrive Edition.
+   ZERO HTML/CSS/Canvas overlays! Every change renders directly inside Construct 2's own WebGL sprites & Text:
+     1. Battle fighter sprites (t55..t99 matching BOTH type AND /<prefix>) via ZLPixelFX fast LUTs.
+     2. Real C2 player aura / beam / ki / explosion effect sheets owned by or near the player in Cena De Luta.
+     3. Character Select P1 big preview (t236, x < 542) using exact C2 previewAnim names.
+     4. Character Select roster tile portrait (t240) swapped to mod-portraits/<fid>-<formIdx>.png.
+     5. Battle HUD health-bar faceset (t247, x < 542) swapped to mod-portraits/<fid>-<formIdx>.png.
+     6. Ultimate / Intro / Victory cutscenes (t267) sub-rect transformed (spritesheeted=false, sheetTex={0,0,1,1}).
+     7. Native C2 Text nameplate swap (displays modded form name directly in the game's own font!). */
 (() => {
   'use strict';
 
   const BATTLE_LAYOUT = 'Cena De Luta';
   const SELECT_LAYOUT = 'Nova Selecao De Personagens';
-  const MAX_SHEET_CACHE = 8;
+  const MAX_SHEET_CACHE = 10;
   const MAX_CUTIN_CACHE = 24;
+  const FX_FILE_RE = /(aura|energia|carreg|kamehameha|esfera|explosao|finalflash|bigbang|effect)/i;
 
-  // Backward-compatibility map for any browser still holding PR #25 IDs in localStorage.
   const LEGACY_ALIASES = {
     lol: 'f3-m1',
     ndx: 'f2-m1',
@@ -44,7 +43,6 @@
     'god-kid-buu': 'f33-m1',
   };
 
-  // Exact fighterId, C2 player type, sheet prefix, verified t236 previewAnim & t267 cutscenePrefixes.
   const BASE_FIGHTERS = [
     { type: 't55', prefix: 'gokuui_', label: 'Goku Ultra Instinct', fighterId: 1, previewAnim: 'GokuUi', cutscenePrefixes: ['GokuUi_', 'GokuMUI_', 'GokuBlue_'] },
     { type: 't56', prefix: 'gogetassjblue_', label: 'Gogeta Blue', fighterId: 2, previewAnim: 'GogetaBlue', cutscenePrefixes: ['GogetaBlue_', 'Gogeta_', 'GogetaVsJanemba_', 'GogetaBlueVsGogetaSsj4_'] },
@@ -111,6 +109,7 @@
   const cutinCache = new Map();
   const facesetCache = new Map();
   const savedBehaviors = [];
+  const savedTexts = new WeakMap();
 
   const sprite = cr.plugins_.Sprite.prototype.Instance.prototype;
   const drawGL = sprite.drawGL;
@@ -206,10 +205,7 @@
       formIdx: 0,
       name: (rf?.label || base?.label || 'Original') + ' (Base)',
       ultName: 'Original Ultimate',
-      speed: 1,
-      jump: 1,
-      beamDmg: 1,
-      ultMult: 1,
+      speed: 1, jump: 1, beamDmg: 1, ultMult: 1,
       accent: '#8dd0fa',
       portrait: cacheBust(`mod-portraits/${fid}-0.png`),
     }];
@@ -333,6 +329,18 @@
     return profile.cutscenePrefixes.some(p => p && low.startsWith(p.toLowerCase()));
   }
 
+  function isPlayerAuraOrEffect(instance, profile) {
+    if (!profile || !profile.formIdx || instance?.runtime?.running_layout?.name !== BATTLE_LAYOUT) return false;
+    const texFile = instance?.curFrame?.texture_file || '';
+    const animName = instance?.cur_animation?.name || '';
+    if (!FX_FILE_RE.test(texFile) && !FX_FILE_RE.test(animName)) return false;
+    // Skip HUD buttons/UI sprites or unrelated full enemy sheets
+    if (/_inimigo-/i.test(texFile) || /hud_/i.test(texFile)) return false;
+    const p1 = findPlayerInst(instance.runtime, profile);
+    if (!p1 || typeof instance.x !== 'number' || typeof p1.x !== 'number') return false;
+    return Math.abs(instance.x - p1.x) <= 220 && Math.abs((instance.y || 0) - (p1.y || 0)) <= 220;
+  }
+
   function transformFrameImage(img, profile, isCutscene) {
     if (profile.source === 'pixel-fx' && profile.paletteMode && paletteMap[profile.paletteMode] && window.ZLPixelFX) {
       return window.ZLPixelFX.transformImage(img, paletteMap[profile.paletteMode], isCutscene);
@@ -347,15 +355,17 @@
     const layout = instance?.runtime?.running_layout?.name;
     const tname = instance?.type?.name;
 
-    // 1) In-battle fighter sprites: MUST match BOTH fighter type AND sheet prefix (prevents tinting shared enemy/assist sheets!).
+    // 1) In-battle fighter sprites (strict type + /<prefix> match)
     const isBattleFighter = layout === BATTLE_LAYOUT && matchesType(profile, tname) && matchesPrefixFile(profile, frame.texture_file);
-    // 2) Character Select P1 big preview (t236, left side x < 542): match exact previewAnim when available!
+    // 2) Real in-game C2 aura / ki / beam / explosion effect sprites near P1 (zero overlay!)
+    const isPlayerFx = !isBattleFighter && isPlayerAuraOrEffect(instance, profile);
+    // 3) Character Select P1 big preview (t236, x < 542, exact previewAnim match)
     let isSelectPreview = false;
     if (layout === SELECT_LAYOUT && tname === 't236' && (typeof instance.x !== 'number' || instance.x < 542)) {
       const animName = instance?.cur_animation?.name || '';
       isSelectPreview = !profile.previewAnim || !animName || animName.toLowerCase() === profile.previewAnim.toLowerCase();
     }
-    if (!isBattleFighter && !isSelectPreview) return null;
+    if (!isBattleFighter && !isPlayerFx && !isSelectPreview) return null;
 
     const srcImg = frame.texture_img;
     if (!srcImg || srcImg.complete === false || !(srcImg.naturalWidth || srcImg.width)) return null;
@@ -365,7 +375,7 @@
     if (entry?.retryAt && Date.now() < entry.retryAt) return null;
 
     evictOldest(sheetCache, MAX_SHEET_CACHE, instance?.runtime?.glwrap);
-    const out = transformFrameImage(srcImg, profile, false);
+    const out = transformFrameImage(srcImg, profile, isPlayerFx);
     if (!out) {
       sheetCache.set(key, { ready: false, failed: false, retryAt: Date.now() + 300 });
       return null;
@@ -411,13 +421,18 @@
     return entry;
   }
 
-  function getModdedFacesetEntry(instance) {
+  // Real in-game portrait swap for BOTH Character Select roster slot (t240) AND battle HUD faceset (t247).
+  function getModdedPortraitEntry(instance) {
     const profile = activeProfile;
-    if (!profile || !profile.formIdx || profile.formIdx <= 0 || instance?.type?.name !== 't247') return null;
-    if (instance?.runtime?.running_layout?.name !== BATTLE_LAYOUT) return null;
-    if (typeof instance.x === 'number' && instance.x >= 542) return null;
-    const cf = instance.cur_frame;
-    if (!profile.fighterIds.some(fid => fid > 0 && cf === fid - 1)) return null;
+    if (!profile || !profile.formIdx || profile.formIdx <= 0) return null;
+    const tname = instance?.type?.name;
+    const layout = instance?.runtime?.running_layout?.name;
+    const cf = instance?.cur_frame;
+    const isSelectSlot = layout === SELECT_LAYOUT && tname === 't240' && profile.fighterIds.includes(cf);
+    const isHudFaceset = layout === BATTLE_LAYOUT && tname === 't247' &&
+      (typeof instance.x !== 'number' || instance.x < 542) &&
+      profile.fighterIds.some(fid => fid > 0 && cf === fid - 1);
+    if (!isSelectSlot && !isHudFaceset) return null;
 
     let entry = facesetCache.get(profile.id);
     if (entry?.failed) return null;
@@ -438,7 +453,7 @@
   }
 
   function resolveEntry(instance) {
-    return getModdedSheetEntry(instance) || getModdedCutsceneEntry(instance) || getModdedFacesetEntry(instance);
+    return getModdedSheetEntry(instance) || getModdedCutsceneEntry(instance) || getModdedPortraitEntry(instance);
   }
 
   function makeStandaloneFrame(oldFrame, entry) {
@@ -507,30 +522,28 @@
     }
   }
 
-  function updateBadge(show, profile) {
-    if (typeof document === 'undefined' || !document.createElement || !document.body) return;
-    let badge = document.getElementById('zl-mod-badge');
-    if (!show || !profile) {
-      if (badge) badge.hidden = true;
-      return;
+  // Patch native Construct 2 Text nameplates directly inside the game engine (zero HTML overlays!).
+  function updateNativeNameplate(runtime, profile) {
+    const textPlugin = window.cr?.plugins_?.Text;
+    if (!textPlugin || !Array.isArray(runtime?.types_by_index)) return;
+    const layout = runtime.running_layout?.name;
+    if (layout !== BATTLE_LAYOUT && layout !== SELECT_LAYOUT) return;
+    const baseNeedle = profile?.baseLabel ? profile.baseLabel.toLowerCase() : '';
+    for (const type of runtime.types_by_index) {
+      if (!type || type.plugin !== textPlugin || !Array.isArray(type.instances)) continue;
+      for (const inst of type.instances) {
+        if (!inst || typeof inst.text !== 'string') continue;
+        if (!savedTexts.has(inst)) savedTexts.set(inst, inst.text);
+        const orig = savedTexts.get(inst);
+        if (!profile || !profile.formIdx) {
+          if (inst.text !== orig) { inst.text = orig; inst.text_changed = true; runtime.redraw = true; }
+          continue;
+        }
+        if (baseNeedle && orig.trim().toLowerCase() === baseNeedle) {
+          if (inst.text !== profile.name) { inst.text = profile.name; inst.text_changed = true; runtime.redraw = true; }
+        }
+      }
     }
-    if (!badge) {
-      badge = document.createElement('div');
-      badge.id = 'zl-mod-badge';
-      badge.setAttribute('aria-live', 'polite');
-      badge.style.cssText = 'position:fixed;top:6px;left:50%;transform:translateX(-50%);z-index:4;pointer-events:none;display:inline-flex;align-items:center;gap:7px;background:rgba(10,18,32,0.88);border:1px solid #6ef2ff;border-radius:999px;padding:3px 13px;font:700 11px system-ui,sans-serif;letter-spacing:.03em;color:#eef4ff;white-space:nowrap;backdrop-filter:blur(5px);box-shadow:0 4px 16px rgba(0,0,0,0.48)';
-      document.body.appendChild(badge);
-    }
-    while (badge.firstChild) badge.removeChild(badge.firstChild);
-    const label = document.createElement('span');
-    const extras = [];
-    if (profile.ultName) extras.push(profile.ultName);
-    if (profile.speed !== 1) extras.push(`${profile.speed.toFixed(2)}× SPD`);
-    extras.push('by ndx');
-    label.textContent = `${profile.name} · ${extras.join(' · ')}`;
-    badge.appendChild(label);
-    badge.style.borderColor = profile.badge || '#6ef2ff';
-    badge.hidden = false;
   }
 
   function runWatchdog(runtime) {
@@ -557,21 +570,15 @@
     }
   }
 
-  function applyStatsAndBadge() {
+  function applyStatsAndNameplate() {
     restoreBehaviors();
     const runtime = window.cr_getC2Runtime?.();
     runWatchdog(runtime);
     const profile = activeProfile;
-    if (!runtime || !profile || runtime.running_layout?.name !== BATTLE_LAYOUT) {
-      updateBadge(false);
-      return;
-    }
+    updateNativeNameplate(runtime, profile);
+    if (!runtime || !profile || runtime.running_layout?.name !== BATTLE_LAYOUT) return;
     const spriteInst = findPlayerInst(runtime, profile);
-    if (!spriteInst || !matchesType(profile, spriteInst.type?.name)) {
-      updateBadge(false);
-      return;
-    }
-    updateBadge(true, profile);
+    if (!spriteInst || !matchesType(profile, spriteInst.type?.name)) return;
     if (window.ZLModMovesets) return;
     if (profile.speed === 1 && profile.jump === 1) return;
     const hitbox = runtime.types_by_index?.find(t => t.name === 't384')?.instances?.[0];
@@ -597,7 +604,7 @@
       clearTextures();
       selected = nextId;
       activeProfile = profile;
-      applyStatsAndBadge();
+      applyStatsAndNameplate();
     }
     return selected;
   }
@@ -649,7 +656,7 @@
   };
 
   loadRoster();
-  if (typeof setInterval === 'function') setInterval(() => { try { applyStatsAndBadge(); } catch (_) {} }, 500);
+  if (typeof setInterval === 'function') setInterval(() => { try { applyStatsAndNameplate(); } catch (_) {} }, 500);
   const canvasEl = document.getElementById('c2canvas');
   canvasEl?.addEventListener?.('webglcontextlost', () => {
     glLost = true;
