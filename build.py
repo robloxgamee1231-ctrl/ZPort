@@ -133,14 +133,13 @@ def main():
         audio_digest = b''.join(
             (en_audio_dir / name).read_bytes() for name in en_replaced
         ) if en_audio_dir.is_dir() else b''
-        mod_art_logo_bytes = (ROOT / 'assets' / 'mod-art' / 'modded-legends-3-logo.png').read_bytes() if (ROOT / 'assets' / 'mod-art' / 'modded-legends-3-logo.png').is_file() else b''
         build_id = hashlib.sha256(b''.join(
             (staging / n).read_bytes() for n in (
                 'index.html', 'game.html', 'shell.js', 'pc-controls.js',
                 'browser.js', 'pixel-fx.js', 'fan-skins.js', 'game-mod.js', 'mod-movesets.js',
                 'in-game-select.js', 'resolution.js', 'low-memory.js', 'game-setup.js'
             )
-        ) + (ROOT / 'mod_data.py').read_bytes() + (ROOT / 'fan_sprites.py').read_bytes() + (ROOT / 'native_mod.py').read_bytes() + mod_art_logo_bytes + audio_digest).hexdigest()[:10]
+        ) + (ROOT / 'mod_data.py').read_bytes() + (ROOT / 'fan_sprites.py').read_bytes() + (ROOT / 'native_mod.py').read_bytes() + audio_digest).hexdigest()[:10]
         # Bust browser/CDN caches across deploys on HTML and script references.
         index_html = (staging / 'index.html').read_text(encoding='utf-8')
         index_html = index_html.replace('src="game.html"', f'src="game.html?v={build_id}"')
@@ -157,7 +156,7 @@ def main():
         roster_meta = json.loads((staging / 'mod-roster.json').read_text(encoding='utf-8')) if (staging / 'mod-roster.json').is_file() else {}
         info = {
             'build_id': build_id,
-            'edition': 'Modded Legends 3 — NDX Overdrive 45x3',
+            'edition': 'Z Legends 3 — 45x3 Character Mods',
             'quality_mode': 'full' if args.full_quality else 'optimized',
             'file_count': len(all_files),
             'disk_mb': round(disk_bytes / (1024 * 1024), 2),

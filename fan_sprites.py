@@ -462,11 +462,7 @@ def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tu
          for all 45 fighters x 3 forms into images/ml3-p1/f{fid}-m{1,2,3}/ (exact dimensions, UVs,
          hotspots, collision boxes preserved — zero CPU pixel remapping lag!).
       3. Stamps ONLY cells 46..180 of personagem_select_sprite-sheet0.png with all 135 modded DBZ portraits.
-      4. Installs assets/mod-art/modded-legends-3-logo.png into images/ for the dedicated Main Menu logo sprite
-         (NEVER overwrites t229[0] FREE BATTLE button!).
-      5. Emits mod-roster.json (with bakedSheets map, atlasFrame/hudFrame), sheet-audit.json, and mod-portraits/ PNGs."""
-    import shutil
-
+      4. Emits mod-roster.json (with bakedSheets map, atlasFrame/hudFrame), sheet-audit.json, and mod-portraits/ PNGs."""
     roster = build_roster_dict()
     img_dir = root / 'images'
     atlas_path = img_dir / 'personagem_select_sprite-sheet0.png'
@@ -476,7 +472,6 @@ def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tu
 
     repo_root = Path(__file__).resolve().parent
     custom_port_dir = repo_root / 'assets' / 'mod-art' / 'portraits'
-    logo_src = repo_root / 'assets' / 'mod-art' / 'modded-legends-3-logo.png'
     custom_used = 0
 
     counts: dict[str, int] = {}
@@ -601,11 +596,5 @@ def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tu
         'default_form': 0,
     }
     (root / 'sheet-audit.json').write_text(json.dumps(sheet_audit, indent=2) + '\n', encoding='utf-8')
-
-    if logo_src.is_file():
-        img_dir.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(logo_src, img_dir / 'modded_legends_3_logo.png')
-        print('Installed images/modded_legends_3_logo.png.', flush=True)
-
     (root / 'mod-roster.json').write_text(json.dumps(roster, separators=(',', ':')) + '\n', encoding='utf-8')
     return counts, placed_frames

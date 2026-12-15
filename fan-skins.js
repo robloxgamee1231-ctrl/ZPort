@@ -1,4 +1,4 @@
-/* Pure 45x3 native in-game Construct 2 renderer mod for Modded Legends 3 — NDX Overdrive Edition.
+/* Pure 45x3 per-fighter Construct 2 renderer mod for Z Legends 3.
    ZERO crossovers! ZERO HTML/CSS/Canvas overlays! ZERO 2048x2048 main-thread freezes!
    Pairs directly with build-time Construct 2 source mods (fan_sprites.py + native_mod.py):
      1. personagem_select_sprite-sheet0.png has ALL 135 modded DBZ portraits baked into cells 46..180

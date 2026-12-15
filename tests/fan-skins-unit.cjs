@@ -101,7 +101,7 @@ const samplePalette = {
   keep_skin: true,
 };
 sandbox.ZLFanSkins.registerRoster({
-  edition: 'Modded Legends 3 — NDX Overdrive 45x3', fighterCount: 1, formCount: 1,
+  edition: 'Z Legends 3 — 45x3 Character Mods', fighterCount: 1, formCount: 1,
   palettes: { 'gogito-fusion': samplePalette },
   fighters: [{
     fighterId: 2, type: 't56', prefix: 'gogetassjblue_', label: 'Gogeta Blue', baseHair: 'blue', archetype: 'Fusion',
@@ -174,7 +174,7 @@ assert.equal(runtime.all_global_vars[0].data, 2);
 
 // 1b) When a fighter sheet IS natively baked into images/*_jogador-sheet*.png, Form 1 renders straight from disk (ZERO swap!)
 sandbox.ZLFanSkins.registerRoster({
-  edition: 'Modded Legends 3 — NDX Overdrive 45x3', fighterCount: 1, formCount: 1,
+  edition: 'Z Legends 3 — 45x3 Character Mods', fighterCount: 1, formCount: 1,
   palettes: { 'gogito-fusion': samplePalette },
   bakedSheets: {
     'images/gogetassjblue_inimigo-sheet0.png': {

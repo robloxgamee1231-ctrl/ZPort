@@ -369,77 +369,26 @@ def _patch_t240_and_t247(types_arr: list, root: Path, placed_frames: list[dict] 
 
 
 def _patch_project_title(project: list) -> dict:
-    """Rename the Construct 2 project title inside data.js to 'Modded Legends 3'."""
-    old_title = project[26] if len(project) > 26 else None
-    title_rewrites = 0
-    if len(project) > 26 and isinstance(project[26], str):
-        project[26] = 'Modded Legends 3'
-        title_rewrites += 1
-    title_re = re.compile(r'z\s*legends\s*3', re.I)
-
-    def rewrite_strings(node):
-        nonlocal title_rewrites
-        if isinstance(node, list):
-            for i, v in enumerate(node):
-                if isinstance(v, str) and title_re.search(v):
-                    # Preserve asset paths (images/*.png, media/*.ogg) untouched!
-                    if v.startswith('images/') or v.startswith('media/') or v.endswith('.png') or v.endswith('.ogg'):
-                        continue
-                    node[i] = title_re.sub('Modded Legends 3', v)
-                    title_rewrites += 1
-                elif isinstance(v, list):
-                    rewrite_strings(v)
-
-    layouts = project[5] if len(project) > 5 and isinstance(project[5], list) else []
-    for lay in layouts:
-        if isinstance(lay, list) and lay and lay[0] == 'Menu Inicial':
-            rewrite_strings(lay)
-    sheets = project[6] if len(project) > 6 and isinstance(project[6], list) else []
-    for ev in sheets:
-        if isinstance(ev, list) and ev and ev[0] == 'eMenu Inicial':
-            rewrite_strings(ev)
-
-    return {'old_title': old_title, 'new_title': 'Modded Legends 3', 'rewrites': title_rewrites}
+    """Preserve the original Construct 2 project title inside data.js."""
+    orig_title = project[26] if len(project) > 26 else None
+    return {'old_title': orig_title, 'new_title': orig_title, 'rewrites': 0}
 
 
 def _patch_main_menu_logo_and_inspect(project: list, root: Path) -> tuple[dict, dict]:
-    """Keep t229[0] (FREE BATTLE button!) 100% UNTOUCHED, patch t234 credits, and inject a
-    dedicated real Construct 2 Sprite object (t_ml3_logo -> images/modded_legends_3_logo.png)
-    cleanly onto Menu Inicial -> MI_Menu Principal at top-right (x=790, y=132, w=300, h=108),
-    completely clear of FREE BATTLE, Points/Coins, and the 5 right-edge icon buttons."""
-    import copy
-    from PIL import Image
-
+    """Keep Menu Inicial 100% original (t229[0] FREE BATTLE button, logo, and credit texts untouched),
+    and emit menu-inspect.json for diagnostics."""
     types_arr = project[3]
     layouts = project[5] if len(project) > 5 and isinstance(project[5], list) else []
     menu_lay = next((l for l in layouts if isinstance(l, list) and l and l[0] == 'Menu Inicial'), None)
-    logo_rel = 'images/modded_legends_3_logo.png'
-    logo_path = root / logo_rel
-    if not logo_path.is_file():
-        repo_logo = Path(__file__).resolve().parent / 'assets' / 'mod-art' / 'modded-legends-3-logo.png'
-        if repo_logo.is_file():
-            logo_path = repo_logo
-            logo_rel = 'images/modded_legends_3_logo.png'
-            (root / 'images').mkdir(parents=True, exist_ok=True)
-            import shutil
-            shutil.copyfile(repo_logo, root / logo_rel)
 
     if not menu_lay or len(menu_lay) < 7 or not isinstance(menu_lay[6], list):
-        return {'patched': False, 'reason': 'menu-layout-not-found'}, {'instances': []}
+        return {'patched': False, 'reason': 'menu-layout-not-found', 'free_battle_preserved': True, 'targets': [], 'credit_patched_count': 0}, {'instances': []}
 
-    credit_re = re.compile(r'^(v?\d+\.\d+|alpha|beta|vers|geneildo|z\s*legends|modded\s*legends|credit|port|feito|criad)', re.I)
     inspected = []
-    patched_credits = 0
-    menu_layer = None
-
     for layer in menu_lay[6]:
         if not isinstance(layer, list) or len(layer) < 15 or not isinstance(layer[14], list):
             continue
         layer_name = layer[0]
-        if layer_name == 'MI_Menu Principal':
-            menu_layer = layer
-        elif menu_layer is None:
-            menu_layer = layer
         for inst in layer[14]:
             if not isinstance(inst, list) or len(inst) < 6:
                 continue
@@ -453,131 +402,34 @@ def _patch_main_menu_logo_and_inspect(project: list, root: Path) -> tuple[dict, 
             y = round(float(pos[1]), 1) if len(pos) > 1 and isinstance(pos[1], (int, float)) else 0.0
             w = round(float(pos[3]), 1) if len(pos) > 3 and isinstance(pos[3], (int, float)) else 0.0
             h = round(float(pos[4]), 1) if len(pos) > 4 and isinstance(pos[4], (int, float)) else 0.0
-            if isinstance(inst[5], list):
-                for pi, val in enumerate(inst[5]):
-                    if isinstance(val, str) and credit_re.match(val.strip()) and 'ndx' not in val.lower() and not val.lower().startswith('default'):
-                        if re.search(r'(geneildo|alpha|modded\s*legends)', val, re.I):
-                            inst[5][pi] = 'Modded Legends 3 · Made and ported by ndx (Base v2.7.8 by Geneildo Santos)'
-                        else:
-                            inst[5][pi] = f'{val.strip()} · Modded Legends 3 · Made and ported by ndx'
-                        patched_credits += 1
-                        break
             inspected.append({'layer': layer_name, 'type': tname, 'x': x, 'y': y, 'w': w, 'h': h, 'raw_props': inst[5][:4] if isinstance(inst[5], list) else []})
-
-    patched_targets = []
-    if (root / logo_rel).is_file() and menu_layer is not None:
-        with Image.open(root / logo_rel) as lim:
-            lw, lh = lim.size
-        lsize = (root / logo_rel).stat().st_size
-
-        # Find a clean single-frame Sprite template inside project[3] (e.g. t235) to preserve exact C2 schema!
-        tpl_type = _find_type(types_arr, 't235')
-        if tpl_type is None:
-            tpl_type = next((t for t in types_arr if isinstance(t, list) and len(t) >= 8 and t[1] == 9 and isinstance(t[7], list) and t[7]), None)
-        tpl_inst = None
-        for lay in menu_lay[6]:
-            if isinstance(lay, list) and len(lay) >= 15 and isinstance(lay[14], list):
-                for inst in lay[14]:
-                    if isinstance(inst, list) and len(inst) >= 6 and isinstance(inst[1], int) and 0 <= inst[1] < len(types_arr) and types_arr[inst[1]] is tpl_type:
-                        tpl_inst = inst
-                        break
-                if tpl_inst:
-                    break
-
-        if tpl_type is not None and not _find_type(types_arr, 't_ml3_logo'):
-            new_type = copy.deepcopy(tpl_type)
-            new_type[0] = 't_ml3_logo'
-            # Unique SID (last element if int)
-            max_sid = max((t[-1] for t in types_arr if isinstance(t, list) and t and isinstance(t[-1], int)), default=900000000)
-            if isinstance(new_type[-1], int):
-                new_type[-1] = max_sid + 101
-            # Single clean animation frame using images/modded_legends_3_logo.png (exact 512x184 aspect!)
-            new_type[7] = [['Default', 0, False, 1, 0, False, 0, [
-                [logo_rel, lsize, 0, 0, lw, lh, 1, 0.5, 0.5, [], [], 0]
-            ]]]
-            new_type_idx = len(types_arr)
-            types_arr.append(new_type)
-
-            # Place cleanly top-right below Points/Coins bars (y=41..77) and right of FREE BATTLE (x<=478)!
-            max_uid = 10000
-            for lay in layouts:
-                if isinstance(lay, list) and len(lay) >= 7 and isinstance(lay[6], list):
-                    for lyr in lay[6]:
-                        if isinstance(lyr, list) and len(lyr) >= 15 and isinstance(lyr[14], list):
-                            for ii in lyr[14]:
-                                if isinstance(ii, list) and len(ii) >= 3 and isinstance(ii[2], int) and ii[2] > max_uid:
-                                    max_uid = ii[2]
-
-            if tpl_inst is not None:
-                new_inst = copy.deepcopy(tpl_inst)
-            else:
-                new_inst = [[790.0, 134.0, 0, 300.0, 108.0, 0, 0, 1, 0.5, 0.5, 0, 0, 0], new_type_idx, max_uid + 101, [], [], [0, 'Default', 0, 1]]
-            new_inst[0][0] = 790.0
-            new_inst[0][1] = 134.0
-            new_inst[0][3] = 300.0
-            new_inst[0][4] = round(300.0 * (lh / max(1.0, lw)), 1)
-            if len(new_inst[0]) > 5:
-                new_inst[0][5] = 0  # depth
-            if len(new_inst[0]) > 6:
-                new_inst[0][6] = 0  # angle
-            new_inst[0][7] = 1  # full opacity
-            if len(new_inst[0]) > 8:
-                new_inst[0][8] = 0.5  # hotspot X matching frame[7]
-            if len(new_inst[0]) > 9:
-                new_inst[0][9] = 0.5  # hotspot Y matching frame[8]
-            new_inst[1] = new_type_idx
-            new_inst[2] = max_uid + 101
-            new_inst[5] = [0, 'Default', 0, 1]
-            menu_layer[14].append(new_inst)
-            patched_targets.append({
-                'mode': 'dedicated-sprite',
-                'type': 't_ml3_logo',
-                'type_idx': new_type_idx,
-                'layer': 'MI_Menu Principal',
-                'x': 790.0, 'y': 134.0, 'w': 300.0, 'h': new_inst[0][4],
-                'sheet': logo_rel,
-            })
 
     menu_report = {
         'layout': 'Menu Inicial',
         'free_battle_preserved': True,
         'instance_count': len(inspected),
-        'patched_targets': patched_targets,
+        'patched_targets': [],
         'instances': inspected,
     }
     (root / 'menu-inspect.json').write_text(json.dumps(menu_report, indent=2) + '\n', encoding='utf-8')
     return (
         {
-            'patched': len(patched_targets) > 0,
-            'mode': 'dedicated-sprite',
+            'patched': False,
+            'mode': 'original',
             'free_battle_preserved': True,
-            'targets': patched_targets,
-            'credit_patched_count': patched_credits,
+            'targets': [],
+            'credit_patched_count': 0,
         },
         menu_report,
     )
 
 
 def _patch_c2runtime(root: Path) -> dict:
-    """Apply real build-time engine patches directly to Construct 2's c2runtime.js."""
+    """Keep c2runtime.js title and branding original."""
     rt_path = root / 'c2runtime.js'
     if not rt_path.is_file():
         return {'patched': False, 'reason': 'c2runtime-not-found'}
-    src = rt_path.read_text(encoding='utf-8', errors='replace')
-    replacements = 0
-    for old_str in ('"Z Legends 3"', "'Z Legends 3'", '"Z LEGENDS 3"', "'Z LEGENDS 3'"):
-        cnt = src.count(old_str)
-        if cnt:
-            quote = old_str[0]
-            src = src.replace(old_str, f'{quote}Modded Legends 3{quote}')
-            replacements += cnt
-    marker = '/*ML3_PATCHED*/'
-    if marker not in src:
-        src = src + f'\n{marker}if(typeof document!=="undefined"){{document.title="Modded Legends 3";}}\n'
-        replacements += 1
-    if replacements:
-        rt_path.write_text(src, encoding='utf-8')
-    return {'patched': replacements > 0, 'replacements': replacements}
+    return {'patched': False, 'replacements': 0}
 
 
 def _sync_modified_sheet_sizes(types_arr: list, root: Path) -> dict:
@@ -645,7 +497,7 @@ def apply_native_mods(root: Path, placed_frames: list[dict] | None = None) -> di
     (root / 'fx-assets.json').write_text(json.dumps(fx_catalog, separators=(',', ':')) + '\n', encoding='utf-8')
 
     report = {
-        'edition': 'Modded Legends 3 — NDX Overdrive 45x3',
+        'edition': 'Z Legends 3 — 45x3 Character Mods',
         'project_title': title_info,
         'menu_logo': menu_logo_info,
         'c2runtime_patch': c2_info,
@@ -670,7 +522,7 @@ def apply_native_mods(root: Path, placed_frames: list[dict] | None = None) -> di
     }
     (root / 'native-mod-report.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
     print(
-        f"Applied Modded Legends 3 build-time source mods: title={title_info['new_title']} "
+        f"Applied Z Legends 3 build-time source mods: title={title_info['new_title']} "
         f"(rewrites={title_info['rewrites']}), menu_logo={menu_logo_info['patched']} "
         f"(targets={len(menu_logo_info.get('targets', []))}), c2runtime={c2_info['patched']} "
         f"({c2_info.get('replacements', 0)}), english_default={eng_info.get('patched')}, "

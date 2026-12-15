@@ -1,5 +1,5 @@
 /* Pure zero-overlay in-game Character Select controller for ALL 45 DBZ fighters (135 modded forms)
-   in Modded Legends 3 — NDX Overdrive Edition.
+   in Z Legends 3.
    ZERO HTML popups, ZERO pills, ZERO overlays, ZERO crossovers!
      - Click any fighter slot inside Nova Selecao De Personagens to select natively in Construct 2.
      - Re-click the selected fighter (or press F / Tab / 1-4) to cycle Base -> Form 1 -> Form 2 -> Form 3

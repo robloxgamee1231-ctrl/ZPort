@@ -24,7 +24,6 @@
   let desiredSpeed = 1.0;
   let infiniteKi = false;
   let cpuGuard = false;
-  const origMenuTexts = new WeakMap();
 
   function getGlobalObj(runtime, name) {
     const vars = runtime?.all_global_vars;
@@ -114,30 +113,8 @@
     return stageMode;
   }
 
-  // Patch existing native Construct 2 Text instances (rendered directly by C2 WebGL, zero HTML overlays!).
-  function patchNativeMenuCredit(runtime) {
-    const textPlugin = window.cr?.plugins_?.Text;
-    if (!textPlugin || !Array.isArray(runtime?.types_by_index)) return;
-    for (const type of runtime.types_by_index) {
-      if (!type || type.plugin !== textPlugin || !Array.isArray(type.instances)) continue;
-      for (const inst of type.instances) {
-        if (!inst || typeof inst.text !== 'string') continue;
-        if (!origMenuTexts.has(inst)) origMenuTexts.set(inst, inst.text);
-        const orig = origMenuTexts.get(inst);
-        if (/^(v?\d+\.\d+|beta|z\s*legends|credit|geneildo)/i.test(orig.trim()) && !/ndx/i.test(inst.text)) {
-          inst.text = `${orig.trim()} · Modded Legends 3 · Made and ported by ndx`;
-          inst.text_changed = true;
-          runtime.redraw = true;
-        }
-      }
-    }
-  }
-
   function applyPersistentFlags(runtime, layoutName) {
-    if (layoutName === MENU_LAYOUT) {
-      grantMaxCoins();
-      patchNativeMenuCredit(runtime);
-    } else if (layoutName === 'Loja') {
+    if (layoutName === MENU_LAYOUT || layoutName === 'Loja') {
       grantMaxCoins();
     }
     if (layoutName === BATTLE_LAYOUT) {
