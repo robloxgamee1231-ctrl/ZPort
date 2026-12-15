@@ -50,8 +50,9 @@ const mockBadge = {
 let fakeNow = 1000;
 const canvasListeners = {};
 const window = {
+  ZLBuildId: 'testbuild42',
   cr_getC2Runtime: () => runtime,
-  ZLInGameSelect: { MOD_ORDER: ['gogito', 'lol', 'ndx'] }
+  ZLInGameSelect: { MOD_ORDER: ['gogito', 'lol', 'ndx', ...Array(20).fill('gogito'), 'god-kid-buu'] }
 };
 const ctx = {
   cr: { plugins_: { Sprite } },
@@ -92,24 +93,24 @@ function fighter(type, file = 'images/vegettossjblue_inimigo-sheet1.png', extra 
   }, extra);
 }
 
-// 1) Legacy lol fan-sprite behavior + cleanup
+// 1) Legacy lol fan-sprite behavior + subdir isolation + cache-busting + cleanup
 const player = fighter('t57'), other = fighter('t56');
 proto.drawGL.call(player, gl); assert.equal(observed.pop(), 'original-texture');
 window.ZLFanSkins.set('lol');
 proto.drawGL.call(other, gl); assert.equal(observed.pop(), 'original-texture');
-proto.drawGL.call(player, gl); assert.match(observed.pop().fan, /fan-sprites\/vegettossjblue/);
+proto.drawGL.call(player, gl); assert.match(observed.pop().fan, /fan-sprites\/lol\/vegettossjblue.*\?v=testbuild42$/);
 assert.equal(player.curWebGLTexture, 'original-texture');
-proto.draw.call(player, {}); assert.match(observed.pop().src, /fan-sprites\/vegettossjblue/);
+proto.draw.call(player, {}); assert.match(observed.pop().src, /fan-sprites\/lol\/vegettossjblue.*\?v=testbuild42$/);
 assert.equal(player.curFrame.texture_img.id, 'orig-img');
 assert.equal(window.ZLFanSkins.status().textures.length, 1);
 window.ZLFanSkins.set('original'); assert.equal(deleted, 1); assert.equal(window.ZLFanSkins.status().textures.length, 0);
 proto.drawGL.call(player, gl); assert.equal(observed.pop(), 'original-texture');
 
-// 2) Roster + 24 modded fighters all have baked sheets, fighterId, cutscenePrefixes, and NO hue-rotate t267Filter
+// 2) Roster + 24 modded fighters all have isolated baked subdirs, fighterId, cutscenePrefixes, and NO hue-rotate t267Filter
 assert.equal(window.ZLFanSkins.BASE_FIGHTERS.length, 45);
 assert.equal(Object.keys(window.ZLFanSkins.PRESETS).length, 24);
 for (const [id, preset] of Object.entries(window.ZLFanSkins.PRESETS)) {
-  assert.match(preset.source, /^fan-sprites(\/[a-z0-9-]+)?$/, `Preset ${id} should use baked pixel-art sheets`);
+  assert.match(preset.source, /^fan-sprites\/[a-z0-9-]+$/, `Preset ${id} should use its own baked pixel-art subdir`);
   assert.ok(preset.fighterId >= 1 && preset.fighterId <= 45, `Missing fighterId for ${id}`);
   assert.ok(Array.isArray(preset.cutscenePrefixes) && preset.cutscenePrefixes.length > 0, `Missing cutscenePrefixes for ${id}`);
   assert.equal(preset.t267Filter, undefined, `Preset ${id} must not apply hue-rotate t267Filter`);
@@ -124,17 +125,30 @@ window.ZLFanSkins.set('original');
 assert.equal(beh.maxspeed, 400);
 assert.equal(beh.jumpstrength, 600);
 
-// 4) Black Frieza preset swaps baked sheet + leaves t267 cutscenes native (no 2048x2048 hue-rotate canvases) + swaps left-side t247 HUD faceset
+// 4) Black Frieza preset swaps baked sheet + widescreen cut-in card (t267) + left-side t247 HUD faceset + t236 Select preview + shared _inimigo fallback
 activeSprite.type.name = 't89';
 const frieza = fighter('t89', 'images/freeza_inimigo-sheet0.png');
 window.ZLFanSkins.set('black-frieza');
-proto.drawGL.call(frieza, gl); assert.match(observed.pop().fan, /fan-sprites\/black-frieza\/freeza_inimigo-sheet0\.png$/);
+proto.drawGL.call(frieza, gl); assert.match(observed.pop().fan, /fan-sprites\/black-frieza\/freeza_inimigo-sheet0\.png\?v=testbuild42$/);
 
-// t267 cutscenes remain untouched (prevents WebGL OOM & ugly hue-rotate overlays)
+// Shared secondary _inimigo sheet borrowed inside t89 falls back to custom preview pose (never original fighter!)
+const borrowed = fighter('t89', 'images/gokublue_inimigo-sheet0.png', { cur_animation: { name: 'Ultimate_Beam' } });
+proto.drawGL.call(borrowed, gl); assert.match(observed.pop().fan, /mod-previews\/black-frieza\/power\.png\?v=testbuild42$/);
+assert.equal(borrowed.curFrame.spritesheeted, undefined);
+
+// t267 cutscenes swap to lightweight 256x144 widescreen card (zero 2048x2048 canvases)
 const cs1 = fighter('t267', 'images/cutscene-sheet0.png', { cur_animation: { name: 'Freeza_Ultimate' } });
 const csOther = fighter('t267', 'images/cutscene-sheet0.png', { cur_animation: { name: 'Cell_Intro' } });
 proto.drawGL.call(csOther, gl); assert.equal(observed.pop(), 'original-texture');
-proto.drawGL.call(cs1, gl); assert.equal(observed.pop(), 'original-texture');
+proto.drawGL.call(cs1, gl); assert.match(observed.pop().fan, /mod-previews\/black-frieza\/cutin\.png\?v=testbuild42$/);
+
+// Character Select big preview t236 (left P1 side x < 542 only) swaps to custom pixel-art preview!
+runtime.running_layout.name = 'Nova Selecao De Personagens';
+const selP1 = fighter('t236', 'images/select_big-sheet0.png', { x: 200 });
+const selP2 = fighter('t236', 'images/select_big-sheet0.png', { x: 800 });
+proto.drawGL.call(selP2, gl); assert.equal(observed.pop(), 'original-texture');
+proto.drawGL.call(selP1, gl); assert.match(observed.pop().fan, /mod-previews\/black-frieza\/(0|1)\.png\?v=testbuild42$/);
+runtime.running_layout.name = 'Cena De Luta';
 
 // WebGL fallback when loadTexture throws on fighter sprite
 throwWebGL = true;
@@ -148,7 +162,7 @@ const cpuFace = fighter('t247', 'images/hud_faceset_sprite-sheet0.png', { x: 900
 const wrongFrame = fighter('t247', 'images/hud_faceset_sprite-sheet0.png', { x: 100, cur_frame: 12 });
 proto.drawGL.call(cpuFace, gl); assert.equal(observed.pop(), 'original-texture');
 proto.drawGL.call(wrongFrame, gl); assert.equal(observed.pop(), 'original-texture');
-proto.drawGL.call(p1Face, gl); assert.match(observed.pop().fan, /mod-portraits\/black-frieza\.png$/);
+proto.drawGL.call(p1Face, gl); assert.match(observed.pop().fan, /mod-portraits\/black-frieza\.png\?v=testbuild42$/);
 assert.equal(window.ZLFanSkins.status().facesetTextures, 1);
 
 // Missing curFrame/runtime draw guard never throws
@@ -165,10 +179,11 @@ assert.equal(observed.pop(), 'original-texture');
 canvasListeners.webglcontextrestored();
 assert.equal(window.ZLFanSkins.status().glLost, false);
 proto.drawGL.call(frieza, gl);
-assert.match(observed.pop().fan, /fan-sprites\/black-frieza\/freeza_inimigo-sheet0\.png$/);
+assert.match(observed.pop().fan, /fan-sprites\/black-frieza\/freeza_inimigo-sheet0\.png\?v=testbuild42$/);
 
 window.ZLFanSkins.set('original');
 assert.equal(window.ZLFanSkins.status().facesetTextures, 0);
+assert.equal(window.ZLFanSkins.status().previewTextures, 0);
 assert.equal(window.ZLFanSkins.status().glLost, false);
 activeSprite.type.name = 't57';
 
@@ -181,9 +196,12 @@ activeSprite.type.name = 't57';
 proto.drawGL.call(fighter('t57', 'images/vegettossjblue_inimigo-sheet1.png'), gl);
 assert.match(observed.pop().fan, /fan-sprites\/gogito\/vegettossjblue/);
 assert.equal(badgeKids.length, 1);
-assert.match(badgeKids[0].textContent, /GOGITO/);
+assert.match(badgeKids[0].textContent, /GOGITO.*by ndx/);
 
-// 6) Silent anti-softlock watchdog clamps Jogador 46..60 and unsticks timescale & BLOQUEAR_CONTROLES
+// 6) Silent anti-softlock watchdog clamps Jogador 46..69 and unsticks timescale & BLOQUEAR_CONTROLES
+gVars[0].data = 69; // god-kid-buu (slot 23 -> base fighterId 33!)
+window.ZLFanSkins.runWatchdog(runtime);
+assert.equal(gVars[0].data, 33);
 gVars[0].data = 46;
 runtime.timescale = 0.25;
 gVars[1].data = 1;

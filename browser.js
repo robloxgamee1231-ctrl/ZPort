@@ -58,7 +58,7 @@
       for (const key of keys) await localforage.setItem(key, 1);
       await localforage.setItem(marker, true);
     }
-    status.textContent = 'Loading game…';
+    status.textContent = 'Loading game… · Made and ported by ndx';
   } catch (error) {
     setupFailed = true;
     status.textContent = 'Save setup failed; automatic unlocks and English may not apply.';
