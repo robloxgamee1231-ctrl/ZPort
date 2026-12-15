@@ -778,10 +778,11 @@ def remap_sheet_image(
         is_ol = vis & (~is_eye_white) & ((lum <= 24) | ((mx <= 34) & ((mx - mn) <= 12)))
         if base_hair == 'black':
             # On black-haired fighters (e.g. Kid Goku GT / Goku Base / Vegeta Base), interior hair
-            # cells sit in lum 15..34! Keep pure <=14 ink & 1px outer silhouette crisp, unlock interior hair.
+            # cells can sit anywhere in lum 0..104 (even pure black core!). Keep 1px outer silhouette
+            # border crisp black ink, and unlock interior hair mass cleanly!
             a_pad = np.pad(a >= 16, 1, mode='constant', constant_values=False)
             is_edge = ~(a_pad[:-2, 1:-1] & a_pad[2:, 1:-1] & a_pad[1:-1, :-2] & a_pad[1:-1, 2:])
-            is_hair_interior = vis & (~is_eye_white) & (~is_edge) & (lum > 14) & (lum <= 96) & (sat <= 0.38) & (r <= g + 16)
+            is_hair_interior = vis & (~is_eye_white) & (~is_edge) & (lum <= 104) & (sat <= 0.45) & (r <= g + 16)
             is_ol_eff = is_ol & (~is_hair_interior)
         else:
             is_ol_eff = is_ol
@@ -809,14 +810,15 @@ def remap_sheet_image(
         elif base_hair in ('silver', 'white'):
             is_hair = cand & (sat <= 0.26) & (lum >= 108) & (lum < 232)
         elif base_hair == 'black':
-            # Include interior charcoal hair pixels (lum 15..96) while protecting pure <=14 ink & skin
-            is_hair = cand & (lum > 14) & (lum <= 96) & (sat <= 0.38) & (r <= g + 16)
+            # Interior hair pixels (including deep black core) map cleanly to hair_lut while 1px edge stays dark ink
+            is_hair = cand & (~is_edge) & (lum <= 104) & (sat <= 0.45) & (r <= g + 16)
         else:
             is_hair = np.zeros_like(vis)
 
         if np.any(is_hair):
             if base_hair == 'black':
-                h_lum = np.minimum(255, np.rint(lum.astype(np.float32) * 2.15 + 78)).astype(np.uint8)
+                # Guarantee even deep-black interior hair turns vivid silver/colored (cel mid/lit stops)
+                h_lum = np.minimum(255, np.rint(lum.astype(np.float32) * 1.95 + 108)).astype(np.uint8)
             elif base_hair in ('silver', 'white'):
                 h_lum = np.clip(np.rint((lum.astype(np.float32) - 90) * 1.45 + 75), 0, 255).astype(np.uint8)
             else:
