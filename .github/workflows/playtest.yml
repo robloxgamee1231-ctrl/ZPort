@@ -58,7 +58,7 @@ jobs:
               ]),
               ('sheet3_ssj5_gogito', [
                   'ssj5_gogito_intro.png', 'ssj5_gogito_idle.png',
-                  'ssj5_gogito_charge.png', 'ssj5_gogito_e.png',
+                  'ssj5_gogito_charge.png', 'ssj5_gogito_t.png',
               ]),
               ('sheet4_showcase', [
                   'gogito_fusion_intro.png', 'gogito_potara_idle.png',
@@ -152,6 +152,8 @@ jobs:
                           'bakedKeys': (m.get('skinStatus') or {}).get('bakedKeys'),
                           'auraReady': (m.get('skinStatus') or {}).get('auraReady'),
                           'cutsceneSheet': (m.get('skinStatus') or {}).get('cutsceneSheet'),
+                          't247Cur': (m.get('skinStatus') or {}).get('t247Cur'),
+                          't247Diag': (m.get('skinStatus') or {}).get('t247Diag') if m.get('label') == 'ssj5_gogito' else None,
                           'skinSelected': (m.get('skinStatus') or {}).get('selected'),
                       }
                       for m in rep.get('matches', [])

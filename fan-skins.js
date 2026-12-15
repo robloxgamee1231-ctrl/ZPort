@@ -371,19 +371,24 @@
             const dist = Math.sqrt(nx * nx + ny * ny);
             const ang = Math.atan2(ny, nx);
             const idx = (y * W + x) * 4;
-            // Sharp upward cel-shaded DBZ flame tongues tapering cleanly into jagged points
-            const spikes = Math.pow(Math.max(0, Math.abs(Math.sin(ang * 4.5 + phase * 0.9))), 1.5) * 0.24
-              + Math.sin(x * 0.65 + phase * 1.3 + y * 0.16) * 0.10
-              + Math.sin(x * 1.35 - y * 0.30 + phase * 2.1) * 0.07;
-            const taper = 0.66 + (1 - heightBias) * 0.46;
+            // Sharp upward cel-shaded DBZ flame tongues with clean radial side/top/bottom fade (never clips rect edges!)
+            const spikes = Math.pow(Math.max(0, Math.abs(Math.sin(ang * 4.5 + phase * 0.9))), 1.5) * 0.18
+              + Math.sin(x * 0.65 + phase * 1.3 + y * 0.16) * 0.08
+              + Math.sin(x * 1.35 - y * 0.30 + phase * 2.1) * 0.05;
+            const taper = 0.52 + (1 - heightBias) * 0.28;
             const edge = taper + spikes - dist;
-            if (edge <= 0 || heightBias > 0.97 || y > H - 2) {
+            if (edge <= 0 || heightBias > 0.94 || y > H - 2) {
               d[idx + 3] = 0;
               continue;
             }
-            const fadeTop = Math.min(1, (0.97 - heightBias) * 6.5);
-            const fadeBot = Math.min(1, (H - 1 - y) * 0.22);
-            const fade = Math.max(0, Math.min(1, fadeTop * fadeBot));
+            const fadeTop = Math.min(1, (0.94 - heightBias) * 5.0);
+            const fadeBot = Math.min(1, (H - 1 - y) * 0.20);
+            const fadeSide = Math.max(0, Math.min(1, x / 8, (W - 1 - x) / 8));
+            const fade = Math.max(0, Math.min(1, fadeTop * fadeBot * fadeSide));
+            if (fade <= 0.02) {
+              d[idx + 3] = 0;
+              continue;
+            }
             if (edge > 0.34) {
               // Crisp white-hot inner anime ki core
               const hot = Math.min(1, (edge - 0.34) * 2.2);
@@ -417,13 +422,13 @@
           drawAuraSegment(d, W, H, W - 11 - f, 18, W - 18, 34 - j, [255, 255, 255], 245, a1);
           drawAuraSegment(d, W, H, W - 18, 34 - j, W - 10, 52, [255, 255, 255], 240, a2);
         } else if (fx === 'halo') {
-          const hx = W * 0.5, hy = 9.5 + (f % 2) * 0.8;
-          for (let s = 0; s < 28; s++) {
-            const t0 = (s / 28) * Math.PI * 2;
-            const t1 = ((s + 1) / 28) * Math.PI * 2;
+          const hx = W * 0.5, hy = 15.0 + (f % 2) * 0.6;
+          for (let s = 0; s < 24; s++) {
+            const t0 = (s / 24) * Math.PI * 2;
+            const t1 = ((s + 1) / 24) * Math.PI * 2;
             const col = Math.sin(t0) > 0 ? [255, 252, 210] : [255, 214, 58];
-            drawAuraSegment(d, W, H, hx + Math.cos(t0) * 14, hy + Math.sin(t0) * 3.4,
-              hx + Math.cos(t1) * 14, hy + Math.sin(t1) * 3.4, col, 250, [255, 192, 46]);
+            drawAuraSegment(d, W, H, hx + Math.cos(t0) * 9.5, hy + Math.sin(t0) * 2.2,
+              hx + Math.cos(t1) * 9.5, hy + Math.sin(t1) * 2.2, col, 235, [255, 192, 46]);
           }
         }
         // Rising pixel ki streaks & embers
@@ -557,11 +562,14 @@
           try { rec.texture = glw.loadTexture(rec.source, false, false, 0); } catch (_) { rec.failed = true; }
         }
         if (rec.texture) {
-          const pulse = 1 + 0.05 * Math.sin(now * 0.014);
-          const hw = spanW * 0.84 * pulse;
-          const hh = spanH * 0.79 * pulse;
-          const yLift = spanH * 0.10;
-          const alpha = Math.min(0.54, (instance.opacity ?? 1) * (0.38 + 0.12 * Math.sin(now * 0.018)));
+          const pulse = 1 + 0.04 * Math.sin(now * 0.014);
+          // Clamp tall/charging anim frame boxes so the aura + halo stay tightly hugging the body (never float into HUD!)
+          const effW = Math.min(spanW, 130);
+          const effH = Math.min(spanH, 138);
+          const hw = effW * 0.72 * pulse;
+          const hh = effH * 0.70 * pulse;
+          const yLift = effH * 0.08;
+          const alpha = Math.min(0.46, (instance.opacity ?? 1) * (0.34 + 0.10 * Math.sin(now * 0.018)));
           try {
             glw.setTexture(rec.texture);
             glw.setOpacity(alpha);
@@ -971,12 +979,22 @@
     if (!isSelectSlot && !isHudFaceset) return null;
 
     const animFrames = instance?.cur_animation?.frames;
-    const targetIdx = isSelectSlot ? profile.atlasFrame : profile.hudFrame;
-    if (targetIdx > 0 && Array.isArray(animFrames) && animFrames[targetIdx]) {
-      return { borrowFrame: animFrames[targetIdx] };
+    if (isSelectSlot) {
+      const targetIdx = profile.atlasFrame;
+      if (targetIdx > 0 && Array.isArray(animFrames) && animFrames[targetIdx]) {
+        return { borrowFrame: animFrames[targetIdx] };
+      }
     }
+    // For Battle HUD faceset (t247), ALWAYS serve our crisp standalone 40x56 mod-portraits PNG
+    // so atlas sub-rect offsets can never zoom into 4x5 pixel corners (e.g. f1-m1 / f2-m1 / f2-m2 / f2-m4)!
     let entry = facesetCache.get(profile.id);
-    if (entry?.failed) return null;
+    if (entry?.failed) {
+      const targetIdx = isSelectSlot ? profile.atlasFrame : profile.hudFrame;
+      if (targetIdx > 0 && Array.isArray(animFrames) && animFrames[targetIdx]) {
+        return { borrowFrame: animFrames[targetIdx] };
+      }
+      return null;
+    }
     if (!entry && typeof Image === 'function') {
       const img = new Image();
       const url = cacheBust(`mod-portraits/${profile.fighterId}-${profile.formIdx}.png`);
@@ -1099,22 +1117,27 @@
       if (!inst || (typeof inst.x === 'number' && inst.x >= 542)) continue;
       const frames = inst.cur_animation?.frames;
       if (!Array.isArray(frames)) continue;
-      if (!profile || !profile.formIdx || !profile.hudFrame || (jog > 0 && jog !== profile.fighterId)) {
-        // Restore vanilla frame if we previously set a modded frame >= 45
-        if (inst.cur_frame >= 45 && jog >= 1 && jog <= 45 && frames[jog - 1]) {
-          inst.cur_frame = jog - 1;
-          inst.curFrame = frames[jog - 1];
-          runtime.redraw = true;
-        }
-        continue;
-      }
-      if (!frames[profile.hudFrame]) continue;
-      if (inst.cur_frame !== profile.hudFrame && (inst.cur_frame === profile.fighterId - 1 || inst.cur_frame >= 45)) {
-        inst.cur_frame = profile.hudFrame;
-        inst.curFrame = frames[profile.hudFrame];
+      // Keep t247 on vanilla frame index jog-1 and preload the crisp standalone 40x56 portrait PNG
+      // (getBorrowedAtlasPortrait swaps the rendered image cleanly without corrupt atlas sub-rects).
+      if (inst.cur_frame >= 45 && jog >= 1 && jog <= 45 && frames[jog - 1]) {
+        inst.cur_frame = jog - 1;
+        inst.curFrame = frames[jog - 1];
         runtime.redraw = true;
       }
+      if (profile && profile.formIdx && (!jog || jog === profile.fighterId)) {
+        ensurePortraitLoaded(profile, runtime);
+      }
     }
+  }
+
+  function normName(s) {
+    return String(s || '')
+      .toLowerCase()
+      .replace(/vegetto/g, 'vegito')
+      .replace(/ssj\s*blue/g, 'blue')
+      .replace(/super\s*saiyan/g, 'ssj')
+      .replace(/ultra\s*instinct/g, 'ui')
+      .replace(/[^a-z0-9]/g, '');
   }
 
   function updateNativeNameplate(runtime, profile) {
@@ -1123,6 +1146,7 @@
     const layout = runtime.running_layout?.name;
     if (layout !== BATTLE_LAYOUT && layout !== SELECT_LAYOUT) return;
     const baseNeedle = profile?.baseLabel ? profile.baseLabel.toLowerCase() : '';
+    const baseNorm = profile?.baseLabel ? normName(profile.baseLabel) : '';
     for (const type of runtime.types_by_index) {
       if (!type || type.plugin !== textPlugin || !Array.isArray(type.instances)) continue;
       for (const inst of type.instances) {
@@ -1133,7 +1157,10 @@
           if (inst.text !== orig) { inst.text = orig; inst.text_changed = true; runtime.redraw = true; }
           continue;
         }
-        if (baseNeedle && orig.trim().toLowerCase() === baseNeedle) {
+        // Only swap P1 side nameplate (left half of screen in battle) so P2's mirror name stays untouched!
+        if (layout === BATTLE_LAYOUT && typeof inst.x === 'number' && inst.x >= 480) continue;
+        const origLow = orig.trim().toLowerCase();
+        if ((baseNeedle && origLow === baseNeedle) || (baseNorm && normName(orig) === baseNorm)) {
           if (inst.text !== profile.name) { inst.text = profile.name; inst.text_changed = true; runtime.redraw = true; }
         }
       }
