@@ -348,6 +348,237 @@ PALETTE_MODES = {
 }
 
 
+# Exact base hair/head material family per fighterId (1..45) so pixel-fx.js and fan_sprites.py
+# separate HAIR from GI/OUTFIT, SASH/BOOTS/TRIM, SKIN, and EYES without ever turning bald heads into hair.
+BASE_HAIR_BY_ID = {
+    1: 'silver',  # Goku Ultra Instinct
+    2: 'blue',    # Gogeta Blue
+    3: 'blue',    # Vegito Blue
+    4: 'red',     # Gogeta SSJ4
+    5: 'white',   # Moro 73
+    6: 'gold',    # Gohan SSJ2
+    7: 'black',   # Raditz
+    8: 'bald',    # Tien
+    9: 'green',   # Broly Z
+    10: 'green',  # Kefla
+    11: 'black',  # Vegeta (Saiyan Saga)
+    12: 'bald',   # Hit
+    13: 'black',  # Bardock
+    14: 'gold',   # Bardock SSJ
+    15: 'silver', # Gohan Beast
+    16: 'black',  # Broly Ikari
+    17: 'black',  # Goku Base
+    18: 'gold',   # Goku SSJ
+    19: 'pink',   # Goku Black Rosé
+    20: 'gold',   # Future Trunks
+    21: 'white',  # Fused Zamasu
+    22: 'bald',   # Jiren
+    23: 'white',  # Super Baby 2
+    24: 'bald',   # Janemba
+    25: 'bald',   # Nappa
+    26: 'gold',   # Vegeta SSJ
+    27: 'gold',   # Future Gohan
+    28: 'bald',   # Piccolo
+    29: 'gold',   # Android 18
+    30: 'bald',   # Beerus
+    31: 'black',  # Android 17
+    32: 'bald',   # Cell
+    33: 'bald',   # Kid Buu
+    34: 'purple', # Vegeta Ultra Ego
+    35: 'bald',   # Frieza
+    36: 'blue',   # Goku Blue
+    37: 'bald',   # Ginyu
+    38: 'bald',   # Majin Buu
+    39: 'black',  # Ultimate Gohan
+    40: 'black',  # Vegeta Base
+    41: 'bald',   # Cooler
+    42: 'bald',   # Krillin
+    43: 'gold',   # Super Trunks
+    44: 'white',  # Android 21
+    45: 'black',  # Goku GT
+}
+
+# Explicit 4-zone Hair / Gi / Trim ramps merged into every PALETTE_MODES entry so characters keep
+# sharp visual separation between HAIR, GI/ARMOR, SASH/BOOTS/TRIM, SKIN, and sel-out linework.
+HAIR_TRIM_OVERRIDES = {
+    'silver-god': {
+        'hair': [[88, 104, 134], [204, 218, 240], [252, 254, 255]],
+        'gi': [[18, 28, 56], [52, 72, 118], [108, 136, 192]],
+        'trim_ramp': [[18, 54, 118], [52, 166, 255], [166, 228, 255]],
+        'hair_glow': [224, 244, 255],
+    },
+    'shadow-ui': {
+        'hair': [[24, 34, 68], [126, 152, 208], [224, 238, 255]],
+        'gi': [[14, 18, 36], [38, 46, 82], [86, 102, 152]],
+        'trim_ramp': [[24, 38, 108], [86, 134, 248], [168, 204, 255]],
+        'hair_glow': [148, 214, 255],
+    },
+    'omni-ui': {
+        'hair': [[132, 126, 104], [238, 232, 204], [255, 253, 240]],
+        'gi': [[28, 24, 54], [64, 58, 112], [122, 118, 182]],
+        'trim_ramp': [[58, 138, 188], [128, 226, 255], [255, 248, 196]],
+        'hair_glow': [255, 248, 206],
+    },
+    'gogito-fusion': {
+        'hair': [[18, 92, 174], [68, 218, 255], [222, 252, 255]],
+        'gi': [[16, 22, 54], [42, 66, 136], [96, 138, 214]],
+        'trim_ramp': [[118, 72, 12], [250, 196, 44], [255, 244, 156]],
+        'hair_glow': [116, 246, 255],
+    },
+    'ue-purple': {
+        'hair': [[52, 12, 82], [176, 48, 240], [244, 162, 255]],
+        'gi': [[18, 14, 28], [46, 40, 68], [104, 96, 142]],
+        'trim_ramp': [[112, 74, 12], [246, 196, 56], [255, 238, 142]],
+        'hair_glow': [228, 118, 255],
+    },
+    'hakai-dark': {
+        'hair': [[46, 10, 74], [156, 36, 214], [236, 128, 255]],
+        'gi': [[14, 8, 24], [36, 22, 56], [78, 52, 112]],
+        'trim_ramp': [[108, 16, 62], [242, 82, 158], [255, 178, 218]],
+        'hair_glow': [218, 88, 255],
+    },
+    'ssj4-crimson': {
+        'hair': [[62, 6, 18], [208, 32, 56], [255, 112, 116]],
+        'gi': [[18, 14, 24], [48, 36, 56], [98, 76, 112]],
+        'trim_ramp': [[118, 68, 10], [248, 194, 48], [255, 238, 136]],
+        'hair_glow': [255, 86, 72],
+    },
+    'golden-divine': {
+        'hair': [[96, 58, 6], [234, 178, 24], [255, 244, 136]],
+        'gi': [[56, 32, 6], [194, 136, 20], [252, 222, 92]],
+        'trim_ramp': [[48, 16, 84], [136, 68, 224], [218, 168, 255]],
+        'hair_glow': [255, 236, 118],
+    },
+    'black-obsidian': {
+        'hair': [[38, 14, 68], [136, 48, 214], [224, 146, 255]],
+        'gi': [[10, 10, 18], [34, 36, 52], [96, 102, 136]],
+        'trim_ramp': [[68, 20, 108], [186, 82, 248], [238, 186, 255]],
+        'hair_glow': [204, 108, 255],
+    },
+    'rose-crimson': {
+        'hair': [[96, 18, 62], [236, 78, 162], [255, 182, 226]],
+        'gi': [[14, 12, 22], [44, 40, 58], [94, 88, 118]],
+        'trim_ramp': [[102, 14, 34], [224, 46, 78], [255, 142, 158]],
+        'hair_glow': [255, 118, 188],
+    },
+    'masked-rose': {
+        'hair': [[82, 12, 54], [218, 48, 138], [255, 148, 208]],
+        'gi': [[12, 10, 18], [34, 28, 44], [76, 64, 92]],
+        'trim_ramp': [[112, 16, 30], [248, 56, 82], [255, 162, 162]],
+        'hair_glow': [255, 86, 158],
+    },
+    'beast-silver': {
+        'hair': [[96, 102, 128], [216, 224, 244], [255, 255, 255]],
+        'gi': [[30, 16, 58], [82, 46, 138], [146, 98, 214]],
+        'trim_ramp': [[112, 14, 28], [228, 48, 72], [255, 136, 178]],
+        'hair_glow': [246, 118, 228],
+    },
+    'kaioken-red': {
+        'hair': [[72, 8, 14], [226, 42, 38], [255, 136, 92]],
+        'gi': [[48, 10, 12], [186, 36, 32], [248, 104, 68]],
+        'trim_ramp': [[118, 58, 12], [248, 166, 48], [255, 228, 124]],
+        'hair_glow': [255, 92, 62],
+    },
+    'ssj3-gold': {
+        'hair': [[136, 82, 6], [244, 194, 26], [255, 248, 148]],
+        'gi': [[68, 20, 10], [198, 72, 20], [248, 132, 48]],
+        'trim_ramp': [[18, 46, 112], [46, 118, 236], [142, 204, 255]],
+        'hair_glow': [255, 232, 96],
+    },
+    'orange-namek': {
+        'hair': [[112, 48, 8], [238, 128, 24], [255, 202, 86]],
+        'gi': [[42, 14, 58], [116, 42, 142], [184, 92, 208]],
+        'trim_ramp': [[116, 18, 28], [224, 58, 58], [255, 152, 118]],
+        'hair_glow': [255, 186, 68],
+    },
+    'cell-max': {
+        'hair': [[82, 10, 14], [204, 34, 34], [255, 104, 82]],
+        'gi': [[42, 10, 12], [148, 28, 30], [218, 68, 58]],
+        'trim_ramp': [[32, 82, 16], [122, 218, 56], [206, 255, 138]],
+        'hair_glow': [255, 96, 76],
+    },
+    'void-crimson': {
+        'hair': [[66, 8, 26], [222, 34, 78], [255, 122, 148]],
+        'gi': [[18, 6, 14], [62, 16, 36], [126, 38, 68]],
+        'trim_ramp': [[78, 18, 68], [192, 62, 152], [255, 148, 214]],
+        'hair_glow': [255, 68, 116],
+    },
+    'rage-cyan': {
+        'hair': [[14, 72, 134], [72, 208, 255], [222, 252, 255]],
+        'gi': [[18, 26, 52], [52, 74, 126], [112, 144, 204]],
+        'trim_ramp': [[112, 16, 30], [232, 52, 68], [255, 148, 142]],
+        'hair_glow': [108, 242, 255],
+    },
+    'majin-god': {
+        'hair': [[62, 42, 108], [186, 152, 238], [244, 232, 255]],
+        'gi': [[34, 20, 62], [146, 112, 204], [216, 192, 248]],
+        'trim_ramp': [[24, 92, 128], [96, 232, 255], [208, 250, 255]],
+        'hair_glow': [186, 236, 255],
+    },
+    'angel-white': {
+        'hair': [[102, 120, 148], [218, 232, 252], [255, 255, 255]],
+        'gi': [[28, 42, 72], [86, 118, 168], [164, 196, 232]],
+        'trim_ramp': [[124, 88, 18], [252, 216, 78], [255, 248, 178]],
+        'hair_glow': [236, 248, 255],
+    },
+    'emerald-berserk': {
+        'hair': [[18, 76, 24], [76, 232, 98], [208, 255, 152]],
+        'gi': [[14, 28, 22], [40, 78, 56], [92, 146, 106]],
+        'trim_ramp': [[112, 116, 18], [224, 248, 72], [255, 255, 178]],
+        'hair_glow': [116, 255, 148],
+    },
+    'neon-cyber': {
+        'hair': [[16, 86, 122], [68, 226, 255], [208, 252, 255]],
+        'gi': [[14, 20, 42], [42, 62, 106], [94, 128, 182]],
+        'trim_ramp': [[118, 22, 86], [255, 92, 198], [255, 192, 236]],
+        'hair_glow': [98, 244, 255],
+    },
+    'demon-slate': {
+        'hair': [[48, 62, 86], [136, 172, 208], [218, 236, 252]],
+        'gi': [[16, 18, 28], [58, 74, 98], [132, 162, 192]],
+        'trim_ramp': [[102, 14, 22], [222, 46, 54], [255, 138, 126]],
+        'hair_glow': [162, 198, 236],
+    },
+    'cosmic-blue': {
+        'hair': [[16, 56, 138], [62, 162, 255], [192, 242, 255]],
+        'gi': [[12, 18, 48], [38, 62, 126], [88, 128, 204]],
+        'trim_ramp': [[78, 32, 124], [192, 112, 255], [238, 196, 255]],
+        'hair_glow': [116, 228, 255],
+    },
+    'obsidian-gold': {
+        'hair': [[118, 82, 12], [248, 206, 62], [255, 248, 162]],
+        'gi': [[14, 12, 22], [44, 40, 62], [96, 88, 126]],
+        'trim_ramp': [[132, 88, 14], [252, 212, 68], [255, 246, 172]],
+        'hair_glow': [255, 224, 96],
+    },
+    'blood-moon': {
+        'hair': [[68, 8, 16], [214, 34, 46], [255, 118, 104]],
+        'gi': [[24, 8, 12], [72, 22, 28], [138, 48, 52]],
+        'trim_ramp': [[118, 68, 12], [252, 186, 58], [255, 236, 138]],
+        'hair_glow': [255, 82, 72],
+    },
+    'plasma-teal': {
+        'hair': [[12, 72, 76], [42, 214, 198], [186, 255, 244]],
+        'gi': [[10, 26, 30], [28, 72, 76], [68, 138, 136]],
+        'trim_ramp': [[68, 34, 116], [178, 122, 255], [232, 204, 255]],
+        'hair_glow': [98, 248, 228],
+    },
+    'inferno-orange': {
+        'hair': [[106, 28, 6], [244, 106, 22], [255, 216, 88]],
+        'gi': [[42, 14, 6], [128, 42, 14], [212, 86, 28]],
+        'trim_ramp': [[128, 92, 12], [255, 224, 72], [255, 250, 168]],
+        'hair_glow': [255, 178, 58],
+    },
+}
+
+for _pm_key, _pm_zones in HAIR_TRIM_OVERRIDES.items():
+    if _pm_key in PALETTE_MODES:
+        PALETTE_MODES[_pm_key]['hair'] = _pm_zones['hair']
+        PALETTE_MODES[_pm_key]['gi'] = _pm_zones['gi']
+        PALETTE_MODES[_pm_key]['trim_ramp'] = _pm_zones['trim_ramp']
+        PALETTE_MODES[_pm_key]['hair_glow'] = _pm_zones['hair_glow']
+
+
 def build_roster_dict() -> dict:
     fighters = []
     for fid, tname, prefix, label, cs_prefs, archetype, f1, f2, f3 in RAW_FIGHTERS:
@@ -375,12 +606,13 @@ def build_roster_dict() -> dict:
             'type': tname,
             'prefix': prefix,
             'label': label,
+            'baseHair': BASE_HAIR_BY_ID.get(fid, 'black'),
             'cutscenePrefixes': cs_prefs,
             'archetype': archetype,
             'forms': forms,
         })
     return {
-        'version': 26,
+        'version': 30,
         'credit': 'Made and ported by ndx',
         'fighterCount': len(fighters),
         'formCount': sum(len(f['forms']) for f in fighters),

@@ -177,6 +177,8 @@ def main():
                 'overdrive_globals': native_mod_report['overdrive_globals'],
                 'mod_moves_fighters': native_mod_report['mod_moves_fighters'],
                 'mod_moves_total_anims': native_mod_report['mod_moves_total_anims'],
+                'mod_moves_total_chains': native_mod_report.get('mod_moves_total_chains', 0),
+                'fx_asset_types': native_mod_report.get('fx_asset_types', 0),
             },
             'english_audio': {'replaced_count': len(en_replaced), 'replaced': en_replaced, 'skipped': en_skipped},
             'png_count': len(png_stats),

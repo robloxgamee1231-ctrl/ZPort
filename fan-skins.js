@@ -12,9 +12,9 @@
 
   const BATTLE_LAYOUT = 'Cena De Luta';
   const SELECT_LAYOUT = 'Nova Selecao De Personagens';
-  const MAX_SHEET_CACHE = 10;
+  const MAX_SHEET_CACHE = 18;
   const MAX_CUTIN_CACHE = 24;
-  const FX_FILE_RE = /(aura|energia|carreg|kamehameha|esfera|explosao|finalflash|bigbang|effect)/i;
+  const FX_FILE_RE = /(aura|energia|carreg|kamehameha|galick|finalflash|bigbang|esfera|explos|impact|slash|espada|blade|raio|lightn|effect|brilho)/i;
 
   const LEGACY_ALIASES = {
     lol: 'f3-m1',
@@ -152,6 +152,7 @@
           name: form.name,
           ultName: form.ultName,
           baseLabel: f.label,
+          baseHair: f.baseHair || 'black',
           archetype: f.archetype,
           type: f.type,
           types: [f.type],
@@ -232,6 +233,7 @@
       ultName: raw.ultName ? String(raw.ultName) : 'OVERDRIVE FINALE',
       archetype: raw.archetype ? String(raw.archetype) : '',
       baseLabel: raw.baseLabel ? String(raw.baseLabel) : (base?.label || ''),
+      baseHair: raw.baseHair ? String(raw.baseHair) : (rosterByFighterId.get(fighterIds[0] || 0)?.baseHair || 'black'),
       type: types[0],
       types,
       prefix: prefixes[0],
@@ -331,19 +333,27 @@
 
   function isPlayerAuraOrEffect(instance, profile) {
     if (!profile || !profile.formIdx || instance?.runtime?.running_layout?.name !== BATTLE_LAYOUT) return false;
+    // Direct tag set by mod-movesets.js on spawned real Construct 2 FX instances!
+    if (instance._zlModOwner && instance._zlModOwner === profile.id) return true;
     const texFile = instance?.curFrame?.texture_file || '';
     const animName = instance?.cur_animation?.name || '';
     if (!FX_FILE_RE.test(texFile) && !FX_FILE_RE.test(animName)) return false;
-    // Skip HUD buttons/UI sprites or unrelated full enemy sheets
     if (/_inimigo-/i.test(texFile) || /hud_/i.test(texFile)) return false;
     const p1 = findPlayerInst(instance.runtime, profile);
     if (!p1 || typeof instance.x !== 'number' || typeof p1.x !== 'number') return false;
-    return Math.abs(instance.x - p1.x) <= 220 && Math.abs((instance.y || 0) - (p1.y || 0)) <= 220;
+    return Math.abs(instance.x - p1.x) <= 260 && Math.abs((instance.y || 0) - (p1.y || 0)) <= 260;
   }
 
-  function transformFrameImage(img, profile, isCutscene) {
+  function transformFrameImage(img, profile, isCutscene, isEnergy) {
+    if (isEnergy && window.ZLPixelFX?.transformEnergyImage && (profile.aura1 || profile.aura2)) {
+      return window.ZLPixelFX.transformEnergyImage(img, profile.aura1, profile.aura2);
+    }
     if (profile.source === 'pixel-fx' && profile.paletteMode && paletteMap[profile.paletteMode] && window.ZLPixelFX) {
-      return window.ZLPixelFX.transformImage(img, paletteMap[profile.paletteMode], isCutscene);
+      return window.ZLPixelFX.transformImage(img, paletteMap[profile.paletteMode], {
+        isCutscene: !!isCutscene,
+        isPortrait: false,
+        baseHair: profile.baseHair || 'black',
+      });
     }
     return paintCustomFilter(img, profile);
   }
@@ -357,7 +367,7 @@
 
     // 1) In-battle fighter sprites (strict type + /<prefix> match)
     const isBattleFighter = layout === BATTLE_LAYOUT && matchesType(profile, tname) && matchesPrefixFile(profile, frame.texture_file);
-    // 2) Real in-game C2 aura / ki / beam / explosion effect sprites near P1 (zero overlay!)
+    // 2) Real in-game C2 aura / ki / beam / slash / lightning / explosion effect sprites (emissive energy ramp!)
     const isPlayerFx = !isBattleFighter && isPlayerAuraOrEffect(instance, profile);
     // 3) Character Select P1 big preview (t236, x < 542, exact previewAnim match)
     let isSelectPreview = false;
@@ -369,13 +379,13 @@
 
     const srcImg = frame.texture_img;
     if (!srcImg || srcImg.complete === false || !(srcImg.naturalWidth || srcImg.width)) return null;
-    const key = `${profile.id}:${frame.texture_file}`;
+    const key = `${isPlayerFx ? 'fx:' : ''}${profile.id}:${frame.texture_file}`;
     let entry = sheetCache.get(key);
     if (entry?.ready) return entry;
     if (entry?.retryAt && Date.now() < entry.retryAt) return null;
 
     evictOldest(sheetCache, MAX_SHEET_CACHE, instance?.runtime?.glwrap);
-    const out = transformFrameImage(srcImg, profile, isPlayerFx);
+    const out = transformFrameImage(srcImg, profile, isPlayerFx, isPlayerFx);
     if (!out) {
       sheetCache.set(key, { ready: false, failed: false, retryAt: Date.now() + 300 });
       return null;
@@ -410,7 +420,11 @@
     evictOldest(cutinCache, MAX_CUTIN_CACHE, instance?.runtime?.glwrap);
     const pal = paletteMap[profile.paletteMode];
     const out = (profile.source === 'pixel-fx' && pal && window.ZLPixelFX)
-      ? window.ZLPixelFX.transformSubRect(srcImg, pal, sx, sy, sw, sh, true)
+      ? window.ZLPixelFX.transformSubRect(srcImg, pal, sx, sy, sw, sh, {
+        isCutscene: true,
+        isPortrait: false,
+        baseHair: profile.baseHair || 'black',
+      })
       : paintCustomFilter(srcImg, profile);
     if (!out) {
       cutinCache.set(key, { ready: false, failed: false, retryAt: Date.now() + 300 });
