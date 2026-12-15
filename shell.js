@@ -405,6 +405,8 @@
       const cw = frame.contentWindow;
       if (['Tab', 'KeyF', 'Escape', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD', 'Enter', 'Space', 'KeyZ', 'KeyJ'].includes(e.code) &&
           cw?.ZLInGameSelect?.handleKey?.(e.code)) { e.preventDefault(); return; }
+      if (['KeyE', 'KeyR', 'KeyT'].includes(e.code) &&
+          cw?.ZLModMovesets?.handleKey?.(e.code)) { e.preventDefault(); return; }
     } catch (_) {}
     if (controller()?.keyDown(e.code)) e.preventDefault();
   });
