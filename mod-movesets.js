@@ -23,6 +23,7 @@
   let fxPromise = null;
   let lastAnimName = '';
   let timeSkipTimer = 0;
+  let activePulseBase = null;
   let activeChain = null; // { timer, parts, index, profileId, typeName, currentAnim, holdUntil }
 
   function resolveActiveProfile(runtime) {
@@ -161,10 +162,10 @@
     return score;
   }
 
-  // Pick DISTINCT multi-part move chains for Form 1, Form 2, and Form 3!
+  // Pick DISTINCT multi-part move chains for ALL forms (formIdx 1..6+)!
   function pickFormChains(typeName, profile) {
     const entry = moveManifest?.fighters?.[typeName];
-    const formIdx = Math.max(1, Math.min(3, Number(profile?.formIdx) || 1));
+    const formIdx = Math.max(1, Math.min(9, Number(profile?.formIdx) || 1));
     const arch = detectArchetype(profile);
     const pool = (Array.isArray(entry?.chains) && entry.chains.length)
       ? entry.chains
@@ -333,17 +334,50 @@
     return true;
   }
 
+  const trackedBehs = new Set();
+  const trackedAnims = new Set();
+  let lastModId = '';
+
+  function restoreBehaviorsAndAnims() {
+    for (const beh of trackedBehs) {
+      const orig = savedBeh.get(beh);
+      if (!orig) continue;
+      if (orig.maxspeed !== undefined) beh.maxspeed = orig.maxspeed;
+      if (orig.acc !== undefined) beh.acc = orig.acc;
+      if (orig.dec !== undefined) beh.dec = orig.dec;
+      if (orig.jumpstrength !== undefined) beh.jumpstrength = orig.jumpstrength;
+      if (orig.g !== undefined) beh.g = orig.g;
+    }
+    trackedBehs.clear();
+    for (const anim of trackedAnims) {
+      const spd = savedAnims.get(anim);
+      if (typeof spd === 'number' && Number.isFinite(spd) && spd > 0) anim.speed = spd;
+    }
+    trackedAnims.clear();
+    lastModId = '';
+  }
+
   function pulseTimescale(runtime, val, ms) {
     if (!runtime || typeof runtime.timescale !== 'number') return;
-    const oldScale = runtime.timescale || 1;
+    if (activePulseBase === null) {
+      const gmDesired = Number(window.ZLGameMod?.getSettings?.()?.desiredSpeed);
+      activePulseBase = (Number.isFinite(gmDesired) && gmDesired >= 0.5) ? gmDesired : (runtime.timescale || 1);
+    }
     runtime.timescale = val;
     if (timeSkipTimer) clearTimeout(timeSkipTimer);
     timeSkipTimer = setTimeout(() => {
       const rt = window.cr_getC2Runtime?.();
-      if (rt && rt.running_layout?.name === BATTLE_LAYOUT && rt.timescale <= val + 0.05) {
-        rt.timescale = oldScale || 1;
+      const restore = activePulseBase || 1;
+      activePulseBase = null;
+      timeSkipTimer = 0;
+      if (rt && rt.running_layout?.name === BATTLE_LAYOUT) {
+        rt.timescale = restore;
       }
     }, ms);
+  }
+
+  function isHitstopActive() {
+    return activePulseBase !== null;
   }
 
   function nudgePlayerForward(runtime, profile, dist) {
@@ -351,20 +385,10 @@
     const p1 = findPlayerInst(runtime, profile);
     const facing = (p1 && typeof p1.width === 'number' && p1.width < 0) ? -1 : 1;
     if (hitbox && typeof hitbox.x === 'number') {
-      hitbox.x = Math.max(40, Math.min((runtime.running_layout?.width || 1708) - 40, hitbox.x + facing * dist));
+      const maxX = Math.max(200, (runtime.running_layout?.width || 1708) - 60);
+      hitbox.x = Math.max(60, Math.min(maxX, hitbox.x + facing * dist));
       hitbox.set_bbox_changed?.();
     }
-  }
-
-  function fireNativeCombatTap(code) {
-    try {
-      const ctrl = window.ZLControls;
-      if (!ctrl || typeof ctrl.keyDown !== 'function') return;
-      ctrl.keyDown(code);
-      if (typeof setTimeout === 'function' && typeof ctrl.keyUp === 'function') {
-        setTimeout(() => { try { ctrl.keyUp(code); } catch (_) {} }, 90);
-      }
-    } catch (_) {}
   }
 
   function triggerSignature(slot) {
@@ -374,7 +398,11 @@
     if (!runtime || runtime.running_layout?.name !== BATTLE_LAYOUT) return false;
     const profile = resolveActiveProfile(runtime);
     if (!profile || profile.id === 'original' || !profile.formIdx) return false;
-    if (getGlobalNum(runtime, 'INTRO_DOS_PERSONAGENS') === 1 || getGlobalNum(runtime, 'INTRO_DE_VITORIA_DOS_PERSONAGENS') === 1) return false;
+    if (
+      getGlobalNum(runtime, 'INTRO_DOS_PERSONAGENS') === 1 ||
+      getGlobalNum(runtime, 'INTRO_DE_VITORIA_DOS_PERSONAGENS') === 1 ||
+      getGlobalNum(runtime, 'BLOQUEAR_CONTROLES') === 1
+    ) return false;
 
     const now = Date.now();
     if (now < cooldowns[key]) return false;
@@ -385,19 +413,17 @@
     const arch = ms.passive;
 
     if (key === 'E') {
-      fireNativeCombatTap('KeyK');
       if (p1 && ms.realChains.sig1) startAnimChain(runtime, p1, ms.realChains.sig1, profile);
-      nudgePlayerForward(runtime, profile, arch.id === 'slash' ? 68 : 48);
+      nudgePlayerForward(runtime, profile, arch.id === 'slash' ? 62 : 44);
       applyGlobalScale(runtime, 'Kamehameha_Dano', ms.beamDmg * 1.15);
       applyGlobalScale(runtime, 'Kamehameha_Empurrar', ms.beamPush * 1.12);
     } else if (key === 'R') {
-      fireNativeCombatTap('KeyL');
       if (p1 && ms.realChains.sig2) startAnimChain(runtime, p1, ms.realChains.sig2, profile);
       if (arch.id === 'timeskip') {
-        nudgePlayerForward(runtime, profile, 96);
+        nudgePlayerForward(runtime, profile, 88);
         pulseTimescale(runtime, 0.28, 170);
       } else if (arch.id === 'counter') {
-        nudgePlayerForward(runtime, profile, 84);
+        nudgePlayerForward(runtime, profile, 76);
       } else if (arch.id === 'hakai') {
         if (p1 && Array.isArray(p1.instance_vars) && p1.type?.instvar_names) {
           p1.type.instvar_names.forEach((n, idx) => {
@@ -407,11 +433,10 @@
           });
         }
       } else {
-        nudgePlayerForward(runtime, profile, 58);
+        nudgePlayerForward(runtime, profile, 52);
       }
       applyGlobalScale(runtime, 'EsferaDeKiGigante_Dano', ms.sphereDmg * 1.18);
     } else if (key === 'T') {
-      fireNativeCombatTap('KeyP');
       if (p1 && ms.realChains.ult) startAnimChain(runtime, p1, ms.realChains.ult, profile);
       applyGlobalScale(runtime, 'Kamehameha_Dano', ms.beamDmg * ms.ultimateMult);
       applyGlobalScale(runtime, 'EsferaDeKiGigante_Dano', ms.sphereDmg * ms.ultimateMult);
@@ -426,15 +451,25 @@
     if (!runtime || runtime.running_layout?.name !== BATTLE_LAYOUT) {
       lastAnimName = '';
       cancelActiveChain();
+      if (timeSkipTimer) { clearTimeout(timeSkipTimer); timeSkipTimer = 0; }
+      activePulseBase = null;
       if (runtime && savedGlobals.size) restoreGlobals(runtime);
+      if (trackedBehs.size || trackedAnims.size) restoreBehaviorsAndAnims();
       return;
     }
     const profile = resolveActiveProfile(runtime);
     if (!profile || profile.id === 'original') {
       cancelActiveChain();
       if (savedGlobals.size) restoreGlobals(runtime);
+      if (trackedBehs.size || trackedAnims.size) restoreBehaviorsAndAnims();
       return;
     }
+    if (lastModId && lastModId !== profile.id) {
+      cancelActiveChain();
+      restoreGlobals(runtime);
+      restoreBehaviorsAndAnims();
+    }
+    lastModId = profile.id;
     const spriteInst = findPlayerInst(runtime, profile);
     if (!spriteInst || !profile.types?.includes(spriteInst.type?.name)) return;
 
@@ -475,6 +510,7 @@
           if (typeof beh.g === 'number' && Number.isFinite(beh.g)) orig.g = beh.g;
           savedBeh.set(beh, orig);
         }
+        trackedBehs.add(beh);
         if (orig.maxspeed !== undefined) beh.maxspeed = orig.maxspeed * speedMult;
         if (orig.acc !== undefined) beh.acc = orig.acc * speedMult;
         if (orig.dec !== undefined) beh.dec = orig.dec * ms.speed;
@@ -490,6 +526,7 @@
 
     if (anim && typeof anim.speed === 'number' && Number.isFinite(anim.speed) && anim.speed > 0) {
       if (!savedAnims.has(anim)) savedAnims.set(anim, anim.speed);
+      trackedAnims.add(anim);
       const cls = ms.animProfile[category] || 1;
       const clash = inClash ? ms.clashSpeed : 1;
       anim.speed = savedAnims.get(anim) * cls * clash;
@@ -530,6 +567,7 @@
     loadMoveManifest,
     loadFxCatalog,
     triggerSignature,
+    isHitstopActive,
     handleKey: code => onKeyDown({ code, preventDefault() {} }),
     getMoveList,
     tick,

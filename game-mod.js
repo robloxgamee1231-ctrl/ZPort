@@ -120,7 +120,8 @@
     if (layoutName === BATTLE_LAYOUT) {
       const inIntro = getGlobal(runtime, 'INTRO_DOS_PERSONAGENS') === 1;
       const inWin = getGlobal(runtime, 'INTRO_DE_VITORIA_DOS_PERSONAGENS') === 1;
-      if (desiredSpeed !== 1.0 && !inIntro && !inWin && typeof runtime.timescale === 'number') {
+      const hitstop = !!window.ZLModMovesets?.isHitstopActive?.();
+      if (desiredSpeed !== 1.0 && !inIntro && !inWin && !hitstop && typeof runtime.timescale === 'number') {
         runtime.timescale = desiredSpeed;
       }
       if (infiniteKi) {

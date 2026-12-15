@@ -709,8 +709,9 @@ def remap_sheet_image(
         if bh < 8 or bw < 8:
             continue
 
-        # Locate uppermost face skin cluster so hair cutoff stops cleanly at chin/jawline!
-        scan_y1 = min(by1 + 1, by0 + max(8, int(round(bh * 0.44))))
+        # Locate the real HEAD face skin cluster (ignoring small raised fists/hands above the head
+        # during uppercuts, Kamehameha holds, jumps, and flying kicks!).
+        scan_y1 = min(by1 + 1, by0 + max(10, int(round(bh * 0.48))))
         sub_rgb = arr[by0:scan_y1, bx0:bx1 + 1]
         sr = sub_rgb[..., 0].astype(np.int16)
         sg = sub_rgb[..., 1].astype(np.int16)
@@ -722,29 +723,42 @@ def remap_sheet_image(
             & ((sr - sg) >= 8) & ((sr - sg) <= 92) & ((sg - sb) <= 78)
         )
         row_counts = np.count_nonzero(sk_mask, axis=1)
-        fminx, fmaxx, fminy, fmaxy, scnt = bx1, -1, by1, -1, 0
+        clusters = []
+        cur = None
         for ry in range(row_counts.size):
             if row_counts[ry] >= 2:
                 rxs = np.nonzero(sk_mask[ry])[0]
                 lx0 = bx0 + int(rxs[0])
                 lx1 = bx0 + int(rxs[-1])
-                if lx0 < fminx: fminx = lx0
-                if lx1 > fmaxx: fmaxx = lx1
                 abs_y = by0 + ry
-                if abs_y < fminy: fminy = abs_y
-                fmaxy = abs_y
-                scnt += int(row_counts[ry])
-            elif scnt >= 8 and (by0 + ry) - fmaxy >= 2:
-                break
+                if cur is None or abs_y - cur['maxy'] > 2:
+                    if cur is not None:
+                        clusters.append(cur)
+                    cur = {'minx': lx0, 'maxx': lx1, 'miny': abs_y, 'maxy': abs_y, 'cnt': int(row_counts[ry]), 'max_row': int(row_counts[ry])}
+                else:
+                    cur['minx'] = min(cur['minx'], lx0)
+                    cur['maxx'] = max(cur['maxx'], lx1)
+                    cur['maxy'] = abs_y
+                    cur['cnt'] += int(row_counts[ry])
+                    cur['max_row'] = max(cur['max_row'], int(row_counts[ry]))
+        if cur is not None:
+            clusters.append(cur)
 
-        if scnt >= 8:
-            cut_y = min(by0 + int(round(bh * 0.42)), fmaxy + 1)
+        # Prefer the uppermost REAL face cluster (cnt >= 10 & row width >= 3) over a tiny raised fist!
+        best = next((c for c in clusters if c['cnt'] >= 10 and c['max_row'] >= 3), None)
+        if best is None:
+            best = next((c for c in clusters if c['cnt'] >= 8), None)
+
+        if best is not None:
+            fminx, fmaxx, fminy, fmaxy, scnt = best['minx'], best['maxx'], best['miny'], best['maxy'], best['cnt']
+            cut_y = min(by0 + int(round(bh * 0.46)), fmaxy + 2)
             fcx = (fminx + fmaxx) * 0.5
-            hspan = max(12, int(round((fmaxx - fminx + 1) * 2.1)))
+            hspan = max(14, int(round((fmaxx - fminx + 1) * 2.4)))
         else:
-            cut_y = by0 + int(round(bh * 0.30))
+            fminx, fmaxx, fminy, fmaxy, scnt = bx1, -1, by1, -1, 0
+            cut_y = by0 + int(round(bh * 0.34))
             fcx = (bx0 + bx1) * 0.5
-            hspan = max(12, int(round(bw * 0.60)))
+            hspan = max(14, int(round(bw * 0.65)))
         hx0 = max(bx0, int(fcx - hspan))
         hx1 = min(bx1, int(fcx + hspan))
         cy_end = min(y1, max(by0 + 1, cut_y))
