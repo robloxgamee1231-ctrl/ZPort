@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 
-const frames = Array.from({ length: 61 }, (_, i) => ({ frameIdx: i }));
+const frames = Array.from({ length: 70 }, (_, i) => ({ frameIdx: i }));
 const page0 = [0, 6, 7, 36, 1, 45, 5, 40];
 const xs = [294.1, 365.1, 436.1, 507.1, 578.1, 648.1, 719.1, 790.1];
 const slots = xs.map((x, i) => ({
@@ -26,7 +26,7 @@ const leftArrowInst = { x: 215, y: 513, update_bbox() { this.bbox = { left: 189,
 const rightArrowInst = { x: 871, y: 513, update_bbox() { this.bbox = { left: 845, right: 897, top: 487, bottom: 539 }; }, contains_pt(px, py) { return Math.abs(px - 871) <= 28 && Math.abs(py - 513) <= 28; } };
 const p1Preview = { x: 235, visible: true, opacity: 1, cur_animation: { name: 'GokuUi' }, cur_frame: 0, curFrame: null };
 const p2Preview = { x: 848, visible: true, opacity: 1, cur_animation: { name: 'Piccolo' }, cur_frame: 0, curFrame: null };
-const t236Anims = ['GokuUi', 'GogetaBlue', 'VegettoBlue', 'Freeza', 'Cooler', 'BrolyZ', 'GohanBeast', 'GokuSsj', 'GokuBlackRose', 'MiraiTrunks', 'Jiren', 'GokuGT']
+const t236Anims = ['GokuUi', 'GogetaBlue', 'VegettoBlue', 'Freeza', 'Cooler', 'BrolyZ', 'GohanBeast', 'GokuSsj', 'GokuBlackRose', 'MiraiTrunks', 'Jiren', 'GokuGT', 'Piccolo', 'Cell', 'VegetaEgo', 'BardockSSJ', 'Janemba', 'KidBuu']
   .map(name => ({ name, frames: [{ anim: name }] }));
 
 const drawnFrames = [];
@@ -73,7 +73,16 @@ const presets = {
   'gohan-beast-max': { id: 'gohan-beast-max', name: 'Gohan Beast Max', fighterId: 15, speed: 1.25, jump: 1.14 },
   'kaioken-100': { id: 'kaioken-100', name: 'Kaioken ×100 Goku', fighterId: 18, speed: 1.35, jump: 1.16 },
   'void-jiren': { id: 'void-jiren', name: 'Void Jiren', fighterId: 22, speed: 1.18, jump: 1.12 },
-  'shadow-trunks': { id: 'shadow-trunks', name: 'Shadow Trunks', fighterId: 20, speed: 1.28, jump: 1.14 }
+  'shadow-trunks': { id: 'shadow-trunks', name: 'Shadow Trunks', fighterId: 20, speed: 1.28, jump: 1.14 },
+  'golden-frieza': { id: 'golden-frieza', name: 'Golden Frieza', fighterId: 35, speed: 1.26, jump: 1.12 },
+  'ego-vegeta-ultra': { id: 'ego-vegeta-ultra', name: 'Ego Vegeta Ultra', fighterId: 34, speed: 1.24, jump: 1.10 },
+  'orange-piccolo': { id: 'orange-piccolo', name: 'Orange Piccolo', fighterId: 28, speed: 1.14, jump: 1.08 },
+  'cell-max': { id: 'cell-max', name: 'Cell Max', fighterId: 32, speed: 1.12, jump: 1.06 },
+  'masked-goku-black': { id: 'masked-goku-black', name: 'Masked Goku Black', fighterId: 19, speed: 1.30, jump: 1.14 },
+  'true-mui-goku': { id: 'true-mui-goku', name: 'True MUI Goku', fighterId: 1, speed: 1.38, jump: 1.18 },
+  'ssj3-bardock': { id: 'ssj3-bardock', name: 'SSJ3 Bardock', fighterId: 14, speed: 1.24, jump: 1.12 },
+  'janemba-black': { id: 'janemba-black', name: 'Black Janemba', fighterId: 24, speed: 1.26, jump: 1.16 },
+  'god-kid-buu': { id: 'god-kid-buu', name: 'God Kid Buu', fighterId: 33, speed: 1.34, jump: 1.18 }
 };
 const store = new Map();
 const createdTags = [];
@@ -113,8 +122,22 @@ api.refresh();
 assert.equal(createdTags.includes('button'), false);
 assert.equal(createdTags.includes('img'), false);
 
-// 1) Page 0 -> click native Left '<' arrow (215, 513) -> enters MODS 1/2 (frames 46..53)
+// 1) Page 0 -> click native Left '<' arrow (215, 513) -> wraps to MODS 3/3 (frames 62..69)
 assert.equal(api.handlePoint(215, 513), true);
+assert.equal(api.getPage(), 8);
+assert.deepEqual(slots.map(s => s.cur_frame), [62, 63, 64, 65, 66, 67, 68, 69]);
+assert.equal(slots.every(s => s.visible), true);
+
+// Click slot 1 on MODS 3/3 (Orange Piccolo, frame 63) -> Jogador=28, preview Piccolo
+assert.equal(api.handlePoint(xs[1], 510), true);
+assert.equal(selected, 'orange-piccolo');
+assert.equal(runtime.all_global_vars[0].data, 28);
+assert.equal(p1Preview.cur_animation.name, 'Piccolo');
+
+// Click Right '>' from MODS 3/3 -> wraps cleanly to Page 0, then Tab -> MODS 1/3 (46..53)
+assert.equal(api.handlePoint(871, 513), true);
+assert.equal(api.getPage(), null);
+assert.equal(api.handleKey('Tab'), true);
 assert.equal(api.getPage(), 6);
 assert.deepEqual(slots.map(s => s.cur_frame), [46, 47, 48, 49, 50, 51, 52, 53]);
 assert.equal(slots.every(s => s.visible), true);
@@ -146,11 +169,11 @@ assert.equal(selected, 'black-frieza');
 assert.equal(runtime.all_global_vars[0].data, 35);
 assert.equal(p1Preview.cur_animation.name, 'Freeza');
 
-// 4) Right '>' arrow (871, 513) -> MODS 2/2 (frames 54..60, slot 7 hidden)
+// 4) Right '>' arrow (871, 513) -> MODS 2/3 (all 8 slots: frames 54..61)
 assert.equal(api.handlePoint(871, 513), true);
 assert.equal(api.getPage(), 7);
-assert.deepEqual(slots.slice(0, 7).map(s => s.cur_frame), [54, 55, 56, 57, 58, 59, 60]);
-assert.equal(slots[7].visible, false);
+assert.deepEqual(slots.map(s => s.cur_frame), [54, 55, 56, 57, 58, 59, 60, 61]);
+assert.equal(slots.every(s => s.visible), true);
 
 // Click slot 6 (Shadow Trunks) -> Jogador=20, preview MiraiTrunks
 assert.equal(api.handlePoint(xs[6], 510), true);
@@ -158,22 +181,30 @@ assert.equal(selected, 'shadow-trunks');
 assert.equal(runtime.all_global_vars[0].data, 20);
 assert.equal(p1Preview.cur_animation.name, 'MiraiTrunks');
 
+// 4b) Right '>' arrow -> MODS 3/3 (all 8 slots: frames 62..69), click slot 7 (God Kid Buu, frame 69)
+assert.equal(api.handlePoint(871, 513), true);
+assert.equal(api.getPage(), 8);
+assert.equal(api.handlePoint(xs[7], 510), true);
+assert.equal(selected, 'god-kid-buu');
+assert.equal(runtime.all_global_vars[0].data, 33);
+assert.equal(p1Preview.cur_animation.name, 'KidBuu');
+
 // 5) Right '>' arrow -> wraps back cleanly to native Page 0
 assert.equal(api.handlePoint(871, 513), true);
 assert.equal(api.getPage(), null);
 assert.deepEqual(slots.map(s => s.cur_frame), page0);
 assert.equal(pageCtrl.instance_vars[1], 0);
-assert.equal(parentSelectEl.value, 'shadow-trunks'); // synced with Character Select pick!
-assert.equal(parentHelpId, 'shadow-trunks');
+assert.equal(parentSelectEl.value, 'god-kid-buu'); // synced with Character Select pick!
+assert.equal(parentHelpId, 'god-kid-buu');
 
 // 6) Clicking a normal opponent/native fighter AFTER picking a mod in-game PRESERVES the mod!
 assert.equal(api.handlePoint(xs[0], 510), false);
-assert.equal(selected, 'shadow-trunks');
+assert.equal(selected, 'god-kid-buu');
 
 // 6b) Re-asserts picked mod's base Jogador ID if Construct 2's t230 reset event clears Jogador to 0
 runtime.all_global_vars[0].data = 0;
 api.refresh();
-assert.equal(runtime.all_global_vars[0].data, 20);
+assert.equal(runtime.all_global_vars[0].data, 33);
 
 // 6c) Explicitly switching #fan-skin back to 'original' releases our lock cleanly
 selected = 'original';

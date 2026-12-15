@@ -1,4 +1,4 @@
-/* Native Character Select integration for Gogito & all 14 modded fighters inside Construct 2's t240 roster bar (frames 46..60). Fixes click/tap lifecycle swallowing, exact layer.canvasToLayer hit-testing, JogadorSelecionado highlight, t239 ready button, and keyboard paging. */
+/* Native Character Select integration for all 24 modded fighters inside Construct 2's t240 roster bar (frames 46..69 across 3 full 8-slot pages). Fixes click/tap lifecycle swallowing, exact layer.canvasToLayer hit-testing, JogadorSelecionado highlight, t239 ready button, and keyboard paging. */
 (() => {
   'use strict';
   const SELECT_LAYOUT = 'Nova Selecao De Personagens';
@@ -18,7 +18,16 @@
     'gohan-beast-max',
     'kaioken-100',
     'void-jiren',
-    'shadow-trunks'
+    'shadow-trunks',
+    'golden-frieza',
+    'ego-vegeta-ultra',
+    'orange-piccolo',
+    'cell-max',
+    'masked-goku-black',
+    'true-mui-goku',
+    'ssj3-bardock',
+    'janemba-black',
+    'god-kid-buu'
   ];
   // Verified from select-layout.json: exact native frame lists for pages 0 and 5 + slot 0 key for pages 0..5.
   const PAGE_SLOT0_FRAME = { 0: 0, 28: 1, 3: 2, 43: 3, 32: 4, 34: 5 };
@@ -31,7 +40,7 @@
   const SLOT_HW = 35;
   const SLOT_HH = 45;
 
-  let modPage = null;        // null = native pages 0..5 | 6 = MODS 1/2 (46..53) | 7 = MODS 2/2 (54..60)
+  let modPage = null;        // null = native pages 0..5 | 6 = MODS 1/3 (46..53) | 7 = MODS 2/3 (54..61) | 8 = MODS 3/3 (62..69)
   let gogitoBase = 2;        // Toggle between Gogeta Blue (2) and Vegito Blue (3) on repeat click
   let activeModSlot = -1;    // Track highlighted slot index on pages 5/6/7
   let pickedModId = '';      // Last modded fighter explicitly picked in Character Select
@@ -139,7 +148,8 @@
 
   function overrideFrameForSlot(slotIdx, nativePage) {
     if (modPage === 6) return FIRST_MOD_FRAME + slotIdx;
-    if (modPage === 7) return slotIdx < 7 ? FIRST_MOD_FRAME + 8 + slotIdx : -1;
+    if (modPage === 7) return FIRST_MOD_FRAME + 8 + slotIdx;
+    if (modPage === 8) return FIRST_MOD_FRAME + 16 + slotIdx;
     if (nativePage === 5 && (slotIdx === 6 || slotIdx === 7)) {
       return slotIdx === 6 ? FIRST_MOD_FRAME : FIRST_MOD_FRAME + 1;
     }
@@ -170,8 +180,10 @@
     const t236 = runtime?.types_by_index?.find(t => t && t.name === 't236');
     const animByFighterId = {
       1: 'GokuUi', 2: 'GogetaBlue', 3: 'VegettoBlue', 9: 'BrolyZ',
-      15: 'GohanBeast', 18: 'GokuSsj', 19: 'GokuBlackRose', 20: 'MiraiTrunks',
-      22: 'Jiren', 35: 'Freeza', 41: 'Cooler', 45: 'GokuGT'
+      14: 'BardockSSJ', 15: 'GohanBeast', 18: 'GokuSsj', 19: 'GokuBlackRose',
+      20: 'MiraiTrunks', 22: 'Jiren', 24: 'Janemba', 28: 'Piccolo',
+      32: 'Cell', 33: 'KidBuu', 34: 'VegetaEgo', 35: 'Freeza',
+      41: 'Cooler', 45: 'GokuGT'
     };
     const targetName = animByFighterId[fighterId];
     if (!t236 || !targetName || !Array.isArray(t236.instances)) return;
@@ -260,7 +272,7 @@
     const sel = skins?.status?.()?.selected || 'original';
     const preset = skins?.PRESETS?.[sel];
     const ms = window.ZLModMovesets?.MOVESETS?.[sel];
-    const pageLabel = modPage === 6 ? 'MODS 1/2' : (modPage === 7 ? 'MODS 2/2' : '');
+    const pageLabel = modPage === 6 ? 'MODS 1/3' : (modPage === 7 ? 'MODS 2/3' : (modPage === 8 ? 'MODS 3/3' : ''));
     if (!pageLabel && !preset) {
       updateStatusPill('');
       return;
@@ -453,7 +465,7 @@
 
     if (inBox(pt, leftBox)) {
       if (modPage === null && nativePage === 0) {
-        modPage = 6;
+        modPage = 8;
         activeModSlot = 0;
         syncSlots();
         return true;
@@ -469,6 +481,12 @@
       }
       if (modPage === 7) {
         modPage = 6;
+        activeModSlot = 0;
+        syncSlots();
+        return true;
+      }
+      if (modPage === 8) {
+        modPage = 7;
         activeModSlot = 0;
         syncSlots();
         return true;
@@ -490,6 +508,12 @@
         return true;
       }
       if (modPage === 7) {
+        modPage = 8;
+        activeModSlot = 0;
+        syncSlots();
+        return true;
+      }
+      if (modPage === 8) {
         modPage = null;
         activeModSlot = -1;
         setNativePageVar(runtime, 0);
@@ -578,7 +602,7 @@
     if (!runtime || runtime.running_layout?.name !== SELECT_LAYOUT) return false;
     if (e.code === 'Tab') {
       e.preventDefault?.();
-      modPage = modPage === null ? 6 : (modPage === 6 ? 7 : null);
+      modPage = modPage === null ? 6 : (modPage === 6 ? 7 : (modPage === 7 ? 8 : null));
       if (modPage === null) {
         activeModSlot = -1;
         setNativePageVar(runtime, 0);
@@ -591,17 +615,19 @@
     }
     if (modPage === null) return false;
     const slots = getSlots(runtime);
-    const maxSlot = modPage === 6 ? 7 : 6;
+    const maxSlot = 7;
     if (e.code === 'ArrowRight' || e.code === 'KeyD') {
       e.preventDefault?.();
       if (activeModSlot < maxSlot) activeModSlot = Math.max(0, activeModSlot + 1);
       else if (modPage === 6) { modPage = 7; activeModSlot = 0; }
+      else if (modPage === 7) { modPage = 8; activeModSlot = 0; }
       else { modPage = null; activeModSlot = -1; setNativePageVar(runtime, 0); restoreNativePage(slots, 0); }
       syncSlots();
       return true;
     } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
       e.preventDefault?.();
       if (activeModSlot > 0) activeModSlot -= 1;
+      else if (modPage === 8) { modPage = 7; activeModSlot = 7; }
       else if (modPage === 7) { modPage = 6; activeModSlot = 7; }
       else { modPage = null; activeModSlot = -1; setNativePageVar(runtime, 5); restoreNativePage(slots, 5); }
       syncSlots();

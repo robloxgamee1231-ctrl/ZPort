@@ -45,6 +45,15 @@ MOD_DATA_MAP = {
     'kaioken-100':        {'fighterId': 18, 'playerTypes': ['t72'],       'cutscenePrefixes': ['GokuSsj_', 'GokuBlue_']},
     'void-jiren':         {'fighterId': 22, 'playerTypes': ['t76'],       'cutscenePrefixes': ['Jiren_']},
     'shadow-trunks':      {'fighterId': 20, 'playerTypes': ['t74'],       'cutscenePrefixes': ['MiraiTrunks_', 'Trunks_']},
+    'golden-frieza':      {'fighterId': 35, 'playerTypes': ['t89'],       'cutscenePrefixes': ['Freeza_']},
+    'ego-vegeta-ultra':   {'fighterId': 34, 'playerTypes': ['t80'],       'cutscenePrefixes': ['VegetaEgo_', 'Vegeta_']},
+    'orange-piccolo':     {'fighterId': 28, 'playerTypes': ['t84'],       'cutscenePrefixes': ['Piccolo_']},
+    'cell-max':           {'fighterId': 32, 'playerTypes': ['t88'],       'cutscenePrefixes': ['Cell_']},
+    'masked-goku-black':  {'fighterId': 19, 'playerTypes': ['t73'],       'cutscenePrefixes': ['GokuBlackRose_', 'GokuBlack_']},
+    'true-mui-goku':      {'fighterId': 1,  'playerTypes': ['t55'],       'cutscenePrefixes': ['GokuUi_', 'GokuMUI_', 'GokuBlue_']},
+    'ssj3-bardock':       {'fighterId': 14, 'playerTypes': ['t65'],       'cutscenePrefixes': ['BardockSSJ_', 'Bardock_']},
+    'janemba-black':      {'fighterId': 24, 'playerTypes': ['t78'],       'cutscenePrefixes': ['Janemba_']},
+    'god-kid-buu':        {'fighterId': 33, 'playerTypes': ['t87'],       'cutscenePrefixes': ['KidBuu_', 'Buu_']},
 }
 
 MOVE_CATEGORY_PATTERNS = {
