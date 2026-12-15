@@ -54,11 +54,11 @@ def _sample_ramp(stops, lum_byte: int):
 def _is_skin_rgb(r: int, g: int, b: int) -> bool:
     mx = max(r, g, b)
     mn = min(r, g, b)
-    if mx < 105 or mx - mn < 22:
+    if mx < 100 or g < 68 or mx - mn < 20:
         return False
     if r <= g or g <= b:
         return False
-    return b >= 92 and 28 <= (r - b) <= 118 and 10 <= (r - g) <= 95
+    return b >= 58 and 24 <= (r - b) <= 128 and 8 <= (r - g) <= 92 and (g - b) <= 78
 
 
 def _is_hair_pixel(r: int, g: int, b: int, lum_byte: int, mx: int, mn: int, base_hair: str, y_frac: float) -> bool:
@@ -297,20 +297,36 @@ def build_form_portrait(atlas: Image.Image, fighter_id: int, form: dict, base_ha
 
 
 def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tuple[dict[str, int], list[dict]]:
-    """Generate mod-roster.json and all 180 real-art portraits (45 base + 135 4-zone modded forms)."""
-    roster = build_roster_dict()
-    (root / 'mod-roster.json').write_text(json.dumps(roster, separators=(',', ':')) + '\n', encoding='utf-8')
+    """Build-time Construct 2 atlas modder:
+      1. Keeps personagem_select_sprite-sheet0.png cells 0..45 intact (Base 45 DBZ fighters).
+      2. Bakes ALL 135 modded DBZ form portraits (45x3) directly into empty cells 46..180.
+      3. Bakes ALL 24 JUS crossover portraits (6x4) from assets/jus/portraits/ into cells 181..204.
+      4. Copies crossover_previews-sheet0.png & crossover_fighters-sheet0.png into images/.
+      5. Emits mod-roster.json (with exact atlasFrame per form) and mod-portraits/ PNGs."""
+    import shutil
 
+    roster = build_roster_dict()
     atlas_path = root / 'images' / 'personagem_select_sprite-sheet0.png'
     out_dir = root / 'mod-portraits'
     out_dir.mkdir(parents=True, exist_ok=True)
+    placed_frames: list[dict] = []
+
+    repo_root = Path(__file__).resolve().parent
+    jus_dir = repo_root / 'assets' / 'jus'
+    jus_manifest_path = jus_dir / 'manifest.json'
+    jus_manifest = json.loads(jus_manifest_path.read_text(encoding='utf-8')) if jus_manifest_path.is_file() else None
 
     counts: dict[str, int] = {}
     if atlas_path.is_file():
         rects = _load_t240_rects(root)
         atlas_cache: dict[str, Image.Image] = {}
-        with Image.open(atlas_path) as atlas:
-            atlas_cache['images/personagem_select_sprite-sheet0.png'] = atlas.convert('RGBA')
+        with Image.open(atlas_path) as atlas_im:
+            base_atlas = atlas_im.convert('RGBA')
+            atlas_cache['images/personagem_select_sprite-sheet0.png'] = base_atlas
+            patched_atlas = base_atlas.copy()
+
+        # 1) Bake all 135 modded DBZ portraits directly into cells 46..180 of personagem_select_sprite-sheet0.png!
+        next_cell = FIRST_MOD_FRAME
         for fighter in roster['fighters']:
             fid = fighter['fighterId']
             base_hair = fighter.get('baseHair', 'black')
@@ -319,9 +335,74 @@ def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tu
             for form in fighter['forms']:
                 p = build_form_portrait_from_tile(base_tile, form, base_hair=base_hair)
                 p.save(out_dir / f"{fid}-{form['formIdx']}.png", optimize=False)
+                px, py = portrait_cell_pos(next_cell)
+                if px + CELL_W <= patched_atlas.width and py + CELL_H <= patched_atlas.height:
+                    patched_atlas.paste(p, (px, py))
+                    form['atlasFrame'] = next_cell
+                    form['hudFrame'] = next_cell - 1
+                    placed_frames.append({
+                        'kind': 'dbz',
+                        'id': form['id'],
+                        'fighterId': fid,
+                        'formIdx': form['formIdx'],
+                        'frame': next_cell,
+                        'x': px, 'y': py, 'w': CELL_W, 'h': CELL_H,
+                    })
+                    next_cell += 1
             counts[fighter['type']] = len(fighter['forms'])
-        print(f"Generated {roster['fighterCount']} base + {roster['formCount']} 4-zone modded portraits in mod-portraits/ (exact_rects={len(rects)}).", flush=True)
+
+        # 2) Bake all 24 JUS crossover portraits (6 fighters x 4 forms) into empty cells 181..204!
+        xo_placed = 0
+        if jus_manifest and isinstance(jus_manifest.get('fighters'), list):
+            for cf in jus_manifest['fighters']:
+                for fm in cf.get('forms', []):
+                    rel_p = fm.get('portrait', '')
+                    src_p = repo_root / rel_p if rel_p else None
+                    if not src_p or not src_p.is_file():
+                        continue
+                    cell = int(fm.get('atlasFrame', next_cell))
+                    px, py = portrait_cell_pos(cell)
+                    if px + CELL_W <= patched_atlas.width and py + CELL_H <= patched_atlas.height:
+                        with Image.open(src_p) as pim:
+                            tile = pim.convert('RGBA')
+                            if tile.size != (CELL_W, CELL_H):
+                                tile = tile.resize((CELL_W, CELL_H), Image.NEAREST)
+                            patched_atlas.paste(tile, (px, py))
+                        placed_frames.append({
+                            'kind': 'crossover',
+                            'id': fm['id'],
+                            'crossoverId': cf['id'],
+                            'formIdx': fm['formIdx'],
+                            'frame': cell,
+                            't414Frame': fm.get('t414Frame', xo_placed),
+                            'x': px, 'y': py, 'w': CELL_W, 'h': CELL_H,
+                        })
+                        xo_placed += 1
+                        next_cell = max(next_cell, cell + 1)
+
+        # Write the REAL patched atlas back in-place (exact filename, exact 1024x1024 dimensions!).
+        patched_atlas.save(atlas_path, optimize=True)
+        print(
+            f"Patched images/personagem_select_sprite-sheet0.png in-place: "
+            f"{roster['fighterCount']} base + {roster['formCount']} DBZ mod frames + {xo_placed} JUS crossover frames "
+            f"(exact_rects={len(rects)}, total_placed={len(placed_frames)}).",
+            flush=True,
+        )
     else:
         print('Skipping mod portraits: personagem_select_sprite-sheet0.png not found.', flush=True)
 
-    return counts, []
+    # 3) Copy JUS animated preview & fighter sprite sheets directly into staging/images/!
+    if jus_manifest:
+        img_dir = root / 'images'
+        img_dir.mkdir(parents=True, exist_ok=True)
+        for sheet_name in ('crossover_previews-sheet0.png', 'crossover_fighters-sheet0.png'):
+            src_sheet = jus_dir / sheet_name
+            if src_sheet.is_file():
+                shutil.copyfile(src_sheet, img_dir / sheet_name)
+        dst_jus = root / 'assets' / 'jus'
+        dst_jus.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(jus_manifest_path, dst_jus / 'manifest.json')
+        print('Installed crossover_previews-sheet0.png, crossover_fighters-sheet0.png, and assets/jus/manifest.json.', flush=True)
+
+    (root / 'mod-roster.json').write_text(json.dumps(roster, separators=(',', ':')) + '\n', encoding='utf-8')
+    return counts, placed_frames

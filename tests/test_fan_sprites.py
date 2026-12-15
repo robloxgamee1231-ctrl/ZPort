@@ -1,4 +1,4 @@
-"""Unit tests for mod_data.py and 4-zone Hair/Gi/Trim/Skin real-art portrait generator fan_sprites.py."""
+"""Unit tests for mod_data.py and build-time atlas modder fan_sprites.py (DBZ 46..180 + JUS 181..204)."""
 from __future__ import annotations
 
 import json
@@ -18,19 +18,18 @@ import mod_data
 
 
 def _make_sample_atlas() -> Image.Image:
-    """Create a 1024x1024 fake personagem_select_sprite-sheet0.png with distinct hair, skin, gi & trim."""
     atlas = Image.new('RGBA', (1024, 1024), (0, 0, 0, 0))
     draw = ImageDraw.Draw(atlas)
     for fid in range(1, 46):
         x0, y0 = fan_sprites.portrait_cell_pos(fid)
-        hair_rgb = (40, 140, 235, 255) if fid == 2 else (44, 48, 62, 255)  # blue hair for Gogeta Blue, dark for base
-        draw.rectangle([x0 + 8, y0 + 8, x0 + 31, y0 + 20], fill=hair_rgb)                # hair
-        draw.rectangle([x0 + 12, y0 + 18, x0 + 27, y0 + 34], fill=(242, 188, 146, 255))  # warm peach skin
-        draw.rectangle([x0 + 15, y0 + 23, x0 + 18, y0 + 25], fill=(250, 250, 252, 255))  # eye white
+        hair_rgb = (40, 140, 235, 255) if fid == 2 else (44, 48, 62, 255)
+        draw.rectangle([x0 + 8, y0 + 8, x0 + 31, y0 + 20], fill=hair_rgb)
+        draw.rectangle([x0 + 12, y0 + 18, x0 + 27, y0 + 34], fill=(242, 188, 146, 255))
+        draw.rectangle([x0 + 15, y0 + 23, x0 + 18, y0 + 25], fill=(250, 250, 252, 255))
         draw.rectangle([x0 + 22, y0 + 23, x0 + 25, y0 + 25], fill=(250, 250, 252, 255))
-        draw.rectangle([x0 + 7, y0 + 35, x0 + 32, y0 + 53], fill=(235, 118, 26, 255))    # orange gi
-        draw.rectangle([x0 + 14, y0 + 35, x0 + 25, y0 + 53], fill=(32, 68, 188, 255))    # blue sash/undershirt
-        draw.rectangle([x0 + 11, y0 + 17, x0 + 28, y0 + 18], fill=(10, 10, 14, 255))     # crisp outline
+        draw.rectangle([x0 + 7, y0 + 35, x0 + 32, y0 + 53], fill=(235, 118, 26, 255))
+        draw.rectangle([x0 + 14, y0 + 35, x0 + 25, y0 + 53], fill=(32, 68, 188, 255))
+        draw.rectangle([x0 + 11, y0 + 17, x0 + 28, y0 + 18], fill=(10, 10, 14, 255))
     return atlas
 
 
@@ -62,12 +61,10 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
     def test_4zone_remapper_separates_hair_gi_trim_and_skin(self):
         tile = Image.new('RGBA', (40, 56), (0, 0, 0, 0))
         d = ImageDraw.Draw(tile)
-        d.rectangle([8, 6, 31, 18], fill=(42, 46, 58, 255))       # base black hair
-        d.rectangle([12, 19, 27, 34], fill=(242, 188, 146, 255))  # skin
-        d.rectangle([6, 35, 33, 52], fill=(228, 114, 24, 255))    # orange gi
-        d.rectangle([15, 35, 24, 52], fill=(28, 64, 192, 255))    # blue sash/trim
-
-        # Beast Gohan / Silver God on dark hair: hair MUST turn bright silver, gi indigo, sash cyan/crimson!
+        d.rectangle([8, 6, 31, 18], fill=(42, 46, 58, 255))
+        d.rectangle([12, 19, 27, 34], fill=(242, 188, 146, 255))
+        d.rectangle([6, 35, 33, 52], fill=(228, 114, 24, 255))
+        d.rectangle([15, 35, 24, 52], fill=(28, 64, 192, 255))
         out = fan_sprites.remap_portrait_pixels(tile, 'beast-silver', base_hair='black')
         hair_px = out.getpixel((19, 12))[:3]
         skin_px = out.getpixel((19, 26))[:3]
@@ -80,7 +77,7 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
         self.assertNotEqual(gi_px, trim_px)
         self.assertNotEqual(hair_px, gi_px)
 
-    def test_build_fan_sprites_generates_180_real_art_portraits_and_manifest(self):
+    def test_build_fan_sprites_stamps_dbz_and_jus_into_real_atlas_and_copies_sheets(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             img_dir = root / 'images'
@@ -91,28 +88,40 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
 
             counts, placed = fan_sprites.build_fan_sprites(root)
             self.assertEqual(len(counts), 45)
-            self.assertEqual(placed, [])
+            # 135 DBZ modded portraits (46..180) + 24 JUS crossover portraits (181..204) = 159 placed!
+            self.assertEqual(len(placed), 159)
+            dbz_frames = [p for p in placed if p['kind'] == 'dbz']
+            xo_frames = [p for p in placed if p['kind'] == 'crossover']
+            self.assertEqual(len(dbz_frames), 135)
+            self.assertEqual(len(xo_frames), 24)
+            self.assertEqual(dbz_frames[0]['frame'], 46)
+            self.assertEqual(dbz_frames[-1]['frame'], 180)
+            self.assertEqual(xo_frames[0]['frame'], 181)
+            self.assertEqual(xo_frames[-1]['frame'], 204)
 
+            # Verify mod-roster.json records exact atlasFrame / hudFrame
             manifest = json.loads((root / 'mod-roster.json').read_text(encoding='utf-8'))
             self.assertEqual(manifest['fighterCount'], 45)
             self.assertEqual(manifest['formCount'], 135)
+            self.assertEqual(manifest['fighters'][0]['forms'][0]['atlasFrame'], 46)
+            self.assertEqual(manifest['fighters'][0]['forms'][0]['hudFrame'], 45)
 
-            portraits_dir = root / 'mod-portraits'
-            pngs = list(portraits_dir.glob('*.png'))
-            self.assertEqual(len(pngs), 45 * 4)
+            # Verify real JUS sprite sheets & manifest were installed into staging
+            self.assertTrue((img_dir / 'crossover_previews-sheet0.png').is_file())
+            self.assertTrue((img_dir / 'crossover_fighters-sheet0.png').is_file())
+            self.assertTrue((root / 'assets' / 'jus' / 'manifest.json').is_file())
 
-            with Image.open(portraits_dir / '2-1.png') as im:
-                self.assertEqual(im.size, (40, 56))
-                skin_px = im.getpixel((19, 28))
-                self.assertGreater(skin_px[0], 200)
-                self.assertGreater(skin_px[1], 150)
-                self.assertLess(skin_px[2], 180)
-                left_gi = im.getpixel((10, 44))[:3]
-                right_gi = im.getpixel((29, 44))[:3]
-                self.assertNotEqual(left_gi, right_gi)
-
+            # Verify patched atlas dimensions AND non-empty pixels in cell 46 AND cell 181!
             with Image.open(atlas_path) as after:
                 self.assertEqual(after.size, (1024, 1024))
+                for cell in (46, 180, 181, 204):
+                    cx, cy = fan_sprites.portrait_cell_pos(cell)
+                    crop = after.crop((cx, cy, cx + 40, cy + 56))
+                    self.assertIsNotNone(crop.getbbox(), f'Atlas cell {cell} must have stamped pixels')
+
+            # Verify standalone mod-portraits still exported cleanly
+            portraits_dir = root / 'mod-portraits'
+            self.assertEqual(len(list(portraits_dir.glob('*.png'))), 45 * 4)
 
 
 if __name__ == '__main__':

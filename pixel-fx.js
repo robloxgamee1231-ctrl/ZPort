@@ -17,13 +17,13 @@
   }
 
   function isSkinRgb(r, g, b) {
-    if (b < 92 || r <= g || g <= b) return false;
+    if (b < 58 || g < 68 || r <= g || g <= b) return false;
     const mx = r;
     const mn = b;
-    if (mx < 105 || mx - mn < 22) return false;
+    if (mx < 100 || mx - mn < 20) return false;
     const rb = r - b;
     const rg = r - g;
-    return rb >= 28 && rb <= 118 && rg >= 10 && rg <= 95;
+    return rb >= 24 && rb <= 128 && rg >= 8 && rg <= 92 && (g - b) <= 78;
   }
 
   function buildRampLut(stops) {
