@@ -102,8 +102,9 @@ def main():
         else:
             from optimize import optimize
             optimize(staging)
+        scaled_map = json.loads((staging / 'low-memory.js').read_text(encoding='utf-8').split('=', 1)[1].rstrip(';\n '))
         from fan_sprites import build_fan_sprites
-        mod_sheet_counts, placed_select_frames = build_fan_sprites(staging)
+        mod_sheet_counts, placed_select_frames = build_fan_sprites(staging, scale_map=scaled_map)
         # Apply real Construct 2 data.js mods (t240 select, t247 HUD faceset, English default, real move manifest).
         from native_mod import apply_native_mods
         native_mod_report = apply_native_mods(staging, placed_select_frames)
@@ -138,19 +139,20 @@ def main():
                 'browser.js', 'fan-skins.js', 'mod-movesets.js',
                 'in-game-select.js', 'resolution.js', 'low-memory.js', 'game-setup.js'
             )
-        ) + audio_digest).hexdigest()[:10]
+        ) + (ROOT / 'fan_sprites.py').read_bytes() + (ROOT / 'pixel_models.py').read_bytes() + audio_digest).hexdigest()[:10]
         # Bust browser/CDN caches across deploys on HTML and script references.
         index_html = (staging / 'index.html').read_text(encoding='utf-8')
         index_html = index_html.replace('src="game.html"', f'src="game.html?v={build_id}"')
         index_html = index_html.replace('src="shell.js"', f'src="shell.js?v={build_id}"')
         (staging / 'index.html').write_text(index_html, encoding='utf-8')
         game_html = (staging / 'game.html').read_text(encoding='utf-8')
+        game_html = game_html.replace('<script src="jquery-3.4.1.min.js"', f'<script>window.ZLBuildId="{build_id}";</script><script src="jquery-3.4.1.min.js"')
         for script_name in ('jquery-3.4.1.min.js', 'low-memory.js', 'c2runtime.js', 'resolution.js', 'fan-skins.js', 'mod-movesets.js', 'in-game-select.js', 'game-setup.js', 'pc-controls.js', 'browser.js'):
             game_html = game_html.replace(f'src="{script_name}"', f'src="{script_name}?v={build_id}"')
         (staging / 'game.html').write_text(game_html, encoding='utf-8')
-        scaled_map = json.loads((staging / 'low-memory.js').read_text(encoding='utf-8').split('=', 1)[1].rstrip(';\n '))
         fan_count = sum(1 for p in (staging / 'fan-sprites').rglob('*.png'))
         portrait_count = sum(1 for p in (staging / 'mod-portraits').glob('*.png')) if (staging / 'mod-portraits').is_dir() else 0
+        preview_count = sum(1 for p in (staging / 'mod-previews').rglob('*.png')) if (staging / 'mod-previews').is_dir() else 0
         info = {
             'build_id': build_id,
             'quality_mode': 'full' if args.full_quality else 'optimized',
@@ -163,6 +165,7 @@ def main():
             'fan_sprites': fan_count,
             'mod_sheets': mod_sheet_counts,
             'mod_portraits': portrait_count,
+            'mod_previews': preview_count,
             'native_select': native_select_info,
             'native_mod': {
                 'hud_faceset': native_mod_report['hud_faceset'],

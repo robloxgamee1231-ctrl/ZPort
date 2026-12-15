@@ -296,4 +296,9 @@ api.handleKey('Enter');
 assert.equal(selected, 'lol');
 assert.equal(runtime.all_global_vars[0].data, 3);
 
-console.log('Native t240 Character Select integration, mod preservation on CPU/base clicks, parent dropdown sync, t230 Jogador lock, DPR hit-testing, position-aware tap swallow, frames 46..60, keyboard paging, preview/cursor sync, Gogito A/B swap, and Jogador clamp checks passed');
+// 13) setModPage(8) opens MODS 3/3 cleanly and exposes frames 62..69
+assert.equal(api.setModPage(8), 8);
+assert.equal(api.getPage(), 8);
+assert.equal(slots[7].cur_frame, 69);
+
+console.log('Native t240 Character Select integration, mod preservation on CPU/base clicks, parent dropdown sync, t230 Jogador lock, DPR hit-testing, position-aware tap swallow, frames 46..69, setModPage(8), keyboard paging, preview/cursor sync, Gogito A/B swap, and Jogador clamp checks passed');

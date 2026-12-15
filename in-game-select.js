@@ -284,9 +284,10 @@
       parts.push(`SELECTED: ${preset.name}${moveHint}`);
       if (ms?.title) parts.push(ms.title);
       if (preset.speed && preset.speed !== 1) parts.push(`${preset.speed.toFixed(2)}× SPD`);
+      parts.push('Made & ported by ndx');
       parts.push('Press Start!');
     } else {
-      parts.push('Click any fighter portrait · < > arrows to browse · [Enter] pick');
+      parts.push('Click any fighter portrait · < > arrows · [Enter] pick · Made & ported by ndx');
     }
     updateStatusPill(parts.join(' · '), preset?.badge || '#6ef2ff');
   }
@@ -696,7 +697,7 @@
     FIRST_MOD_FRAME,
     refresh: syncSlots,
     getPage: () => modPage,
-    setModPage: p => { modPage = (p === 6 || p === 7) ? p : null; activeModSlot = modPage ? 0 : -1; syncSlots(); return modPage; },
+    setModPage: p => { modPage = (p === 6 || p === 7 || p === 8) ? p : null; activeModSlot = modPage ? 0 : -1; syncSlots(); return modPage; },
     handlePoint: (x, y) => handleLayoutPoint(window.cr_getC2Runtime?.(), { x, y }),
     handleKey: code => onKey({ code, preventDefault() {} }),
     onPointerEvent: onPointer

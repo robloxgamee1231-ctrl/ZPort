@@ -6,6 +6,8 @@
 (() => {
   'use strict';
   const BATTLE_LAYOUT = 'Cena De Luta';
+  const SELECT_LAYOUT = 'Nova Selecao De Personagens';
+  const MENU_LAYOUT = 'Menu Inicial';
   const BASE_FIGHTERS = [
     { type: 't55', prefix: 'gokuui_', label: 'Goku Ultra Instinct', fighterId: 1 },
     { type: 't56', prefix: 'gogetassjblue_', label: 'Gogeta Blue', fighterId: 2 },
@@ -64,12 +66,12 @@
     },
     lol: {
       id: 'lol', name: 'Lol', baseLabel: 'Vegito Blue',
-      type: 't57', prefix: 'vegettossjblue_', fighterId: 3, source: 'fan-sprites', speed: 1, jump: 1,
+      type: 't57', prefix: 'vegettossjblue_', fighterId: 3, source: 'fan-sprites/lol', speed: 1, jump: 1, badge: '#c06bff',
       cutscenePrefixes: ['VegettoBlue_']
     },
     ndx: {
       id: 'ndx', name: 'Ndx', baseLabel: 'Gogeta Blue',
-      type: 't56', prefix: 'gogetassjblue_', fighterId: 2, source: 'fan-sprites', speed: 1, jump: 1,
+      type: 't56', prefix: 'gogetassjblue_', fighterId: 2, source: 'fan-sprites/ndx', speed: 1, jump: 1, badge: '#c06bff',
       cutscenePrefixes: ['GogetaBlue_']
     },
     'ue-vegito': {
@@ -186,7 +188,21 @@
   let glLost = false;
   const cache = new Map();
   const facesetCache = new Map();
+  const previewCache = new Map();
   const savedBehaviors = [];
+
+  function cacheBust(url) {
+    const v = typeof window !== 'undefined' ? window.ZLBuildId : '';
+    if (!v) return url;
+    return url + (url.includes('?') ? '&' : '?') + 'v=' + encodeURIComponent(String(v));
+  }
+
+  function inferPreviewKey(animName) {
+    const s = String(animName || '');
+    if (/ultimate|dramatic|beam|kame|final|supernova|charge|transform|power|intro|victory|vitoria/i.test(s)) return 'power';
+    if (/attack|punch|soco|kick|chute|slash|sword|scythe|combo|heavy|light|special|blast/i.test(s)) return 'attack';
+    return (Math.floor(Date.now() / 320) % 2 === 0) ? '0' : '1';
+  }
 
   const sprite = cr.plugins_.Sprite.prototype.Instance.prototype;
   const drawGL = sprite.drawGL;
@@ -306,7 +322,27 @@
         console.error('Could not load modded fighter sprite:', name);
       };
       const folder = isStaticSource(profile.source) ? profile.source + '/' : 'images/';
-      img.src = folder + name;
+      img.src = cacheBust(folder + name);
+    }
+    return entry.ready ? entry : null;
+  }
+
+  function loadPreviewEntry(profile, poseKey, runtime) {
+    const key = `${profile.id}:${poseKey}`;
+    let entry = previewCache.get(key);
+    if (entry?.failed) return null;
+    if (!entry) {
+      const img = new Image();
+      const url = cacheBust(`mod-previews/${profile.id}/${poseKey}.png`);
+      entry = { img, source: img, ready: false, texture: null, failed: false, standalone: true, url };
+      previewCache.set(key, entry);
+      img.onload = () => {
+        if (activeProfile !== profile || entry.failed) return;
+        entry.ready = true;
+        if (runtime) runtime.redraw = true;
+      };
+      img.onerror = () => { entry.failed = true; };
+      img.src = url;
     }
     return entry.ready ? entry : null;
   }
@@ -316,8 +352,29 @@
     return profile.cutscenePrefixes.some(pref => animName.startsWith(pref));
   }
 
+  function getModdedPreview(instance) {
+    const profile = activeProfile;
+    if (!profile || !isStaticSource(profile.source)) return null;
+    const layout = instance?.runtime?.running_layout?.name;
+    const tname = instance?.type?.name;
+    // 1) Character Select big P1 preview (t236, left side x < 542 only).
+    if (tname === 't236' && layout === SELECT_LAYOUT) {
+      if (typeof instance.x === 'number' && instance.x >= 542) return null;
+      return loadPreviewEntry(profile, (Math.floor(Date.now() / 360) % 2 === 0) ? '0' : '1', instance.runtime);
+    }
+    // 2) Intro / Victory / Dramatic cutscene card (t267 -> lightweight 256x144 widescreen card, zero 2048x2048 canvases).
+    if (tname === 't267' && layout === BATTLE_LAYOUT && matchesCutsceneAnim(profile, instance.cur_animation?.name)) {
+      return loadPreviewEntry(profile, 'cutin', instance.runtime);
+    }
+    // 3) Battle fallback for any secondary shared _inimigo sheet inside t55..t99 OR while main sheet loads.
+    //    Guarantees ZERO unmodded original fighter pixels ever flash when a modded fighter is selected!
+    if (layout === BATTLE_LAYOUT && matchesType(profile, tname)) {
+      return loadPreviewEntry(profile, inferPreviewKey(instance.cur_animation?.name), instance.runtime);
+    }
+    return null;
+  }
+
   // Real in-battle HUD health-bar faceset swap (t247, player left side only).
-  // No t267 hue-rotate filters or 2048x2048 offscreen canvas allocations (prevents WebGL OOM crashes).
   function getModdedFaceset(instance) {
     const profile = activeProfile;
     if (!profile || !isStaticSource(profile.source) || instance?.type?.name !== 't247') return null;
@@ -339,13 +396,26 @@
         if (instance.runtime) instance.runtime.redraw = true;
       };
       img.onerror = () => { entry.failed = true; };
-      img.src = `mod-portraits/${profile.id}.png`;
+      img.src = cacheBust(`mod-portraits/${profile.id}.png`);
     }
     return entry.ready ? entry : null;
   }
 
   function resolveEntry(instance) {
-    return getModdedSprite(instance) || getModdedFaceset(instance);
+    return getModdedSprite(instance) || getModdedFaceset(instance) || getModdedPreview(instance);
+  }
+
+  function makeStandaloneFrame(oldFrame, entry) {
+    const src = entry.source || entry.img;
+    return Object.assign({}, oldFrame, {
+      spritesheeted: false,
+      offx: 0,
+      offy: 0,
+      width: (src && (src.naturalWidth || src.width)) || oldFrame.width || 128,
+      height: (src && (src.naturalHeight || src.height)) || oldFrame.height || 128,
+      texture_file: entry.url || oldFrame.texture_file,
+      texture_img: src
+    });
   }
 
   sprite.drawGL = function (glw) {
@@ -362,16 +432,27 @@
       }
       if (!entry.texture) return drawGL.call(this, glw);
     }
-    const old = this.curWebGLTexture;
+    const oldTex = this.curWebGLTexture;
+    const oldFrame = this.curFrame;
     this.curWebGLTexture = entry.texture;
+    if (entry.standalone) this.curFrame = makeStandaloneFrame(oldFrame, entry);
     try { return drawGL.call(this, glw); }
-    finally { this.curWebGLTexture = old; }
+    finally {
+      this.curWebGLTexture = oldTex;
+      if (entry.standalone) this.curFrame = oldFrame;
+    }
   };
 
   sprite.draw = function (ctx) {
     if (!ctx || !this?.curFrame || !this?.runtime) return draw2d.call(this, ctx);
     const entry = resolveEntry(this);
     if (!entry) return draw2d.call(this, ctx);
+    if (entry.standalone) {
+      const oldFrame = this.curFrame;
+      this.curFrame = makeStandaloneFrame(oldFrame, entry);
+      try { return draw2d.call(this, ctx); }
+      finally { this.curFrame = oldFrame; }
+    }
     const old = this.curFrame.texture_img;
     this.curFrame.texture_img = entry.source || entry.img;
     try { return draw2d.call(this, ctx); }
@@ -407,19 +488,19 @@
     const stats = [];
     if (profile.speed !== 1) stats.push(`${profile.speed.toFixed(2)}× SPD`);
     if (profile.jump !== 1) stats.push(`${profile.jump.toFixed(2)}× JMP`);
-    label.textContent = stats.length ? `${profile.name} · ${stats.join(' · ')}` : profile.name;
+    label.textContent = (stats.length ? `${profile.name} · ${stats.join(' · ')}` : profile.name) + ' · by ndx';
     badge.appendChild(label);
     badge.style.borderColor = profile.badge || '#8dd0fa';
     badge.hidden = false;
   }
 
-  // Tiny silent watchdog: clamps illegal Jogador 46..60 IDs and recovers stuck timescale/control locks.
+  // Tiny silent watchdog: clamps illegal Jogador 46..69 IDs and recovers stuck timescale/control locks.
   function runWatchdog(runtime) {
     if (!runtime) return;
     const vars = runtime.all_global_vars;
     const getVar = n => Array.isArray(vars) ? vars.find(v => v && v.name === n) : null;
     const jog = getVar('Jogador');
-    if (jog && typeof jog.data === 'number' && jog.data >= 46 && jog.data <= 60) {
+    if (jog && typeof jog.data === 'number' && jog.data >= 46 && jog.data <= 69) {
       const modOrder = window.ZLInGameSelect?.MOD_ORDER;
       const modId = Array.isArray(modOrder) ? modOrder[jog.data - 46] : '';
       const mapped = modId ? PRESETS[modId]?.fighterId : 2;
@@ -496,6 +577,7 @@
     const runtime = window.cr_getC2Runtime?.();
     clearMap(cache, runtime?.glwrap);
     clearMap(facesetCache, runtime?.glwrap);
+    clearMap(previewCache, runtime?.glwrap);
     if (runtime) runtime.redraw = true;
   }
 
@@ -537,6 +619,7 @@
         profile: activeProfile,
         textures: [...cache.entries()].map(([name, e]) => ({ name, ready: e.ready, uploaded: !!e.texture, failed: e.failed })),
         facesetTextures: facesetCache.size,
+        previewTextures: previewCache.size,
         glLost
       };
     }
@@ -548,6 +631,7 @@
     glLost = true;
     for (const entry of cache.values()) entry.texture = null;
     for (const entry of facesetCache.values()) entry.texture = null;
+    for (const entry of previewCache.values()) entry.texture = null;
   });
   canvasEl?.addEventListener?.('webglcontextrestored', () => {
     glLost = false;
