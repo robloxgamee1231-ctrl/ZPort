@@ -108,8 +108,12 @@ class FanSpriteTests(unittest.TestCase):
             for pref in ('gogetassjblue_', 'vegettossjblue_'):
                 for kind in ('inimigo-sheet0.png', 'inimigo-sheet1.png', 'jogador-sheet0.png', 'jogador-sheet1.png', 'inimigo-sheet2.png'):
                     sample.save(images / f'{pref}{kind}')
-            # Remaining 10 modded fighters' base sheets
-            for pref in ('freeza_', 'cooler_', 'gokuui_', 'gokugt_', 'brolyz_', 'gokublackrose_', 'gohanbeast_', 'gokussj_', 'jiren_', 'miraitrunks_'):
+            # Remaining modded fighters' base sheets
+            for pref in (
+                'freeza_', 'cooler_', 'gokuui_', 'gokugt_', 'brolyz_',
+                'gokublackrose_', 'gohanbeast_', 'gokussj_', 'jiren_', 'miraitrunks_',
+                'vegetaegosuperior_', 'piccolo_', 'cell_', 'bardockssj_', 'janemba_', 'kidbuu_',
+            ):
                 sample.save(images / f'{pref}inimigo-sheet0.png')
             # Minimal select atlas
             atlas = Image.new('RGBA', (1024, 1024), (0, 0, 0, 0))
@@ -135,7 +139,7 @@ class FanSpriteTests(unittest.TestCase):
                 # Transparency preserved
                 self.assertEqual(out.getpixel((len(swatches) - 1, 0))[3], 0)
                 # Skin preserved exactly & dark outlines tinted cleanly (rich sel-out dark, never blown out!)
-                if mode not in ('purple', 'black-frieza', 'golden-cooler', 'void-jiren'):
+                if mode not in ('purple', 'black-frieza', 'golden-cooler', 'void-jiren', 'golden-frieza', 'orange-piccolo', 'cell-max', 'janemba-black', 'god-kid-buu'):
                     self.assertEqual(out.getpixel((0, 0)), swatches[0], f'{mod_id} altered skin')
                     ol = out.getpixel((1, 0))
                     self.assertEqual(ol[3], 255, f'{mod_id} outline alpha changed')
@@ -205,6 +209,42 @@ class FanSpriteTests(unittest.TestCase):
         j_out = TINT_FUNCS['void-jiren'](jiren_img)
         self.assertGreater(sum(j_out.getpixel((1, 1))[:3]) // 3, 180)
         self.assertLess(sum(j_out.getpixel((3, 1))[:3]) // 3, 85)
+
+        # Orange Piccolo: green Namekian skin turns golden-tangerine (R > G > B), purple gi stays royal violet.
+        pic_img = Image.new('RGBA', (4, 3))
+        p_row = [(98, 192, 64, 255), (98, 192, 64, 255), (116, 58, 178, 255), (116, 58, 178, 255)]
+        pic_img.putdata(p_row * 3)
+        p_out = TINT_FUNCS['orange-piccolo'](pic_img)
+        pskin = p_out.getpixel((1, 1))
+        self.assertGreater(pskin[0], pskin[1])
+        self.assertGreater(pskin[1], pskin[2])
+
+        # Cell Max: blue/purple armor carapace turns crimson-scarlet (R >> G), green legs stay lime-green (G > R).
+        cm_img = Image.new('RGBA', (4, 3))
+        cm_row = [(54, 92, 164, 255), (54, 92, 164, 255), (108, 196, 58, 255), (108, 196, 58, 255)]
+        cm_img.putdata(cm_row * 3)
+        cm_out = TINT_FUNCS['cell-max'](cm_img)
+        armor = cm_out.getpixel((1, 1))
+        self.assertGreater(armor[0], armor[1] + 50)
+        legs = cm_out.getpixel((3, 1))
+        self.assertGreater(legs[1], legs[0])
+
+        # Golden Frieza: white armor turns metallic gold, violet dome stays purple (B > R).
+        gf_img = Image.new('RGBA', (4, 3))
+        gf_row = [(238, 240, 246, 255), (238, 240, 246, 255), (165, 92, 210, 255), (165, 92, 210, 255)]
+        gf_img.putdata(gf_row * 3)
+        gf_out = TINT_FUNCS['golden-frieza'](gf_img)
+        self.assertGreater(gf_out.getpixel((1, 1))[0] - gf_out.getpixel((1, 1))[2], 80)
+        self.assertGreater(gf_out.getpixel((3, 1))[2], gf_out.getpixel((3, 1))[0])
+
+        # Black Janemba: purple armor turns dark gunmetal-slate, red demon skin stays scarlet (R >> B).
+        jb_img = Image.new('RGBA', (4, 3))
+        jb_row = [(138, 62, 186, 255), (138, 62, 186, 255), (204, 34, 44, 255), (204, 34, 44, 255)]
+        jb_img.putdata(jb_row * 3)
+        jb_out = TINT_FUNCS['janemba-black'](jb_img)
+        j_armor = jb_out.getpixel((1, 1))
+        self.assertLess(max(j_armor[:3]) - min(j_armor[:3]), 55)
+        self.assertGreater(jb_out.getpixel((3, 1))[0], jb_out.getpixel((3, 1))[2] + 80)
 
 if __name__ == '__main__':
     unittest.main()

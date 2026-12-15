@@ -105,9 +105,9 @@ assert.equal(window.ZLFanSkins.status().textures.length, 1);
 window.ZLFanSkins.set('original'); assert.equal(deleted, 1); assert.equal(window.ZLFanSkins.status().textures.length, 0);
 proto.drawGL.call(player, gl); assert.equal(observed.pop(), 'original-texture');
 
-// 2) Roster + 15 modded fighters all have baked sheets, fighterId, cutscenePrefixes, and NO hue-rotate t267Filter
+// 2) Roster + 24 modded fighters all have baked sheets, fighterId, cutscenePrefixes, and NO hue-rotate t267Filter
 assert.equal(window.ZLFanSkins.BASE_FIGHTERS.length, 45);
-assert.equal(Object.keys(window.ZLFanSkins.PRESETS).length, 15);
+assert.equal(Object.keys(window.ZLFanSkins.PRESETS).length, 24);
 for (const [id, preset] of Object.entries(window.ZLFanSkins.PRESETS)) {
   assert.match(preset.source, /^fan-sprites(\/[a-z0-9-]+)?$/, `Preset ${id} should use baked pixel-art sheets`);
   assert.ok(preset.fighterId >= 1 && preset.fighterId <= 45, `Missing fighterId for ${id}`);

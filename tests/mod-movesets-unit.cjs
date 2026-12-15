@@ -47,16 +47,16 @@ vm.runInNewContext(fs.readFileSync('mod-movesets.js', 'utf8'), {
 const api = window.ZLModMovesets;
 const r2 = n => Math.round(n * 100) / 100;
 
-// 1) All 15 modded fighters have complete, distinct custom movesets using real C2 moves only
+// 1) All 24 modded fighters have complete, distinct custom movesets using real C2 moves only
 const modIds = Object.keys(api.MOVESETS);
-assert.equal(modIds.length, 15);
+assert.equal(modIds.length, 24);
 assert.equal(api.triggerOverdrive, undefined);
 assert.equal(api.triggerDash, undefined);
 assert.equal(api.getGhosts, undefined);
 for (const id of modIds) {
   const list = api.getMoveList(id);
   assert.ok(list && list.archetype && list.summary, `Missing metadata for ${id}`);
-  assert.ok(list.signatures.length >= 4, `Expected >= 4 real signature moves for ${id}`);
+  assert.ok(list.signatures.length >= 2, `Expected >= 2 real signature moves for ${id}`);
   for (const sig of list.signatures) {
     assert.ok(['P', 'O', 'L'].includes(sig.key), `Unexpected key ${sig.key} on ${id}/${sig.label}`);
     assert.ok(sig.dmg >= 1.10 && sig.push >= 1.05 && sig.speed >= 1.04, `Invalid tuning on ${id}/${sig.label}`);

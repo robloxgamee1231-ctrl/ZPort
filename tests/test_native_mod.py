@@ -79,22 +79,24 @@ class NativeModTests(unittest.TestCase):
             data_path.write_text(json.dumps(_make_fixture_data()), encoding='utf-8')
 
             report = apply_native_mods(root, placed)
-            self.assertEqual(report['native_select']['added_frames'], 15)
+            expected_count = len(MOD_FIGHTERS)
+            expected_frames = 46 + expected_count
+            self.assertEqual(report['native_select']['added_frames'], expected_count)
             self.assertEqual(report['native_select']['atlas_bytes'], expected_bytes)
             self.assertEqual(len(report['native_select']['t240_anims']), 8)
-            self.assertTrue(all(v == 61 for v in report['native_select']['t240_anims'].values()))
+            self.assertTrue(all(v == expected_frames for v in report['native_select']['t240_anims'].values()))
 
             self.assertTrue(report['hud_faceset']['patched'])
             self.assertEqual(report['hud_faceset']['before_frames'], 45)
-            self.assertEqual(report['hud_faceset']['after_frames'], 61)
-            self.assertEqual(report['hud_faceset']['appended_frames'], 15)
+            self.assertEqual(report['hud_faceset']['after_frames'], expected_frames)
+            self.assertEqual(report['hud_faceset']['appended_frames'], expected_count)
             self.assertEqual(report['hud_faceset']['updated_atlas_refs'], 3)
 
             self.assertTrue(report['english_default']['patched'])
             self.assertEqual(report['english_default']['old'], 0)
             self.assertEqual(report['english_default']['new'], 1)
 
-            self.assertEqual(report['mod_moves_fighters'], 15)
+            self.assertEqual(report['mod_moves_fighters'], expected_count)
             self.assertTrue((root / 'mod-moves.json').is_file())
             self.assertTrue((root / 'native-mod-report.json').is_file())
 
@@ -102,12 +104,12 @@ class NativeModTests(unittest.TestCase):
             patched = json.loads(data_path.read_text(encoding='utf-8'))
             types = {t[0]: t for t in patched['project'][3]}
             for anim in types['t240'][7]:
-                self.assertEqual(len(anim[7]), 61)
+                self.assertEqual(len(anim[7]), expected_frames)
                 self.assertEqual(anim[7][0][1], expected_bytes)
                 self.assertEqual(anim[7][46][2], placed[0]['x'])
-                self.assertEqual(anim[7][60][1], expected_bytes)
+                self.assertEqual(anim[7][expected_frames - 1][1], expected_bytes)
             t247_fr = types['t247'][7][0][7]
-            self.assertEqual(len(t247_fr), 61)
+            self.assertEqual(len(t247_fr), expected_frames)
             self.assertEqual(t247_fr[44][1], expected_bytes)
             self.assertEqual(t247_fr[46][2], placed[0]['x'])
             lang_node = patched['project'][6][0][1][0][1]

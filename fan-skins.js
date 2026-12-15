@@ -131,6 +131,51 @@
       id: 'shadow-trunks', name: 'Shadow Trunks', baseLabel: 'Future Trunks',
       type: 't74', prefix: 'miraitrunks_', fighterId: 20, source: 'fan-sprites/shadow-trunks', speed: 1.28, jump: 1.14, badge: '#54e6ff',
       cutscenePrefixes: ['MiraiTrunks_', 'Trunks_']
+    },
+    'golden-frieza': {
+      id: 'golden-frieza', name: 'Golden Frieza', baseLabel: 'Frieza',
+      type: 't89', prefix: 'freeza_', fighterId: 35, source: 'fan-sprites/golden-frieza', speed: 1.26, jump: 1.12, badge: '#ffd63e',
+      cutscenePrefixes: ['Freeza_']
+    },
+    'ego-vegeta-ultra': {
+      id: 'ego-vegeta-ultra', name: 'Ego Vegeta Ultra', baseLabel: 'Vegeta Ultra Ego',
+      type: 't80', prefix: 'vegetaegosuperior_', fighterId: 34, source: 'fan-sprites/ego-vegeta-ultra', speed: 1.24, jump: 1.10, badge: '#cc58ff',
+      cutscenePrefixes: ['VegetaEgo_', 'Vegeta_']
+    },
+    'orange-piccolo': {
+      id: 'orange-piccolo', name: 'Orange Piccolo', baseLabel: 'Piccolo',
+      type: 't84', prefix: 'piccolo_', fighterId: 28, source: 'fan-sprites/orange-piccolo', speed: 1.14, jump: 1.08, badge: '#ff9824',
+      cutscenePrefixes: ['Piccolo_']
+    },
+    'cell-max': {
+      id: 'cell-max', name: 'Cell Max', baseLabel: 'Cell',
+      type: 't88', prefix: 'cell_', fighterId: 32, source: 'fan-sprites/cell-max', speed: 1.12, jump: 1.06, badge: '#ea3a30',
+      cutscenePrefixes: ['Cell_']
+    },
+    'masked-goku-black': {
+      id: 'masked-goku-black', name: 'Masked Goku Black', baseLabel: 'Goku Black Rosé',
+      type: 't73', prefix: 'gokublackrose_', fighterId: 19, source: 'fan-sprites/masked-goku-black', speed: 1.30, jump: 1.14, badge: '#ff4492',
+      cutscenePrefixes: ['GokuBlackRose_', 'GokuBlack_']
+    },
+    'true-mui-goku': {
+      id: 'true-mui-goku', name: 'True MUI Goku', baseLabel: 'Goku Ultra Instinct',
+      type: 't55', prefix: 'gokuui_', fighterId: 1, source: 'fan-sprites/true-mui-goku', speed: 1.38, jump: 1.18, badge: '#d6f2ff',
+      cutscenePrefixes: ['GokuUi_', 'GokuMUI_', 'GokuBlue_']
+    },
+    'ssj3-bardock': {
+      id: 'ssj3-bardock', name: 'SSJ3 Bardock', baseLabel: 'Bardock SSJ',
+      type: 't65', prefix: 'bardockssj_', fighterId: 14, source: 'fan-sprites/ssj3-bardock', speed: 1.24, jump: 1.12, badge: '#ffd63a',
+      cutscenePrefixes: ['BardockSSJ_', 'Bardock_']
+    },
+    'janemba-black': {
+      id: 'janemba-black', name: 'Black Janemba', baseLabel: 'Janemba',
+      type: 't78', prefix: 'janemba_', fighterId: 24, source: 'fan-sprites/janemba-black', speed: 1.26, jump: 1.16, badge: '#92c0e4',
+      cutscenePrefixes: ['Janemba_']
+    },
+    'god-kid-buu': {
+      id: 'god-kid-buu', name: 'God Kid Buu', baseLabel: 'Kid Buu',
+      type: 't87', prefix: 'kidbuu_', fighterId: 33, source: 'fan-sprites/god-kid-buu', speed: 1.34, jump: 1.18, badge: '#c6a8ff',
+      cutscenePrefixes: ['KidBuu_', 'Buu_']
     }
   };
 

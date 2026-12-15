@@ -262,6 +262,136 @@
         { key: 'P', match: 'Special_FatherSonGalickGun', label: 'Father-Son Galick Gun', type: 't74', dmg: 1.26, push: 1.28, speed: 1.12 },
         { key: 'O', match: 'Ultimate_SwordOfHope',      label: 'Shadow Sword of Hope', type: 't74', dmg: 1.30, push: 1.30, speed: 1.08 }
       ]
+    },
+    'golden-frieza': {
+      title: 'Golden Frieza',
+      archetype: 'Imperial Beam Tyrant',
+      summary: 'Relentless golden barrage with enhanced Death Beam/Saucer pressure, fast dash cancels, and Emperor Death Ball.',
+      speed: 1.26, jump: 1.12, gravity: 0.94,
+      airGravity: 0.88, dashSpeed: 1.18, beamBrace: 1.30,
+      beamDmg: 1.32, beamPush: 1.26, sphereDmg: 1.34, ultimateMult: 1.24, clashSpeed: 1.18,
+      comboScale: 0.030, comboCap: 0.40,
+      animProfile: { light: 1.20, medium: 1.16, heavy: 1.12, dash: 1.22, special: 1.20, ultimate: 1.10 },
+      signatures: [
+        { key: 'P', match: 'Special_DeathSlash',   label: 'Golden Death Slash',  type: 't89', dmg: 1.20, push: 1.18, speed: 1.22 },
+        { key: 'P', match: 'Special_DeathSaucer',  label: 'Emperor Death Saucer', type: 't89', dmg: 1.24, push: 1.22, speed: 1.18 },
+        { key: 'P', match: 'Special_NovaStrike',   label: 'Golden Nova Strike',  type: 't89', dmg: 1.24, push: 1.28, speed: 1.20 },
+        { key: 'O', match: 'Ultimate_DeathBall',   label: 'Golden Supernova',    type: 't89', dmg: 1.36, push: 1.34, speed: 1.08 }
+      ]
+    },
+    'ego-vegeta-ultra': {
+      title: 'Ego Vegeta Ultra',
+      archetype: 'Hakai Berserk Tank',
+      summary: 'Hits grow heavier every combo step — devastating close brawling and Destruction Galick finishers.',
+      speed: 1.24, jump: 1.10, gravity: 1.02,
+      airGravity: 0.94, dashSpeed: 1.14, beamBrace: 1.40,
+      beamDmg: 1.34, beamPush: 1.34, sphereDmg: 1.30, ultimateMult: 1.28, clashSpeed: 1.26,
+      comboScale: 0.038, comboCap: 0.50,
+      animProfile: { light: 1.16, medium: 1.18, heavy: 1.22, dash: 1.14, special: 1.16, ultimate: 1.08 },
+      signatures: [
+        { key: 'P', match: 'Special',  label: 'Hakai Barrage',      type: 't80', dmg: 1.26, push: 1.28, speed: 1.16 },
+        { key: 'O', match: 'Ultimate', label: 'Ego Final Flash',    type: 't80', dmg: 1.36, push: 1.38, speed: 1.08 }
+      ]
+    },
+    'orange-piccolo': {
+      title: 'Orange Piccolo',
+      archetype: 'Namekian Heavy Bruiser',
+      summary: 'Massive knockback armor stance with crushing heavy punches, steady air control, and giant beam payoffs.',
+      speed: 1.14, jump: 1.08, gravity: 1.06,
+      airGravity: 0.96, dashSpeed: 1.10, beamBrace: 1.48,
+      beamDmg: 1.30, beamPush: 1.42, sphereDmg: 1.28, ultimateMult: 1.26, clashSpeed: 1.24,
+      comboScale: 0.032, comboCap: 0.42,
+      animProfile: { light: 1.10, medium: 1.14, heavy: 1.20, dash: 1.10, special: 1.14, ultimate: 1.06 },
+      signatures: [
+        { key: 'P', match: 'Special',  label: 'Orange Special Beam', type: 't84', dmg: 1.28, push: 1.34, speed: 1.14 },
+        { key: 'O', match: 'Ultimate', label: 'Giant Orange Finisher', type: 't84', dmg: 1.34, push: 1.44, speed: 1.06 }
+      ]
+    },
+    'cell-max': {
+      title: 'Cell Max',
+      archetype: 'Bio-Colossus Juggernaut',
+      summary: 'Explosive area pressure, crushing heavy slams, and apocalyptic crimson-green energy ultimates.',
+      speed: 1.12, jump: 1.06, gravity: 1.10,
+      airGravity: 0.98, dashSpeed: 1.10, beamBrace: 1.50,
+      beamDmg: 1.38, beamPush: 1.46, sphereDmg: 1.42, ultimateMult: 1.32, clashSpeed: 1.26,
+      comboScale: 0.036, comboCap: 0.48,
+      animProfile: { light: 1.08, medium: 1.12, heavy: 1.22, dash: 1.08, special: 1.14, ultimate: 1.06 },
+      signatures: [
+        { key: 'P', match: 'Special',  label: 'Max Disaster Beam',  type: 't88', dmg: 1.30, push: 1.38, speed: 1.12 },
+        { key: 'O', match: 'Ultimate', label: 'Cell Max Supernova', type: 't88', dmg: 1.42, push: 1.48, speed: 1.06 }
+      ]
+    },
+    'masked-goku-black': {
+      title: 'Masked Goku Black',
+      archetype: 'Time-Breaker Executioner',
+      summary: 'Hyper-aggressive scythe slash speed with amplified dark Rosé beams and punishing vanish combos.',
+      speed: 1.30, jump: 1.14, gravity: 0.93,
+      airGravity: 0.86, dashSpeed: 1.22, beamBrace: 1.30,
+      beamDmg: 1.30, beamPush: 1.24, sphereDmg: 1.28, ultimateMult: 1.26, clashSpeed: 1.22,
+      comboScale: 0.034, comboCap: 0.44,
+      animProfile: { light: 1.24, medium: 1.20, heavy: 1.16, dash: 1.24, special: 1.20, ultimate: 1.10 },
+      signatures: [
+        { key: 'P', match: 'Special_GodSlicer',          label: 'Crimson God Slicer', type: 't73', dmg: 1.24, push: 1.22, speed: 1.24 },
+        { key: 'P', match: 'Special_BlackKamehameha',    label: 'Masked Rosé Beam',   type: 't73', dmg: 1.28, push: 1.26, speed: 1.18 },
+        { key: 'O', match: 'Ultimate_TheWorkOfAGod',     label: 'Time-Breaker Scythe', type: 't73', dmg: 1.36, push: 1.34, speed: 1.10 }
+      ]
+    },
+    'true-mui-goku': {
+      title: 'True MUI Goku',
+      archetype: 'Perfected Air Counter',
+      summary: 'Fastest movement & aerial float in the roster — razor-clean counter strings and diamond starlight ultimates.',
+      speed: 1.38, jump: 1.18, gravity: 0.88,
+      airGravity: 0.80, dashSpeed: 1.26, beamBrace: 1.26,
+      beamDmg: 1.28, beamPush: 1.24, sphereDmg: 1.24, ultimateMult: 1.26, clashSpeed: 1.26,
+      comboScale: 0.032, comboCap: 0.44,
+      animProfile: { light: 1.26, medium: 1.22, heavy: 1.18, dash: 1.26, special: 1.22, ultimate: 1.12 },
+      signatures: [
+        { key: 'P', match: 'Special_GodlyDisplay',     label: 'True Godly Display',  type: 't55', dmg: 1.26, push: 1.26, speed: 1.24 },
+        { key: 'P', match: 'Special_UnrestrainedWill', label: 'Starlight Counter',   type: 't55', dmg: 1.22, push: 1.20, speed: 1.26 },
+        { key: 'O', match: 'UltimateAttack2',          label: 'Avatar Finish',       type: 't55', dmg: 1.36, push: 1.34, speed: 1.12 }
+      ]
+    },
+    'ssj3-bardock': {
+      title: 'SSJ3 Bardock',
+      archetype: 'Rebel Rush Striker',
+      summary: 'Relentless Saiyan rushdown built for clash wins, fast dash pressure, and explosive Riot Javelin finishers.',
+      speed: 1.24, jump: 1.12, gravity: 0.98,
+      airGravity: 0.90, dashSpeed: 1.20, beamBrace: 1.32,
+      beamDmg: 1.26, beamPush: 1.28, sphereDmg: 1.26, ultimateMult: 1.24, clashSpeed: 1.24,
+      comboScale: 0.032, comboCap: 0.42,
+      animProfile: { light: 1.20, medium: 1.18, heavy: 1.18, dash: 1.22, special: 1.18, ultimate: 1.10 },
+      signatures: [
+        { key: 'P', match: 'Special',  label: 'SSJ3 Riot Javelin',  type: 't65', dmg: 1.24, push: 1.26, speed: 1.20 },
+        { key: 'O', match: 'Ultimate', label: 'Rebel Final Spirit', type: 't65', dmg: 1.34, push: 1.36, speed: 1.08 }
+      ]
+    },
+    'janemba-black': {
+      title: 'Black Janemba',
+      archetype: 'Dimensional Blade Assassin',
+      summary: 'Tricky floaty teleport rushdown with amplified dimensional sword slashes and hellfire spheres.',
+      speed: 1.26, jump: 1.16, gravity: 0.90,
+      airGravity: 0.82, dashSpeed: 1.24, beamBrace: 1.26,
+      beamDmg: 1.24, beamPush: 1.22, sphereDmg: 1.30, ultimateMult: 1.26, clashSpeed: 1.20,
+      comboScale: 0.032, comboCap: 0.44,
+      animProfile: { light: 1.22, medium: 1.20, heavy: 1.16, dash: 1.26, special: 1.20, ultimate: 1.10 },
+      signatures: [
+        { key: 'P', match: 'Special',  label: 'Dark Dimension Slash', type: 't78', dmg: 1.24, push: 1.22, speed: 1.24 },
+        { key: 'O', match: 'Ultimate', label: 'Hellgate Meteor',      type: 't78', dmg: 1.34, push: 1.32, speed: 1.10 }
+      ]
+    },
+    'god-kid-buu': {
+      title: 'God Kid Buu',
+      archetype: 'Cosmic Chaos Rushdown',
+      summary: 'Erratic ultra-fast air mobility paired with huge god-ki vanishing sphere pressure and nonstop combo speed.',
+      speed: 1.34, jump: 1.18, gravity: 0.88,
+      airGravity: 0.80, dashSpeed: 1.26, beamBrace: 1.22,
+      beamDmg: 1.26, beamPush: 1.22, sphereDmg: 1.38, ultimateMult: 1.28, clashSpeed: 1.22,
+      comboScale: 0.034, comboCap: 0.46,
+      animProfile: { light: 1.26, medium: 1.22, heavy: 1.16, dash: 1.26, special: 1.22, ultimate: 1.12 },
+      signatures: [
+        { key: 'P', match: 'Special',  label: 'Cosmic Planet Burst', type: 't87', dmg: 1.26, push: 1.24, speed: 1.22 },
+        { key: 'O', match: 'Ultimate', label: 'God Vanishing Ball',  type: 't87', dmg: 1.38, push: 1.36, speed: 1.10 }
+      ]
     }
   };
 
