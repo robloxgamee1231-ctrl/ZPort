@@ -6,20 +6,26 @@ const frames = Array.from({ length: 61 }, (_, i) => ({ frameIdx: i }));
 const page0 = [0, 6, 7, 36, 1, 45, 5, 40];
 const xs = [294.1, 365.1, 436.1, 507.1, 578.1, 648.1, 719.1, 790.1];
 const slots = xs.map((x, i) => ({
-  type: { name: 't240' },
+  type: { name: 't240', animations: [{ name: 'Default', frames }, { name: 'JogadorSelecionado', frames }] },
   x,
   y: 510,
   width: 68.9,
+  opacity: 1,
   visible: true,
   cur_frame: page0[i],
   curFrame: frames[page0[i]],
   cur_animation: { name: 'Default', frames },
-  set_bbox_changed() {}
+  set_bbox_changed() {},
+  update_bbox() { this.bbox = { left: this.x - 34, right: this.x + 34, top: this.y - 42, bottom: this.y + 42 }; },
+  contains_pt(px, py) { return Math.abs(px - this.x) <= 34 && Math.abs(py - this.y) <= 42; }
 }));
-const selectorBox = { x: 294.5, y: 509.6, width: 62.4, set_bbox_changed() {} };
+const selectorBox = { x: 294.5, y: 509.6, width: 62.4, visible: true, opacity: 1, set_bbox_changed() {} };
 const pageCtrl = { width: 622.2, instance_vars: [0, 0] };
-const p1Preview = { x: 235, cur_animation: { name: 'GokuUi' }, cur_frame: 0, curFrame: null };
-const p2Preview = { x: 848, cur_animation: { name: 'Piccolo' }, cur_frame: 0, curFrame: null };
+const readyBtn = { visible: false, opacity: 0 };
+const leftArrowInst = { x: 215, y: 513, update_bbox() { this.bbox = { left: 189, right: 241, top: 487, bottom: 539 }; }, contains_pt(px, py) { return Math.abs(px - 215) <= 28 && Math.abs(py - 513) <= 28; } };
+const rightArrowInst = { x: 871, y: 513, update_bbox() { this.bbox = { left: 845, right: 897, top: 487, bottom: 539 }; }, contains_pt(px, py) { return Math.abs(px - 871) <= 28 && Math.abs(py - 513) <= 28; } };
+const p1Preview = { x: 235, visible: true, opacity: 1, cur_animation: { name: 'GokuUi' }, cur_frame: 0, curFrame: null };
+const p2Preview = { x: 848, visible: true, opacity: 1, cur_animation: { name: 'Piccolo' }, cur_frame: 0, curFrame: null };
 const t236Anims = ['GokuUi', 'GogetaBlue', 'VegettoBlue', 'Freeza', 'Cooler', 'BrolyZ', 'GohanBeast', 'GokuSsj', 'GokuBlackRose', 'MiraiTrunks', 'Jiren', 'GokuGT']
   .map(name => ({ name, frames: [{ anim: name }] }));
 
@@ -30,13 +36,22 @@ Sprite.prototype.Instance.prototype.drawGL = function () { drawnFrames.push(this
 Sprite.prototype.Instance.prototype.draw = function () { drawnFrames.push(this.curFrame.frameIdx); };
 
 const runtime = {
-  running_layout: { name: 'Nova Selecao De Personagens' },
-  all_global_vars: [{ name: 'Jogador', data: 1 }],
+  running_layout: {
+    name: 'Nova Selecao De Personagens',
+    layers: [
+      {},
+      { canvasToLayer: (cx, cy, isX) => isX ? cx : cy }
+    ]
+  },
+  canvas: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 1084, height: 580 }) },
+  all_global_vars: [{ name: 'Jogador', data: 1 }, { name: 'BLOQUEAR_CONTROLES', data: 1 }],
   redraw: false,
   types_by_index: [
     { name: 't240', instances: slots },
+    { name: 't229', instances: [leftArrowInst, rightArrowInst] },
     { name: 't231', instances: [selectorBox] },
     { name: 't230', instances: [pageCtrl] },
+    { name: 't239', instances: [readyBtn] },
     { name: 't236', instances: [p1Preview, p2Preview], animations: t236Anims }
   ]
 };
@@ -110,6 +125,9 @@ assert.equal(runtime.all_global_vars[0].data, 2);
 assert.equal(p1Preview.cur_animation.name, 'GogetaBlue');
 assert.equal(p2Preview.cur_animation.name, 'Piccolo'); // P2 preview untouched
 assert.equal(selectorBox.x, xs[0]);
+assert.equal(slots[0].cur_animation.name, 'JogadorSelecionado');
+assert.equal(readyBtn.visible, true);
+assert.equal(runtime.all_global_vars[1].data, 0); // BLOQUEAR_CONTROLES unlocked
 
 // Click GOGITO again -> swaps to Vegito Blue (3)
 assert.equal(api.handlePoint(xs[0], 510), true);
@@ -172,4 +190,24 @@ assert.equal(pageCtrl.instance_vars[1], 5);
 assert.equal(slots[0].cur_frame, 34);
 assert.equal(slots[6].cur_frame, 46);
 
-console.log('Native t240 Character Select integration, frames 46..60, Page 5 empty slots, arrow paging, preview/cursor sync, Gogito A/B swap, and Jogador clamp checks passed');
+// 11) Matching pointerup / mouseup / click after clicking a modded slot are swallowed cleanly!
+let blocked = 0;
+const makeEvt = (type, clientX, clientY) => ({
+  type, clientX, clientY,
+  preventDefault() { blocked++; },
+  stopPropagation() {},
+  stopImmediatePropagation() {}
+});
+api.onPointerEvent(makeEvt('pointerdown', 871, 513)); // Page 5 -> MODS 1/2
+api.onPointerEvent(makeEvt('pointerup', 871, 513));
+api.onPointerEvent(makeEvt('mouseup', 871, 513));
+api.onPointerEvent(makeEvt('click', 871, 513));
+assert.equal(blocked, 4);
+
+// 12) Keyboard navigation on MODS 1/2 picks a fighter via ArrowRight + Enter
+api.handleKey('ArrowRight'); // moves slot 0 -> 1 (Lol)
+api.handleKey('Enter');
+assert.equal(selected, 'lol');
+assert.equal(runtime.all_global_vars[0].data, 3);
+
+console.log('Native t240 Character Select integration, frames 46..60, click/tap lifecycle swallow, JogadorSelecionado, ready button, keyboard paging, preview/cursor sync, Gogito A/B swap, and Jogador clamp checks passed');

@@ -14,6 +14,7 @@ on:
       - 'pc-controls.js'
       - 'browser.js'
       - 'fan-skins.js'
+      - 'mod-movesets.js'
       - 'in-game-select.js'
       - 'resolution.js'
       - 'assets/**'
@@ -46,6 +47,7 @@ jobs:
         run: |
           python tests/test_fan_sprites.py
           node tests/fan-skins-unit.cjs
+          node tests/mod-movesets-unit.cjs
           node tests/in-game-select-unit.cjs
           node tests/resolution-unit.cjs
       - name: Download verified source and build game
