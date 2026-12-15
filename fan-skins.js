@@ -23,6 +23,7 @@
   const LEGACY_ALIASES = {
     lol: 'f3-m1', ndx: 'f2-m1', gogito: 'f2-m1',
     'ue-vegito': 'f3-m1', 'ue-gogeta': 'f2-m2',
+    'mui-ego': 'f2-m2', 'mui-ego-gogeta': 'f2-m2', 'mui-ego-vegito': 'f3-m3',
     'black-frieza': 'f35-m1', 'golden-cooler': 'f41-m1',
     'shadow-ui-goku': 'f1-m2', 'ssj5-goku': 'f45-m1',
     'broly-ssj4-berserk': 'f9-m1', 'xeno-goku-black': 'f19-m1',
