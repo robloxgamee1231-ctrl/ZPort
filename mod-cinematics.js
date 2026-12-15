@@ -523,11 +523,18 @@
         if (ultFlag) ultFlag.data = 1;
       }
       playSound(info.cine.ultSound, 0.72);
+      const ultFxKey = info.cine.ultStyle === 'slash' ? 'ultSlash' : (info.cine.ultStyle === 'sphere' ? 'ultSphere' : 'ultBeam');
+      window.ZLModAudio?.play?.('ultCutin', { modId: info.id });
+      window.ZLModAudio?.play?.(ultFxKey, { modId: info.id });
+      window.ZLModAI?.recordUltimate?.();
     } else if (kind === 'intro') {
       introReadyAt = t + 1200;
       playSound(info.cine.introSound, 0.60);
     } else if (kind === 'victory') {
       playSound(info.cine.winSound, 0.70);
+      window.ZLModAudio?.play?.('victoryFanfare', { modId: info.id });
+    } else if (kind === 'burst') {
+      window.ZLModAudio?.play?.('burstWave', { modId: info.id });
     }
     if (!rafId && typeof requestAnimationFrame === 'function') rafId = requestAnimationFrame(loop);
     return true;

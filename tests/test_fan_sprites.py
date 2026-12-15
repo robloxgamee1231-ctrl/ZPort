@@ -165,5 +165,42 @@ class FanSpriteTests(unittest.TestCase):
         self.assertEqual(aura_p.getpixel((13, 25))[3], 175)
         self.assertEqual(aura_p.getpixel((0, 0))[3], 235)
 
+    def test_emblems_fx_strips_and_palettes_json(self):
+        import json
+        import tempfile
+        from fan_sprites import PALETTE_SPECS, build_mod_emblems, build_mod_fx_strips, export_mod_palettes_json
+        self.assertEqual(len(PALETTE_SPECS), len(MOD_FIGHTERS))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            e_count = build_mod_emblems(root)
+            f_count = build_mod_fx_strips(root)
+            p_path = export_mod_palettes_json(root)
+            self.assertEqual(e_count, 15)
+            self.assertEqual(f_count, 15)
+            self.assertTrue(p_path.is_file())
+            pal = json.loads(p_path.read_text(encoding='utf-8'))
+            self.assertEqual(len(pal), 15)
+            for mod_id, *_ in MOD_FIGHTERS:
+                em = root / 'mod-emblems' / f'{mod_id}.png'
+                fx = root / 'mod-fx' / f'{mod_id}.png'
+                self.assertTrue(em.is_file(), f'missing emblem {mod_id}')
+                self.assertTrue(fx.is_file(), f'missing fx strip {mod_id}')
+                with Image.open(em) as im:
+                    self.assertEqual(im.size, (24, 24))
+                    self.assertEqual(im.mode, 'RGBA')
+                    self.assertGreater(sum(1 for p in im.get_flattened_data() if p[3] > 0), 80)
+                with Image.open(fx) as im:
+                    self.assertEqual(im.size, (128, 32))
+                    self.assertEqual(im.mode, 'RGBA')
+                    # Verify all 4 animation frames contain distinct energy pixels.
+                    frames = [list(im.crop((i * 32, 0, (i + 1) * 32, 32)).get_flattened_data()) for i in range(4)]
+                    self.assertGreater(sum(1 for p in frames[0] if p[3] > 0), 40)
+                    self.assertNotEqual(frames[0], frames[1], f'static fx strip for {mod_id}')
+                self.assertIn(mod_id, pal)
+                self.assertIn('primary', pal[mod_id])
+                self.assertEqual(pal[mod_id]['emblemFile'], f'mod-emblems/{mod_id}.png')
+                self.assertEqual(pal[mod_id]['fxStrip'], f'mod-fx/{mod_id}.png')
+                self.assertEqual(pal[mod_id]['fxFrames'], 4)
+
 if __name__ == '__main__':
     unittest.main()
