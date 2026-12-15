@@ -1,20 +1,16 @@
-/* 100% native in-game Construct 2 renderer mod for Z Legends 3: NDX Overdrive (45x3 + 6 JUS Crossovers).
-   ZERO HTML/CSS/Canvas overlays! ZERO 2048x2048 main-thread freezes! ZERO brittle t240 cloning!
-   Pairs directly with build-time Construct 2 modding (fan_sprites.py + native_mod.py):
-     1. personagem_select_sprite-sheet0.png has ALL 135 DBZ form portraits (cells 46..180) AND
-        ALL 24 JUS crossover portraits (cells 181..204) baked directly into the real atlas!
+/* Pure 45x3 native in-game Construct 2 renderer mod for Modded Legends 3 — NDX Overdrive Edition.
+   ZERO crossovers! ZERO HTML/CSS/Canvas overlays! ZERO 2048x2048 main-thread freezes!
+   Pairs directly with build-time Construct 2 source mods (fan_sprites.py + native_mod.py):
+     1. personagem_select_sprite-sheet0.png has ALL 135 modded DBZ portraits baked into cells 46..180
+        (including custom pixel-art busts for True MUI Goku, GOGITO Fusion, UE Vegito, Gohan Beast Max,
+        and Black Frieza, plus 4-zone Hair/Gi/Trim/Skin real-art remaps for all other 130 forms!).
      2. t240 borrows cur_animation.frames[atlasFrame] during draw (keeps t240.cur_frame = 1..45 so C2's
         click event NEVER assigns illegal Jogador >= 46!).
-     3. t247 (Battle HUD faceset) switches directly to native atlas frame atlasFrame - 1 (45..203)!
-     4. t236 (Character Select preview) plays real build-time data.js animations for all 45 DBZ fighters
-        + 6 brand-new 8-frame JUS idle animations (Naruto, Genos, Saitama, Ichigo, Sasuke, Gojo)!
-     5. Battle fighter sprites (t55..t99) transform ONLY the active frame sub-rect (40x60 = 0.08ms,
+     3. t247 (Battle HUD faceset) switches directly to native atlas frame atlasFrame - 1 (45..179)!
+     4. Battle fighter sprites (t55..t99) transform ONLY the active frame sub-rect (40x60 = 0.08ms,
         1,700x faster than transforming full 2048x2048 sheets!) with 4-zone Hair/Gi/Trim/Skin LUTs.
-     6. JUS crossovers in battle render animated 12-frame pixel-art action poses (idle/walk/jump/fall/
-        attack1/attack2/special/ultimate/guard/hurt) from images/crossover_fighters-sheet0.png with
-        exact aspect-ratio preservation & foot-lock (zero squishing, zero hitbox edits!).
-     7. Ultimate/Intro/Victory cutscenes (t267) sub-rect transform cleanly via ZLPixelFX.
-     8. Native C2 Text nameplate swap (displays modded form / crossover name in the game's own font!). */
+     5. Ultimate/Intro/Victory cutscenes (t267) sub-rect transform cleanly via ZLPixelFX.
+     6. Native C2 Text nameplate swap (displays modded form name in the game's own font!). */
 (() => {
   'use strict';
 
@@ -22,7 +18,6 @@
   const SELECT_LAYOUT = 'Nova Selecao De Personagens';
   const MAX_SHEET_CACHE = 96;
   const MAX_CUTIN_CACHE = 24;
-  const MAX_XO_CACHE = 48;
   const FX_FILE_RE = /(aura|energia|carreg|kamehameha|galick|finalflash|bigbang|esfera|explos|impact|slash|espada|blade|raio|lightn|effect|brilho)/i;
 
   const LEGACY_ALIASES = {
@@ -97,13 +92,6 @@
   let paletteMap = {};
   const PRESETS = {};
 
-  let jusManifest = null;
-  let jusPromise = null;
-  let jusById = new Map();
-  let jusSheetImg = null;
-  let jusSheetReady = false;
-  let jusSheetLoading = false;
-
   let selected = 'original';
   let activeProfile = null;
   let glLost = false;
@@ -112,7 +100,6 @@
   const sheetCache = new Map();
   const cutinCache = new Map();
   const facesetCache = new Map();
-  const xoCache = new Map();
   const savedBehaviors = [];
   const savedTexts = new WeakMap();
 
@@ -146,9 +133,7 @@
     rosterData = data;
     paletteMap = data.palettes || {};
     rosterByFighterId = new Map();
-    for (const k of Object.keys(PRESETS)) {
-      if (!k.startsWith('xo-')) delete PRESETS[k];
-    }
+    for (const k of Object.keys(PRESETS)) delete PRESETS[k];
     for (const f of data.fighters) {
       const meta = baseById.get(f.fighterId);
       const mergedCutscenes = Array.from(new Set([...(f.cutscenePrefixes || []), ...(meta?.cutscenePrefixes || [])]));
@@ -191,57 +176,6 @@
     return true;
   }
 
-  function registerJusManifest(data) {
-    if (!data || !Array.isArray(data.fighters)) return false;
-    jusManifest = data;
-    jusById = new Map();
-    for (const k of Object.keys(PRESETS)) {
-      if (k.startsWith('xo-')) delete PRESETS[k];
-    }
-    for (const cf of data.fighters) {
-      jusById.set(cf.id, cf);
-      const baseMeta = baseById.get(cf.hostFighterId);
-      for (const fm of (cf.forms || [])) {
-        PRESETS[fm.id] = {
-          id: fm.id,
-          crossoverId: cf.id,
-          name: fm.name,
-          ultName: fm.ultName,
-          moveLabels: fm.moveLabels || null,
-          baseLabel: baseMeta?.label || cf.name,
-          baseHair: cf.baseHair || 'black',
-          archetype: cf.archetype,
-          type: cf.hostType,
-          types: [cf.hostType],
-          prefix: baseMeta?.prefix || '',
-          prefixes: baseMeta ? [baseMeta.prefix] : [],
-          previewAnim: cf.previewAnim || cf.name,
-          fighterId: cf.hostFighterId,
-          fighterIds: [cf.hostFighterId],
-          formIdx: Number(fm.formIdx || 0),
-          atlasFrame: Number(fm.atlasFrame || 0),
-          hudFrame: Number(fm.atlasFrame ? fm.atlasFrame - 1 : 0),
-          t414Frame: Number(fm.t414Frame || 0),
-          paletteMode: fm.paletteMode || '',
-          fx: fm.fx || 'sparks',
-          aura1: fm.aura1 || null,
-          aura2: fm.aura2 || null,
-          speed: fm.speed || 1.15,
-          jump: fm.jump || 1.1,
-          beamDmg: fm.beamDmg || 1.2,
-          ultMult: fm.ultMult || 1.4,
-          badge: fm.accent || '#6ef2ff',
-          cutscenePrefixes: baseMeta?.cutscenePrefixes || [],
-          source: 'jus-crossover',
-        };
-      }
-    }
-    if (typeof window.dispatchEvent === 'function' && typeof Event === 'function') {
-      try { window.dispatchEvent(new Event('zl-roster-ready')); } catch (_) {}
-    }
-    return true;
-  }
-
   function loadRoster() {
     if (rosterPromise) return rosterPromise;
     if (typeof fetch !== 'function') return Promise.resolve(null);
@@ -250,32 +184,6 @@
       .then(json => { if (json) registerRoster(json); return json; })
       .catch(() => null);
     return rosterPromise;
-  }
-
-  function loadJusManifest() {
-    if (jusPromise) return jusPromise;
-    if (typeof fetch !== 'function') return Promise.resolve(null);
-    jusPromise = fetch(cacheBust('assets/jus/manifest.json'))
-      .then(r => (r.ok ? r.json() : null))
-      .then(json => { if (json) registerJusManifest(json); return json; })
-      .catch(() => null);
-    return jusPromise;
-  }
-
-  function ensureJusSheet(runtime) {
-    if (jusSheetReady && jusSheetImg) return jusSheetImg;
-    if (jusSheetLoading || !jusManifest?.fighterSheet || typeof Image !== 'function') return null;
-    jusSheetLoading = true;
-    const img = new Image();
-    img.onload = () => {
-      jusSheetImg = img;
-      jusSheetReady = true;
-      jusSheetLoading = false;
-      if (runtime) runtime.redraw = true;
-    };
-    img.onerror = () => { jusSheetLoading = false; };
-    img.src = cacheBust(jusManifest.fighterSheet);
-    return null;
   }
 
   function getFormsForFighter(fighterId) {
@@ -309,15 +217,10 @@
       ? raw.fighterIds.map(Number)
       : [Number(raw.fighterId || base?.fighterId || 0)];
     const atlasFrame = Number(raw.atlasFrame || 0);
-    const src = raw.source === 'jus-crossover'
-      ? 'jus-crossover'
-      : (raw.source === 'pixel-fx' ? 'pixel-fx' : 'filter');
     return {
       id: String(raw.id || 'custom').slice(0, 64),
-      crossoverId: raw.crossoverId ? String(raw.crossoverId) : '',
       name: String(raw.name || base?.label || 'Modded Fighter').slice(0, 40),
       ultName: raw.ultName ? String(raw.ultName) : 'OVERDRIVE FINALE',
-      moveLabels: Array.isArray(raw.moveLabels) ? raw.moveLabels.map(String) : null,
       archetype: raw.archetype ? String(raw.archetype) : '',
       baseLabel: raw.baseLabel ? String(raw.baseLabel) : (base?.label || ''),
       baseHair: raw.baseHair ? String(raw.baseHair) : (rosterByFighterId.get(fighterIds[0] || 0)?.baseHair || 'black'),
@@ -328,9 +231,8 @@
       formIdx: Number(raw.formIdx || 0),
       atlasFrame,
       hudFrame: Number(raw.hudFrame || (atlasFrame ? atlasFrame - 1 : 0)),
-      t414Frame: Number(raw.t414Frame || 0),
       paletteMode: raw.paletteMode ? String(raw.paletteMode) : '',
-      source: src,
+      source: raw.source === 'pixel-fx' ? 'pixel-fx' : 'filter',
       cutscenePrefixes: Array.isArray(raw.cutscenePrefixes) && raw.cutscenePrefixes.length
         ? raw.cutscenePrefixes.map(String)
         : (base?.cutscenePrefixes || []),
@@ -403,7 +305,6 @@
     clearMap(sheetCache, runtime?.glwrap);
     clearMap(cutinCache, runtime?.glwrap);
     clearMap(facesetCache, runtime?.glwrap);
-    clearMap(xoCache, runtime?.glwrap);
     if (runtime) runtime.redraw = true;
   }
 
@@ -424,7 +325,7 @@
   }
 
   function isPlayerAuraOrEffect(instance, profile) {
-    if (!profile || (!profile.formIdx && !profile.crossoverId) || instance?.runtime?.running_layout?.name !== BATTLE_LAYOUT) return false;
+    if (!profile || !profile.formIdx || instance?.runtime?.running_layout?.name !== BATTLE_LAYOUT) return false;
     if (instance._zlModOwner && instance._zlModOwner === profile.id) return true;
     const texFile = instance?.curFrame?.texture_file || '';
     const animName = instance?.cur_animation?.name || '';
@@ -440,7 +341,7 @@
       return window.ZLPixelFX.transformEnergyImage(img, profile.aura1, profile.aura2);
     }
     const pal = profile.paletteMode ? paletteMap[profile.paletteMode] : null;
-    if ((profile.source === 'pixel-fx' || profile.source === 'jus-crossover') && pal && window.ZLPixelFX) {
+    if (profile.source === 'pixel-fx' && pal && window.ZLPixelFX) {
       if (sw > 0 && sh > 0 && window.ZLPixelFX.transformSubRect) {
         return window.ZLPixelFX.transformSubRect(img, pal, sx, sy, sw, sh, {
           isCutscene: !!isCutscene,
@@ -457,69 +358,6 @@
     return paintCustomFilter(img, profile, sx, sy, sw, sh);
   }
 
-  // Pick live animated JUS crossover action frame matching the host fighter's current animation state!
-  function pickCrossoverFrameName(animName) {
-    const low = String(animName || '').toLowerCase();
-    const now = Date.now();
-    if (/(ultimate|dramatic|destruct|supernova|finalflash|bigbang|spiritbomb)/.test(low)) return 'ultimate';
-    if (/(special|kamehameha|galick|masenko|makanko|rasen|beam|charge|carreg|aura|kaioken)/.test(low)) return 'special';
-    if (/(heavy|forte|smash|slam|slash|sword|blade|scythe|kick|chute|pt2|final)/.test(low)) return 'attack2';
-    if (/(attack|light|combo|punch|soco|jab|rush)/.test(low)) return 'attack1';
-    if (/(guard|block|defen|parry|shield)/.test(low)) return 'guard';
-    if (/(hit|hurt|damag|dano|knock|stun|fall_hit|derrot|ko)/.test(low)) return 'hurt';
-    if (/(jump|pulo|rising|up)/.test(low)) return 'jump';
-    if (/(fall|queda|desc|down)/.test(low)) return 'fall';
-    if (/(walk|run|move|dash|andar|correr)/.test(low)) return (Math.floor(now / 130) % 2 === 0) ? 'walk0' : 'walk1';
-    return (Math.floor(now / 260) % 2 === 0) ? 'idle0' : 'idle1';
-  }
-
-  function getCrossoverBattleEntry(instance) {
-    const profile = activeProfile;
-    if (!profile || !profile.crossoverId || !jusManifest) return null;
-    if (instance?.runtime?.running_layout?.name !== BATTLE_LAYOUT) return null;
-    if (!matchesType(profile, instance?.type?.name)) return null;
-    const frameRects = jusManifest.fighterFrames?.[profile.crossoverId];
-    if (!frameRects) return null;
-    const img = ensureJusSheet(instance.runtime);
-    if (!img || !(img.naturalWidth || img.width)) return null;
-
-    const fname = pickCrossoverFrameName(instance?.cur_animation?.name || '');
-    const rect = frameRects[fname] || frameRects.idle0;
-    if (!rect) return null;
-    const [sx, sy, sw, sh] = rect;
-    const key = `xo:${profile.id}:${fname}`;
-    let entry = xoCache.get(key);
-    if (entry?.ready) return entry;
-
-    evictOldest(xoCache, MAX_XO_CACHE, instance?.runtime?.glwrap);
-    let out = null;
-    const pal = (profile.formIdx > 0 && profile.paletteMode) ? paletteMap[profile.paletteMode] : null;
-    if (pal && window.ZLPixelFX?.transformSubRect) {
-      out = window.ZLPixelFX.transformSubRect(img, pal, sx, sy, sw, sh, {
-        isCutscene: false,
-        isPortrait: false,
-        baseHair: profile.baseHair || 'black',
-      });
-    } else if (typeof document !== 'undefined' && document.createElement) {
-      try {
-        const c = document.createElement('canvas');
-        c.width = sw; c.height = sh;
-        const ctx = c.getContext('2d');
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
-        out = c;
-      } catch (_) { out = null; }
-    }
-    if (!out) return null;
-    entry = {
-      img, source: out, ready: true, texture: null, failed: false,
-      standalone: true, pixelSharp: true, width: sw, height: sh,
-      isCrossoverBody: true, hotspotX: 0.5, hotspotY: 0.95,
-    };
-    xoCache.set(key, entry);
-    return entry;
-  }
-
   function getModdedSheetEntry(instance) {
     const profile = activeProfile;
     const frame = instance?.curFrame;
@@ -527,18 +365,13 @@
     const layout = instance?.runtime?.running_layout?.name;
     const tname = instance?.type?.name;
 
-    const isBattleFighter = layout === BATTLE_LAYOUT && !profile.crossoverId &&
+    const isBattleFighter = layout === BATTLE_LAYOUT &&
       matchesType(profile, tname) && matchesPrefixFile(profile, frame.texture_file);
     const isPlayerFx = !isBattleFighter && isPlayerAuraOrEffect(instance, profile);
     let isSelectPreview = false;
     if (layout === SELECT_LAYOUT && tname === 't236' && (typeof instance.x !== 'number' || instance.x < 542)) {
       const animName = instance?.cur_animation?.name || '';
-      if (profile.crossoverId) {
-        // JUS crossover base preview comes straight from build-time data.js; remap only forms 1..3!
-        isSelectPreview = profile.formIdx > 0 && animName.toLowerCase() === String(profile.previewAnim || '').toLowerCase();
-      } else if (profile.formIdx > 0 || profile.source === 'filter') {
-        isSelectPreview = !profile.previewAnim || !animName || animName.toLowerCase() === profile.previewAnim.toLowerCase();
-      }
+      isSelectPreview = !profile.previewAnim || !animName || animName.toLowerCase() === profile.previewAnim.toLowerCase();
     }
     if (!isBattleFighter && !isPlayerFx && !isSelectPreview) return null;
 
@@ -598,7 +431,7 @@
 
     evictOldest(cutinCache, MAX_CUTIN_CACHE, instance?.runtime?.glwrap);
     const pal = paletteMap[profile.paletteMode];
-    const out = ((profile.source === 'pixel-fx' || profile.source === 'jus-crossover') && pal && window.ZLPixelFX)
+    const out = (profile.source === 'pixel-fx' && pal && window.ZLPixelFX)
       ? window.ZLPixelFX.transformSubRect(srcImg, pal, sx, sy, sw, sh, {
         isCutscene: true, isPortrait: false, baseHair: profile.baseHair || 'black',
       })
@@ -612,14 +445,13 @@
     return entry;
   }
 
-  // Build-time atlas portrait borrowing: ZERO extra textures, ZERO async loads, ZERO Jogador>=46 corruption!
   function getBorrowedAtlasPortrait(instance) {
     const profile = activeProfile;
-    if (!profile || (!profile.formIdx && !profile.crossoverId)) return null;
+    if (!profile || !profile.formIdx) return null;
     const tname = instance?.type?.name;
     const layout = instance?.runtime?.running_layout?.name;
     const cf = instance?.cur_frame;
-    const isSelectSlot = layout === SELECT_LAYOUT && tname === 't240' && !profile.crossoverId && profile.fighterIds.includes(cf);
+    const isSelectSlot = layout === SELECT_LAYOUT && tname === 't240' && profile.fighterIds.includes(cf);
     const isHudFaceset = layout === BATTLE_LAYOUT && tname === 't247' &&
       (typeof instance.x !== 'number' || instance.x < 542) &&
       (profile.fighterIds.some(fid => fid > 0 && cf === fid - 1) || (profile.hudFrame > 0 && cf === profile.hudFrame));
@@ -630,8 +462,6 @@
     if (targetIdx > 0 && Array.isArray(animFrames) && animFrames[targetIdx]) {
       return { borrowFrame: animFrames[targetIdx] };
     }
-    // Graceful fallback if atlas frame isn't patched yet (e.g., standalone unit test mock).
-    if (!profile.formIdx || profile.crossoverId) return null;
     let entry = facesetCache.get(profile.id);
     if (entry?.failed) return null;
     if (!entry && typeof Image === 'function') {
@@ -651,8 +481,7 @@
   }
 
   function resolveEntry(instance) {
-    return getCrossoverBattleEntry(instance) ||
-      getModdedSheetEntry(instance) ||
+    return getModdedSheetEntry(instance) ||
       getModdedCutsceneEntry(instance) ||
       getBorrowedAtlasPortrait(instance);
   }
@@ -663,8 +492,6 @@
       spritesheeted: false,
       offx: 0,
       offy: 0,
-      hotspotX: entry.hotspotX !== undefined ? entry.hotspotX : oldFrame.hotspotX,
-      hotspotY: entry.hotspotY !== undefined ? entry.hotspotY : oldFrame.hotspotY,
       sheetTex: { left: 0, top: 0, right: 1, bottom: 1 },
       webGL_texture: entry.texture || null,
       width: entry.width || (src && (src.naturalWidth || src.width)) || oldFrame.width || 64,
@@ -678,7 +505,6 @@
     if (glLost || !glw || !this?.curFrame || !this?.runtime) return drawGL.call(this, glw);
     const entry = resolveEntry(this);
     if (!entry) return drawGL.call(this, glw);
-    // Zero-upload native atlas frame swap for t240 / t247!
     if (entry.borrowFrame) {
       const oldFrame = this.curFrame;
       this.curFrame = entry.borrowFrame;
@@ -687,8 +513,7 @@
     }
     if (!entry.texture) {
       try {
-        const useLinear = entry.pixelSharp ? false : this.runtime.linearSampling;
-        entry.texture = glw.loadTexture(entry.source || entry.img, false, useLinear, this.curFrame.pixelformat);
+        entry.texture = glw.loadTexture(entry.source || entry.img, false, this.runtime.linearSampling, this.curFrame.pixelformat);
       } catch (err) {
         entry.failed = true;
         console.warn('Mod sprite WebGL upload failed, using base texture:', err);
@@ -698,20 +523,12 @@
     }
     const oldTex = this.curWebGLTexture;
     const oldFrame = this.curFrame;
-    const oldW = this.width, oldH = this.height;
     this.curWebGLTexture = entry.texture;
     if (entry.standalone) this.curFrame = makeStandaloneFrame(oldFrame, entry);
-    if (entry.isCrossoverBody && entry.width > 0 && entry.height > 0) {
-      const signX = oldW < 0 ? -1 : 1;
-      const targetH = Math.max(58, Math.abs(oldH) || 60);
-      this.height = targetH;
-      this.width = targetH * (entry.width / entry.height) * signX;
-    }
     try { return drawGL.call(this, glw); }
     finally {
       this.curWebGLTexture = oldTex;
       if (entry.standalone) this.curFrame = oldFrame;
-      if (entry.isCrossoverBody) { this.width = oldW; this.height = oldH; }
     }
   };
 
@@ -727,19 +544,9 @@
     }
     if (entry.standalone) {
       const oldFrame = this.curFrame;
-      const oldW = this.width, oldH = this.height;
       this.curFrame = makeStandaloneFrame(oldFrame, entry);
-      if (entry.isCrossoverBody && entry.width > 0 && entry.height > 0) {
-        const signX = oldW < 0 ? -1 : 1;
-        const targetH = Math.max(58, Math.abs(oldH) || 60);
-        this.height = targetH;
-        this.width = targetH * (entry.width / entry.height) * signX;
-      }
       try { return draw2d.call(this, ctx); }
-      finally {
-        this.curFrame = oldFrame;
-        if (entry.isCrossoverBody) { this.width = oldW; this.height = oldH; }
-      }
+      finally { this.curFrame = oldFrame; }
     }
     const old = this.curFrame.texture_img;
     this.curFrame.texture_img = entry.source || entry.img;
@@ -757,14 +564,13 @@
     }
   }
 
-  // Safely switch native t247 HUD faceset frame inside Construct 2 (no C2 event reads t247.AnimationFrame!).
   function syncNativeHudFaceset(runtime, profile) {
     if (!runtime || runtime.running_layout?.name !== BATTLE_LAYOUT) return;
     const t247 = runtime.types_by_index?.find(t => t && t.name === 't247');
     if (!t247 || !Array.isArray(t247.instances)) return;
     for (const inst of t247.instances) {
       if (!inst || (typeof inst.x === 'number' && inst.x >= 542)) continue;
-      if (!profile || (!profile.formIdx && !profile.crossoverId) || !profile.hudFrame) continue;
+      if (!profile || !profile.formIdx || !profile.hudFrame) continue;
       const frames = inst.cur_animation?.frames;
       if (!Array.isArray(frames) || !frames[profile.hudFrame]) continue;
       if (inst.cur_frame !== profile.hudFrame && (inst.cur_frame === profile.fighterId - 1 || inst.cur_frame >= 45)) {
@@ -787,7 +593,7 @@
         if (!inst || typeof inst.text !== 'string') continue;
         if (!savedTexts.has(inst)) savedTexts.set(inst, inst.text);
         const orig = savedTexts.get(inst);
-        if (!profile || (!profile.formIdx && !profile.crossoverId)) {
+        if (!profile || !profile.formIdx) {
           if (inst.text !== orig) { inst.text = orig; inst.text_changed = true; runtime.redraw = true; }
           continue;
         }
@@ -850,7 +656,6 @@
 
   function applySelection(nextId, profile) {
     const changed = selected !== nextId || activeProfile?.type !== profile?.type ||
-      activeProfile?.crossoverId !== profile?.crossoverId ||
       activeProfile?.formIdx !== profile?.formIdx || activeProfile?.paletteMode !== profile?.paletteMode ||
       activeProfile?.hue !== profile?.hue || activeProfile?.sat !== profile?.sat ||
       activeProfile?.bright !== profile?.bright || activeProfile?.name !== profile?.name;
@@ -869,24 +674,9 @@
     PRESETS,
     registerRoster,
     loadRoster,
-    registerJusManifest,
-    loadJusManifest,
     getRoster: () => rosterData,
-    getJusManifest: () => jusManifest,
-    getJusFighters: () => (jusManifest?.fighters || []),
     findPlayerInst,
     getFormsForFighter,
-    setCrossover(crossoverId, formIdx) {
-      const cf = jusById.get(String(crossoverId));
-      if (!cf) return applySelection('original', null);
-      const idx = Math.max(0, Math.min((cf.forms?.length || 1) - 1, Number(formIdx || 0)));
-      const key = `xo-${cf.id}-m${idx}`;
-      const preset = PRESETS[key];
-      if (!preset) return applySelection('original', null);
-      const runtime = window.cr_getC2Runtime?.();
-      if (runtime) ensureJusSheet(runtime);
-      return applySelection(key, normalizeProfile(preset));
-    },
     setForm(fighterId, formIdx) {
       const fid = Number(fighterId);
       const idx = Number(formIdx);
@@ -902,7 +692,6 @@
       const mapped = LEGACY_ALIASES[name] || name;
       const preset = PRESETS[mapped];
       if (!preset) return applySelection('original', null);
-      if (preset.crossoverId) ensureJusSheet(window.cr_getC2Runtime?.());
       return applySelection(preset.id, normalizeProfile(preset));
     },
     setProfile(raw) {
@@ -911,7 +700,6 @@
       return applySelection(profile.id, profile);
     },
     matchesCutsceneAnim(animName) { return matchesCutsceneAnim(activeProfile, animName); },
-    pickCrossoverFrameName,
     clearTextures,
     runWatchdog,
     status() {
@@ -921,14 +709,12 @@
         textures: [...sheetCache.entries()].map(([name, e]) => ({ name, ready: e.ready, uploaded: !!e.texture, failed: e.failed })),
         cutinTextures: cutinCache.size,
         facesetTextures: facesetCache.size,
-        xoTextures: xoCache.size,
         glLost,
       };
     },
   };
 
   loadRoster();
-  loadJusManifest();
   if (typeof setInterval === 'function') setInterval(() => { try { applyStatsAndNameplate(); } catch (_) {} }, 250);
   const canvasEl = document.getElementById('c2canvas');
   canvasEl?.addEventListener?.('webglcontextlost', () => {
@@ -936,7 +722,6 @@
     for (const entry of sheetCache.values()) entry.texture = null;
     for (const entry of cutinCache.values()) entry.texture = null;
     for (const entry of facesetCache.values()) entry.texture = null;
-    for (const entry of xoCache.values()) entry.texture = null;
   });
   canvasEl?.addEventListener?.('webglcontextrestored', () => {
     glLost = false;

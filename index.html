@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Z Legends 3 — Made &amp; ported by ndx</title>
+<title>Modded Legends 3 — Made &amp; ported by ndx</title>
 <style>
 :root{color-scheme:dark;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#080d18;color:#eef4ff}
 *{box-sizing:border-box}body{margin:0;min-height:100vh}main{display:flex;min-height:100vh;gap:0;position:relative}.game{flex:1;min-width:0;height:100vh;min-height:420px;background:#000;display:flex;align-items:stretch;position:relative}.game iframe{border:0;width:100%;height:100%;background:#000}
@@ -12,9 +12,9 @@ main.panel-collapsed aside{display:none}
 details.creator{margin-top:10px;border:1px solid #314863;border-radius:8px;padding:8px 10px;background:rgba(15,27,44,.65)}details.creator summary{cursor:pointer;font-size:12px;font-weight:700;color:#b8e0fb;list-style:none}details.creator summary::-webkit-details-marker{display:none}.swatch{height:10px;border-radius:999px;margin-top:6px;border:1px solid rgba(255,255,255,.25);background:linear-gradient(90deg,#3b82f6,#a855f7)}
 @media(max-width:760px){main{display:block;min-height:100vh}.game{height:60vh;min-height:280px}.game iframe{height:100%;min-height:0}aside{width:100%;max-height:none;border-left:0;border-top:1px solid #283b53;box-shadow:none}.section{max-width:500px}.tip{margin-top:0}.panel-toggle{display:none}.aside-head{padding-right:0}}
 </style></head><body><main id="layout">
-<div class="game"><iframe id="game" src="game.html" title="Z Legends 3 game" allow="fullscreen; autoplay" allowfullscreen></iframe></div>
+<div class="game"><iframe id="game" src="game.html" title="Modded Legends 3 game" allow="fullscreen; autoplay" allowfullscreen></iframe></div>
 <button type="button" id="panel-toggle" class="panel-toggle" aria-expanded="true" aria-controls="controls-panel">Hide panel</button>
-<aside id="controls-panel" aria-label="PC controls"><header class="aside-head"><div class="brand">Z LEGENDS 3</div><h1>PC controls</h1><div class="credits">Made and ported by ndx · Mods made by ndx</div><p>Click the game to focus it. Use your mouse or touchpad for menus.</p></header>
+<aside id="controls-panel" aria-label="PC controls"><header class="aside-head"><div class="brand">MODDED LEGENDS 3</div><h1>PC controls</h1><div class="credits">Made and ported by ndx · Mods made by ndx</div><p>Click the game to focus it. Use your mouse or touchpad for menus.</p></header>
 <section class="section"><h2>Display quality</h2>
 <label for="resolution" class="status">Game render resolution</label>
 <select id="resolution"><option value="hd">1080p+ HD (recommended)</option><option value="uhd">1440p / 4K ultra</option><option value="auto">Auto (screen native)</option><option value="balanced">Performance (lower load)</option></select>
@@ -43,17 +43,16 @@ details.creator{margin-top:10px;border:1px solid #314863;border-radius:8px;paddi
 <label class="toggle"><input type="checkbox" id="infinite-ki"> Infinite Ki / Overdrive Meter</label>
 <label class="toggle"><input type="checkbox" id="cpu-guard"> CPU Guard (Training)</label>
 </section><hr>
-<section class="section"><h2>NDX Overdrive (45 × 3 + 6 JUS)</h2>
-<label for="fan-skin" class="status">Active fighter form (135 DBZ + 24 JUS)</label>
+<section class="section"><h2>Modded Legends 3 (45 × 3)</h2>
+<label for="fan-skin" class="status">Active fighter form (135 modded DBZ forms)</label>
 <select id="fan-skin">
 <option value="original">Original fighters (Base)</option>
-<optgroup id="jus-crossovers-group" label="JUS Crossovers (6 × 4 Forms)"></optgroup>
 <optgroup id="all-mods-group" label="45 DBZ Fighters × 3 Modded Forms"></optgroup>
 <optgroup id="custom-fighters-group" label="Your custom fighters"></optgroup>
 </select>
-<p id="mod-help" class="skinhelp">All 135 modded DBZ portraits + 24 JUS crossover portraits (Naruto, Genos, Saitama, Ichigo, Sasuke, Gojo) are baked directly into Construct 2's sprite sheets &amp; data.js! Click any fighter right inside Character Select, or re-click / press F / Tab / 1–4 to cycle forms natively (zero overlays).</p>
+<p id="mod-help" class="skinhelp">All 135 modded DBZ portraits are baked directly into Construct 2's real sprite atlas (personagem_select_sprite-sheet0.png) &amp; data.js, with the Modded Legends 3 Main Menu title patched directly into the game! Click any fighter right inside Character Select, or re-click / press F / Tab / 1–4 to cycle forms natively.</p>
 <div class="field"><label for="stage-mode" class="status">Stage atmosphere lighting</label>
-<select id="stage-mode"><option value="normal">Standard Z Legends 3</option><option value="hyper">Hyper Vivid (Overdrive)</option><option value="tournament">Golden Tournament</option><option value="void">Dark Void Arena</option></select></div>
+<select id="stage-mode"><option value="normal">Standard Modded Legends 3</option><option value="hyper">Hyper Vivid (Overdrive)</option><option value="tournament">Golden Tournament</option><option value="void">Dark Void Arena</option></select></div>
 <div id="moveset-card" class="moveset-card" hidden></div>
 <button type="button" id="delete-custom" class="danger" hidden>Delete selected custom fighter</button>
 <details class="creator" id="creator-drawer">

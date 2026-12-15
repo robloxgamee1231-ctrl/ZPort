@@ -124,8 +124,8 @@
         if (!inst || typeof inst.text !== 'string') continue;
         if (!origMenuTexts.has(inst)) origMenuTexts.set(inst, inst.text);
         const orig = origMenuTexts.get(inst);
-        if (/^(v?\d+\.\d+|beta|z legends|credit)/i.test(orig.trim()) && !/ndx/i.test(inst.text)) {
-          inst.text = `${orig.trim()} · Made and ported by ndx`;
+        if (/^(v?\d+\.\d+|beta|z\s*legends|credit|geneildo)/i.test(orig.trim()) && !/ndx/i.test(inst.text)) {
+          inst.text = `${orig.trim()} · Modded Legends 3 · Made and ported by ndx`;
           inst.text_changed = true;
           runtime.redraw = true;
         }
