@@ -5,6 +5,7 @@ on:
 
 permissions:
   contents: read
+  issues: write
 
 jobs:
   playtest:
@@ -82,12 +83,76 @@ jobs:
               if not any_found:
                   continue
               jp = out / f'{sname}.jpg'
-              canvas.save(jp, format='JPEG', quality=68, optimize=True)
+              # Fit cleanly inside GitHub's 65536-char comment limit (<= 45 KB binary => <= 60 KB base64)
+              for q in (66, 56, 46, 38):
+                  canvas.save(jp, format='JPEG', quality=q, optimize=True)
+                  if jp.stat().st_size <= 44000:
+                      break
               b64 = base64.b64encode(jp.read_bytes()).decode('ascii')
-              print(f'PLAYTEST_JPEG_BEGIN:{sname}:{jp.stat().st_size}')
-              for i in range(0, len(b64), 1000):
-                  print(f'B64:{sname}:' + b64[i:i+1000])
-              print(f'PLAYTEST_JPEG_END:{sname}')
+              print(f'PLAYTEST_JPEG_READY:{sname}:{jp.stat().st_size}:b64len={len(b64)}')
+          PY
+      - name: Post report & compact contact sheets to Issue 54
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import base64, json, subprocess
+          from pathlib import Path
+
+          out = Path('/tmp/playtest')
+          def post_comment(body: str):
+              subprocess.run(
+                  ['gh', 'api', 'repos/robloxgamee1231-ctrl/ZPort/issues/54/comments',
+                   '-X', 'POST', '--input', '-'],
+                  input=json.dumps({'body': body}).encode('utf-8'),
+                  check=True,
+              )
+
+          rep_path = out / 'report.json'
+          if rep_path.is_file():
+              rep = json.loads(rep_path.read_text(encoding='utf-8'))
+              summary = {
+                  'startedAt': rep.get('startedAt'),
+                  'menu': rep.get('menu'),
+                  'select': rep.get('select'),
+                  'runtimeAudit': rep.get('runtimeAudit'),
+                  'pageErrors': rep.get('pageErrors', [])[:25],
+                  'consoleErrors': rep.get('consoleErrors', [])[:25],
+                  'failedRequests': rep.get('failedRequests', [])[:20],
+                  'httpErrors': rep.get('httpErrors', [])[:20],
+                  'matches': [
+                      {
+                          'label': m.get('label'),
+                          'skinId': m.get('skinId'),
+                          'readyMs': m.get('readyMs'),
+                          'wasStillBlockedAfterIntro': m.get('wasStillBlockedAfterIntro'),
+                          'hudFrameAtReady': m.get('hudFrameAtReady'),
+                          'p1Type': m.get('p1Type'),
+                          'p1Vars': m.get('p1Vars'),
+                          'introEvents': (m.get('introEvents') or [])[:12],
+                          'perf': m.get('perf'),
+                          'movements': m.get('movements'),
+                          'actions': m.get('actions'),
+                          'afterRevert': m.get('afterRevert'),
+                          'skinTextures': len((m.get('skinStatus') or {}).get('textures') or []),
+                          'skinSelected': (m.get('skinStatus') or {}).get('selected'),
+                      }
+                      for m in rep.get('matches', [])
+                  ],
+              }
+              body = 'PLAYTEST_REPORT_JSON\n```json\n' + json.dumps(summary, indent=2)[:60000] + '\n```'
+              post_comment(body)
+              print('Posted report JSON to issue #54')
+          else:
+              post_comment('PLAYTEST_REPORT_MISSING: report.json was not written')
+
+          for jp in sorted(out.glob('sheet*.jpg')):
+              b64 = base64.b64encode(jp.read_bytes()).decode('ascii')
+              name = jp.stem
+              body = f'PLAYTEST_IMG:{name}:{jp.stat().st_size}\n{b64}'
+              if len(body) <= 64500:
+                  post_comment(body)
+                  print(f'Posted {name}.jpg ({jp.stat().st_size} bytes) to issue #54')
           PY
       - uses: actions/upload-artifact@v4
         if: always()
