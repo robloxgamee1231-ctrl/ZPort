@@ -432,6 +432,85 @@ def _patch_c2runtime(root: Path) -> dict:
     return {'patched': False, 'replacements': 0}
 
 
+def patch_c2runtime_loader(root: Path, build_id: str) -> dict:
+    """Harden Construct 2's runtime loader against stale caches and deadlocking image errors.
+    Does NOT modify the game title or branding (keeps 'Z Legends 3' untouched):
+      - Cache-busts data.js?v=<build_id> so new deploys never load an older cached data.js
+        referencing deleted assets (e.g. PR #39 -> PR #40).
+      - Cache-busts relative image fetches with ?v=<build_id> without mutating frame.texture_file.
+      - Allows areAllTexturesAndSoundsLoaded() to finish if a single image fails (img.c2error)
+        instead of hanging forever on the loading screen, and returns a 1x1 empty texture in
+        GLWrap_.loadTexture for errored images.
+      - Reports data.js HTTP/parse/network errors via window.ZLReportLoadError."""
+    rt_path = root / 'c2runtime.js'
+    if not rt_path.is_file():
+        return {'patched': False, 'reason': 'c2runtime-not-found'}
+    safe_id = re.sub(r'[^A-Za-z0-9_-]', '', str(build_id or ''))
+    if not safe_id:
+        return {'patched': False, 'reason': 'empty-build-id'}
+    src = rt_path.read_text(encoding='utf-8', errors='replace')
+    applied: dict[str, int] = {}
+
+    def replace_exact(key: str, before: str, after: str) -> None:
+        nonlocal src
+        cnt = src.count(before)
+        if cnt:
+            src = src.replace(before, after)
+        applied[key] = cnt
+
+    replace_exact(
+        'datajs_cache_bust',
+        'var datajs_filename = "data.js";',
+        f'var datajs_filename = "data.js?v={safe_id}";',
+    )
+    replace_exact(
+        'datajs_json_guard',
+        'self.loadProject(xhr["response"]);',
+        'if(xhr.status>=400){if(window.ZLReportLoadError)window.ZLReportLoadError("data.js HTTP "+xhr.status);return;}'
+        'var _zlProj=xhr["response"];'
+        'if(!_zlProj||!_zlProj["project"]){if(window.ZLReportLoadError)window.ZLReportLoadError("data.js failed to load or parse");return;}'
+        'self.loadProject(_zlProj);',
+    )
+    replace_exact(
+        'datajs_text_guard',
+        'self.loadProject(JSON.parse(xhr["responseText"]));',
+        'if(xhr.status>=400){if(window.ZLReportLoadError)window.ZLReportLoadError("data.js HTTP "+xhr.status);return;}'
+        'try{self.loadProject(JSON.parse(xhr["responseText"]));}catch(_zlErr){if(window.ZLReportLoadError)window.ZLReportLoadError("data.js parse error: "+(_zlErr&&_zlErr.message?_zlErr.message:_zlErr));}',
+    )
+    replace_exact(
+        'datajs_error_report',
+        'cr.logerror("Error requesting " + datajs_filename + ":");',
+        'cr.logerror("Error requesting " + datajs_filename + ":");'
+        'if(window.ZLReportLoadError)window.ZLReportLoadError("Network error loading "+datajs_filename);',
+    )
+    replace_exact(
+        'nonblocking_c2error',
+        'if (!!img.src && (img.complete || img["loaded"]) && !img.c2error)',
+        'if (!!img.src && (img.complete || img["loaded"] || img.c2error))',
+    )
+    replace_exact(
+        'image_cache_bust',
+        'this.queueImageLoad(img_, src_);',
+        f'this.queueImageLoad(img_, (typeof src_==="string"&&src_.indexOf("?")===-1&&!/^(data:|blob:|https?:)/i.test(src_))?(src_+"?v={safe_id}"):src_);',
+    )
+    replace_exact(
+        'empty_tex_guard',
+        'var tex_key = img.src + "," + tiling + "," + linearsampling + (tiling ? ("," + tiletype) : "");',
+        'if (img && img.c2error) return this.createEmptyTexture(1, 1, false, false, false);\n'
+        'var tex_key = img.src + "," + tiling + "," + linearsampling + (tiling ? ("," + tiletype) : "");',
+    )
+
+    total = sum(applied.values())
+    if total:
+        rt_path.write_text(src, encoding='utf-8')
+    return {
+        'patched': total > 0,
+        'build_id': safe_id,
+        'replacements': total,
+        'applied': applied,
+    }
+
+
 def _sync_modified_sheet_sizes(types_arr: list, root: Path) -> dict:
     """Keep all 45 fighters' original sheets untouched in data.js (per-fighter opt-in modding!),
     and sync frame byte sizes for modified PNG atlases (personagem_select_sprite-sheet0.png)."""
