@@ -1099,16 +1099,16 @@ def _bake_gogito_intro_into_sheets(root: Path, p1_root: Path, scale_map: dict[st
         'gogetassjblue_', scale_map, max_count=3, flip_x=False,
     )
     gogeta_dash, _ = _pick_source_sprites(
-        root, types_arr, 't56', (r'^Dash$', r'^Dash_Start$', r'^Special_StardustBreaker', r'^Idle$'),
-        'gogetassjblue_', scale_map, max_count=2, flip_x=False,
+        root, types_arr, 't56', (r'^Dash$', r'^Dash_Start$', r'^Dash_Front$', r'^Correndo$', r'^Special_StardustBreaker'),
+        'gogetassjblue_', scale_map, max_count=3, flip_x=False,
     )
     vegito_idle, v_src = _pick_source_sprites(
         root, types_arr, 't57', (r'^Idle$', r'^Parado$', r'^Stand$', r'^Intro_Final$'),
         'vegettossjblue_', scale_map, max_count=3, flip_x=True,
     )
     vegito_dash, _ = _pick_source_sprites(
-        root, types_arr, 't57', (r'^Dash$', r'^Dash_Start$', r'^Special_Barrier', r'^Idle$'),
-        'vegettossjblue_', scale_map, max_count=2, flip_x=True,
+        root, types_arr, 't57', (r'^Dash$', r'^Dash_Start$', r'^Dash_Front$', r'^Correndo$', r'^Special_Barrier'),
+        'vegettossjblue_', scale_map, max_count=3, flip_x=True,
     )
     if not gogeta_idle or not vegito_idle:
         return {
@@ -1303,6 +1303,187 @@ def _bake_spotlight_cutscenes(
     }
 
 
+def _render_gogito_cutscene_frame(
+    fw: int,
+    fh: int,
+    stage: str,
+    progress: float,
+    gogeta_im: Image.Image,
+    vegito_im: Image.Image,
+    gogito_im: Image.Image,
+) -> Image.Image:
+    """Render a full-frame widescreen pixel-art GOGITO fusion cutscene cell directly into
+    images/ml3-p1/f2-m1/cutscenes_sprite-sheet*.png (replaces Goku/Vegeta anime intro cuts!)."""
+    canvas = Image.new('RGBA', (fw, fh), (8, 12, 30, 255))
+    if fw < 8 or fh < 8:
+        return canvas
+    d = ImageDraw.Draw(canvas, 'RGBA')
+    cx, cy = fw * 0.5, fh * 0.5
+
+    # Split cyan (left) -> gold (right) anime background gradient
+    for x in range(fw):
+        t = x / max(1, fw - 1)
+        r = int(round(6 + 38 * t))
+        g = int(round(28 - 4 * abs(t - 0.5) * 2))
+        b = int(round(64 - 30 * t))
+        d.line((x, 0, x, fh), fill=(r, g, b, 255))
+
+    # Crisp diagonal speedlines
+    step = max(3, fh // 7)
+    for y in range(0, fh, step):
+        shift = int(round((y * 3 + progress * 24) % max(4, fw // 3)))
+        d.line((0, y, fw * 0.45, y + (shift % 3) - 1), fill=(72, 232, 255, 58), width=1)
+        d.line((fw * 0.55, y, fw, y - (shift % 3) + 1), fill=(255, 214, 72, 58), width=1)
+
+    low = stage.lower()
+    if 'pt4' in low:
+        _draw_fusion_burst(canvas, 0.72 + 0.25 * progress)
+        return canvas
+
+    if 'final' in low:
+        # Dramatic split-hair GOGITO hero frame!
+        glow_r = max(6, int(round(min(fw, fh) * 0.58)))
+        d.ellipse((cx - glow_r, cy - glow_r, cx, cy + glow_r), fill=(72, 238, 255, 115))
+        d.ellipse((cx, cy - glow_r, cx + glow_r, cy + glow_r), fill=(255, 216, 70, 115))
+        gf = _fit_sprite(gogito_im, max(6, int(fw * 0.72)), max(6, int(fh * 0.94)))
+        canvas.alpha_composite(gf, ((fw - gf.width) // 2, max(0, fh - gf.height)))
+        return canvas
+
+    if 'pt5' in low:
+        # Burst clearing into split-hair GOGITO reveal!
+        _draw_fusion_burst(canvas, max(0.15, 0.75 * (1.0 - progress)))
+        gf = _fit_sprite(gogito_im, max(6, int(fw * 0.65)), max(6, int(fh * 0.90)))
+        canvas.alpha_composite(gf, ((fw - gf.width) // 2, max(0, fh - gf.height)))
+        return canvas
+
+    # Pt1 (faceoff), Pt2 (rush inward), Pt3 (cyan-gold beam collision)
+    gap = 0.0 if 'pt1' in low else (0.55 if 'pt2' in low else 0.92)
+    max_fw = max(8, int(round(fw * 0.44)))
+    max_fh = max(10, int(round(fh * 0.88)))
+    g_fit = _fit_sprite(gogeta_im, max_fw, max_fh)
+    v_fit = _fit_sprite(vegito_im, max_fw, max_fh)
+    lx = int(round(2 + (cx - g_fit.width * 0.72 - 2) * gap))
+    rx = int(round((fw - v_fit.width - 2) - ((fw - v_fit.width - 2) - (cx - v_fit.width * 0.28)) * gap))
+    lx = max(0, min(fw - g_fit.width, lx))
+    rx = max(0, min(fw - v_fit.width, rx))
+    canvas.alpha_composite(g_fit, (lx, max(0, fh - g_fit.height)))
+    canvas.alpha_composite(v_fit, (rx, max(0, fh - v_fit.height)))
+    if 'pt2' in low or 'pt3' in low:
+        beam_w = max(1, fh // (14 if 'pt2' in low else 6))
+        d.line((lx + g_fit.width * 0.6, cy, cx, cy), fill=(88, 244, 255, 235), width=beam_w)
+        d.line((cx, cy, rx + v_fit.width * 0.4, cy), fill=(255, 222, 72, 235), width=beam_w)
+        _draw_fusion_burst(canvas, 0.25 if 'pt2' in low else 0.68)
+    return canvas
+
+
+def _bake_gogito_cutscenes_into_sheets(
+    root: Path,
+    p1_root: Path,
+    baked_cutscenes: dict[str, dict[str, str]],
+    scale_map: dict[str, int] | None = None,
+) -> dict:
+    """Replace t267 GogetaBlue_Pt1..Pt5 & GogetaBlue_Final intro cutscene frames inside
+    images/ml3-p1/f2-m1/cutscenes_sprite-sheet*.png so the FULL-SCREEN intro cutscenes show
+    Gogeta Blue + Vegito Blue fusing into GOGITO (ZERO Goku, ZERO Vegeta, ZERO overlays!)."""
+    data_path = root / 'data.js'
+    f2m1_cuts = baked_cutscenes.get('f2-m1') or {}
+    if not data_path.is_file() or not f2m1_cuts:
+        return {'patched_cells': 0, 'skipped_shared_cells': 0, 'sheets_touched': 0, 'reason': 'missing_cutscenes'}
+    try:
+        doc = json.loads(data_path.read_text(encoding='utf-8-sig'))
+        types_arr = doc['project'][3]
+    except Exception as exc:
+        return {'patched_cells': 0, 'skipped_shared_cells': 0, 'sheets_touched': 0, 'reason': str(exc)}
+
+    t267 = _find_c2_type(types_arr, 't267')
+    if not t267 or len(t267) < 8 or not isinstance(t267[7], list):
+        return {'patched_cells': 0, 'skipped_shared_cells': 0, 'sheets_touched': 0, 'reason': 'no_t267'}
+
+    gogeta_idle, _ = _pick_source_sprites(
+        root, types_arr, 't56', (r'^Idle$', r'^Parado$', r'^Stand$'),
+        'gogetassjblue_', scale_map, max_count=2, flip_x=False,
+    )
+    vegito_idle, _ = _pick_source_sprites(
+        root, types_arr, 't57', (r'^Idle$', r'^Parado$', r'^Stand$'),
+        'vegettossjblue_', scale_map, max_count=2, flip_x=True,
+    )
+    if not gogeta_idle or not vegito_idle:
+        return {'patched_cells': 0, 'skipped_shared_cells': 0, 'sheets_touched': 0, 'reason': 'missing_source_sprites'}
+
+    g_im = _tint_edge_aura(gogeta_idle[0], (72, 240, 255))
+    v_im = _tint_edge_aura(vegito_idle[0], (255, 222, 68))
+    f_im = _tint_edge_aura(
+        remap_sheet_image(gogeta_idle[0], 'gogito-fusion', base_hair='blue', frame_rects=[(0, 0, gogeta_idle[0].width, gogeta_idle[0].height)]),
+        (255, 232, 130),
+    )
+
+    target_rx = re.compile(r'^GogetaBlue_(Pt[1-5]|Final)$', re.I)
+    other_rects: set[tuple[str, int, int, int, int]] = set()
+    target_anims = []
+    for anim in t267[7]:
+        if not isinstance(anim, list) or len(anim) < 8 or not isinstance(anim[0], str) or not isinstance(anim[7], list):
+            continue
+        if target_rx.match(anim[0]):
+            target_anims.append(anim)
+        else:
+            for fr in anim[7]:
+                if isinstance(fr, list) and len(fr) >= 6 and isinstance(fr[0], str):
+                    other_rects.add((fr[0], int(fr[2]), int(fr[3]), int(fr[4]), int(fr[5])))
+
+    target_anims.sort(key=lambda a: _gogito_intro_sort_key(a[0]))
+    opened: dict[Path, Image.Image] = {}
+    patched_cells = 0
+    skipped_shared = 0
+    done_rects: set[tuple[str, int, int, int, int]] = set()
+
+    for anim in target_anims:
+        aname = anim[0]
+        frames = anim[7]
+        flen = max(1, len(frames) - 1)
+        for idx, fr in enumerate(frames):
+            if not isinstance(fr, list) or len(fr) < 6 or not isinstance(fr[0], str):
+                continue
+            rel, fx, fy, fw, fh = fr[0], int(fr[2]), int(fr[3]), int(fr[4]), int(fr[5])
+            if fw <= 0 or fh <= 0:
+                continue
+            key = (rel, fx, fy, fw, fh)
+            if key in other_rects:
+                skipped_shared += 1
+                continue
+            if key in done_rects:
+                continue
+            dst_rel = f2m1_cuts.get(rel)
+            if not dst_rel:
+                continue
+            dst_path = root / dst_rel
+            if not dst_path.is_file():
+                continue
+            if dst_path not in opened:
+                with Image.open(dst_path) as cim:
+                    opened[dst_path] = cim.convert('RGBA')
+            sheet_im = opened[dst_path]
+            sc = float((scale_map or {}).get(rel, 1.0) or 1.0)
+            sx, sy = int(round(fx * sc)), int(round(fy * sc))
+            sw, sh = max(1, int(round(fw * sc))), max(1, int(round(fh * sc)))
+            if sx >= sheet_im.width or sy >= sheet_im.height:
+                continue
+            cw, ch = min(sw, sheet_im.width - sx), min(sh, sheet_im.height - sy)
+            cell = _render_gogito_cutscene_frame(cw, ch, aname, idx / flen, g_im, v_im, f_im)
+            sheet_im.paste(cell, (sx, sy))
+            done_rects.add(key)
+            patched_cells += 1
+
+    for dst_path, sheet_im in opened.items():
+        sheet_im.save(dst_path, format='PNG', compress_level=6)
+
+    return {
+        'patched_cells': patched_cells,
+        'skipped_shared_cells': skipped_shared,
+        'sheets_touched': len(opened),
+        'cutscene_anims': [a[0] for a in target_anims],
+    }
+
+
 def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tuple[dict[str, int], list[dict]]:
     """Build-time Construct 2 sprite & atlas modder (pure 45x3 DBZ Overdrive — per-fighter opt-in!):
       1. Keeps ALL 45 base fighter slots (t240 cells 1..45) and ALL original PNG spritesheets
@@ -1449,6 +1630,7 @@ def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tu
 
     gogito_intro_stats = _bake_gogito_intro_into_sheets(root, p1_root, scale_map)
     baked_cutscenes, cutscene_stats = _bake_spotlight_cutscenes(root, p1_root, roster, scale_map)
+    gogito_cutscene_stats = _bake_gogito_cutscenes_into_sheets(root, p1_root, baked_cutscenes, scale_map)
     print(
         f"Baked native GOGITO intro into f2-m1 sheets: cells={gogito_intro_stats.get('patched_cells', 0)}, "
         f"skipped_shared={gogito_intro_stats.get('skipped_shared_cells', 0)}, "
@@ -1457,7 +1639,8 @@ def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tu
     )
     print(
         f"Pre-baked spotlight t267 cutscenes: sheets={cutscene_stats.get('baked_sheets', 0)} "
-        f"({cutscene_stats.get('baked_mb', 0.0):.1f} MB), forms={cutscene_stats.get('forms', [])}.",
+        f"({cutscene_stats.get('baked_mb', 0.0):.1f} MB), forms={cutscene_stats.get('forms', [])}, "
+        f"gogito_cutscene_cells={gogito_cutscene_stats.get('patched_cells', 0)}.",
         flush=True,
     )
 
@@ -1471,6 +1654,7 @@ def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tu
         'default_form': 0,
         'gogito_intro_bake': gogito_intro_stats,
         'cutscene_bake': cutscene_stats,
+        'gogito_cutscene_bake': gogito_cutscene_stats,
     }
     (root / 'sheet-audit.json').write_text(json.dumps(sheet_audit, indent=2) + '\n', encoding='utf-8')
     (root / 'mod-roster.json').write_text(json.dumps(roster, separators=(',', ':')) + '\n', encoding='utf-8')
