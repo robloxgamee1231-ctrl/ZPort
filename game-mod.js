@@ -1,11 +1,11 @@
-/* Whole-game Overdrive & Game Modes controller for Z Legends 3: NDX Overdrive Edition.
-   Exposes live controls straight into Construct 2's real layouts & globals:
-     - Layout/Mode jumps: Menu Inicial, Nova Selecao De Personagens, Torneio, Loja, Hud Config
+/* Zero-overlay native Construct 2 game-modes & Overdrive engine for Z Legends 3: NDX Overdrive Edition.
+   Wires directly into Construct 2's real layouts, globals, and native Text objects — ZERO HTML overlays!
+     - Mode jumps: Menu Inicial, Nova Selecao De Personagens, Torneio, Loja, Hud Config
      - Team Battles: Quantidade_De_Jogadores x Quantidade_De_Inimigos (1v1, 2v2, 3v3, 1v3, 3v1)
      - CPU Difficulty (DIFICULDADE 1..5), Game Speed (runtime.timescale), Stage Atmosphere lighting
-     - Training/Overdrive toggles: Infinite Ki (EnergiaSempreCheio_Treino), CPU Guard (DefesaDoInimigo_Treino)
+     - Training/Overdrive flags: Infinite Ki (EnergiaSempreCheio_Treino), CPU Guard (DefesaDoInimigo_Treino)
      - Shop Coins (999,999 QUANTIDADE_DE_MOEDAS) & Battle Points (9,999 PONTOS_DE_LUTA)
-     - Title emblem, Ultimate Cut-In Flash with modded portrait + custom move name + "Made and ported by ndx". */
+     - Native C2 in-canvas credit ("Made and ported by ndx") patched directly onto existing Menu Text objects. */
 (() => {
   'use strict';
 
@@ -24,20 +24,7 @@
   let desiredSpeed = 1.0;
   let infiniteKi = false;
   let cpuGuard = false;
-  let titleEl = null;
-  let ultEl = null;
-  let ultTimer = 0;
-  let lastUltAt = 0;
-  let lastDramatic = 0;
-  let lastUltimateVar = 0;
-  let lastComboMilestone = 0;
-  let flashEl = null;
-
-  function cacheBust(url) {
-    const v = typeof window !== 'undefined' ? window.ZLBuildId : '';
-    if (!v) return url;
-    return url + (url.includes('?') ? '&' : '?') + 'v=' + encodeURIComponent(String(v));
-  }
+  const origMenuTexts = new WeakMap();
 
   function getGlobalObj(runtime, name) {
     const vars = runtime?.all_global_vars;
@@ -127,131 +114,32 @@
     return stageMode;
   }
 
-  function ensureStyles() {
-    if (typeof document === 'undefined' || !document.head || document.getElementById('zl-mod-styles')) return;
-    const st = document.createElement('style');
-    st.id = 'zl-mod-styles';
-    st.textContent = `
-      @keyframes zlUltSlide {
-        0% { transform: translate(-110%, -50%) skewX(-10deg); opacity: 0; }
-        14% { transform: translate(-50%, -50%) skewX(-10deg); opacity: 1; }
-        78% { transform: translate(-48%, -50%) skewX(-10deg); opacity: 1; }
-        100% { transform: translate(18%, -50%) skewX(-10deg); opacity: 0; }
+  // Patch existing native Construct 2 Text instances (rendered directly by C2 WebGL, zero HTML overlays!).
+  function patchNativeMenuCredit(runtime) {
+    const textPlugin = window.cr?.plugins_?.Text;
+    if (!textPlugin || !Array.isArray(runtime?.types_by_index)) return;
+    for (const type of runtime.types_by_index) {
+      if (!type || type.plugin !== textPlugin || !Array.isArray(type.instances)) continue;
+      for (const inst of type.instances) {
+        if (!inst || typeof inst.text !== 'string') continue;
+        if (!origMenuTexts.has(inst)) origMenuTexts.set(inst, inst.text);
+        const orig = origMenuTexts.get(inst);
+        if (/^(v?\d+\.\d+|beta|z legends|credit)/i.test(orig.trim()) && !/ndx/i.test(inst.text)) {
+          inst.text = `${orig.trim()} · Made and ported by ndx`;
+          inst.text_changed = true;
+          runtime.redraw = true;
+        }
       }
-      @keyframes zlEdgeFlash { 0% { opacity: 0.58; } 100% { opacity: 0; } }
-      #zl-title-banner {
-        position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 6;
-        pointer-events: none; text-align: center;
-        background: linear-gradient(90deg, rgba(8,14,28,0.90), rgba(24,18,52,0.94), rgba(8,14,28,0.90));
-        border: 1px solid rgba(110,242,255,0.62); border-radius: 999px;
-        padding: 5px 18px; box-shadow: 0 6px 24px rgba(0,0,0,0.55), 0 0 18px rgba(110,242,255,0.22);
-        font-family: system-ui, sans-serif; color: #f2f7ff; white-space: nowrap;
-      }
-      #zl-title-banner strong { letter-spacing: .10em; font-size: 12px; color: #6ef2ff; }
-      #zl-title-banner span { font-size: 10px; color: #d8e8ff; margin-left: 8px; opacity: .94; }
-      #zl-ult-cutin {
-        position: fixed; top: 30%; left: 50%; z-index: 12; pointer-events: none;
-        display: flex; align-items: center; gap: 14px; padding: 10px 26px 10px 14px;
-        min-width: 310px; max-width: 88vw; border-radius: 10px;
-        background: linear-gradient(100deg, rgba(6,10,22,0.94), rgba(26,20,48,0.90) 65%, rgba(6,10,22,0.75));
-        border-top: 3px solid #6ef2ff; border-bottom: 3px solid #6ef2ff;
-        box-shadow: 0 10px 42px rgba(0,0,0,0.72), 0 0 36px rgba(110,242,255,0.38);
-        font-family: system-ui, sans-serif; color: #fff;
-      }
-      #zl-ult-cutin.play { animation: zlUltSlide 1.65s cubic-bezier(.16,.84,.24,1) forwards; }
-      #zl-ult-cutin img {
-        width: 56px; height: 78px; image-rendering: pixelated; border-radius: 6px;
-        border: 2px solid #fff; flex: none; background: #0c1222;
-      }
-      #zl-ult-cutin .zl-u-kicker { font-size: 10px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; opacity: .9; }
-      #zl-ult-cutin .zl-u-move { font-size: 19px; font-weight: 900; letter-spacing: .04em; line-height: 1.08; text-transform: uppercase; text-shadow: 0 2px 10px rgba(0,0,0,0.75); }
-      #zl-ult-cutin .zl-u-sub { font-size: 10px; font-weight: 700; opacity: .88; margin-top: 3px; letter-spacing: .06em; }
-      #zl-screen-flash { position: fixed; inset: 0; z-index: 11; pointer-events: none; opacity: 0; }
-      #zl-screen-flash.play { animation: zlEdgeFlash 0.42s ease-out forwards; }
-      @media(max-width:600px){
-        #zl-title-banner { font-size: 10px; padding: 4px 12px; }
-        #zl-ult-cutin .zl-u-move { font-size: 14px; }
-        #zl-ult-cutin img { width: 42px; height: 58px; }
-      }
-    `;
-    document.head.appendChild(st);
-  }
-
-  function triggerFlash(color) {
-    if (typeof document === 'undefined' || !document.body) return;
-    ensureStyles();
-    if (!flashEl) {
-      flashEl = document.createElement('div');
-      flashEl.id = 'zl-screen-flash';
-      document.body.appendChild(flashEl);
     }
-    flashEl.style.background = `radial-gradient(circle, transparent 38%, ${color || 'rgba(110,242,255,0.65)'} 100%)`;
-    flashEl.classList.remove('play');
-    void flashEl.offsetWidth;
-    flashEl.classList.add('play');
-  }
-
-  function triggerUltimate(profile, overrideLabel) {
-    if (!profile || typeof document === 'undefined' || !document.body) return false;
-    const now = Date.now();
-    if (now - lastUltAt < 1800) return false;
-    lastUltAt = now;
-    ensureStyles();
-    if (!ultEl) {
-      ultEl = document.createElement('div');
-      ultEl.id = 'zl-ult-cutin';
-      document.body.appendChild(ultEl);
-    }
-    const accent = profile.badge || '#6ef2ff';
-    while (ultEl.firstChild) ultEl.removeChild(ultEl.firstChild);
-    if (profile.fighterId && profile.formIdx > 0) {
-      const img = document.createElement('img');
-      img.src = cacheBust(`mod-portraits/${profile.fighterId}-${profile.formIdx}.png`);
-      img.alt = profile.name || 'Modded Fighter';
-      img.style.borderColor = accent;
-      ultEl.appendChild(img);
-    }
-    const txt = document.createElement('div');
-    const kicker = document.createElement('div');
-    kicker.className = 'zl-u-kicker'; kicker.style.color = accent;
-    kicker.textContent = `${profile.name || 'OVERDRIVE'} · ULTIMATE`;
-    const move = document.createElement('div');
-    move.className = 'zl-u-move'; move.textContent = overrideLabel || profile.ultName || 'OVERDRIVE FINALE';
-    const sub = document.createElement('div');
-    sub.className = 'zl-u-sub'; sub.textContent = 'Made and ported by ndx';
-    txt.appendChild(kicker); txt.appendChild(move); txt.appendChild(sub);
-    ultEl.appendChild(txt);
-    ultEl.style.borderColor = accent;
-    ultEl.style.boxShadow = `0 10px 42px rgba(0,0,0,0.72), 0 0 36px ${accent}66`;
-    ultEl.hidden = false;
-    ultEl.classList.remove('play');
-    void ultEl.offsetWidth;
-    ultEl.classList.add('play');
-    triggerFlash(accent);
-    if (ultTimer) clearTimeout(ultTimer);
-    ultTimer = setTimeout(() => { if (ultEl) ultEl.hidden = true; }, 1700);
-    return true;
-  }
-
-  function updateTitleBanner(show) {
-    if (typeof document === 'undefined' || !document.body) return;
-    if (!show) { if (titleEl) titleEl.hidden = true; return; }
-    ensureStyles();
-    if (!titleEl) {
-      titleEl = document.createElement('div');
-      titleEl.id = 'zl-title-banner';
-      const strong = document.createElement('strong');
-      strong.textContent = 'Z LEGENDS 3 · NDX OVERDRIVE';
-      const sub = document.createElement('span');
-      sub.textContent = 'All Modes · 45×3 Real-Art Forms · Made and ported by ndx';
-      titleEl.appendChild(strong); titleEl.appendChild(sub);
-      document.body.appendChild(titleEl);
-    }
-    titleEl.hidden = false;
   }
 
   function applyPersistentFlags(runtime, layoutName) {
-    if (layoutName === MENU_LAYOUT || layoutName === 'Loja') grantMaxCoins();
+    if (layoutName === MENU_LAYOUT) {
+      grantMaxCoins();
+      patchNativeMenuCredit(runtime);
+    } else if (layoutName === 'Loja') {
+      grantMaxCoins();
+    }
     if (layoutName === BATTLE_LAYOUT) {
       const inIntro = getGlobal(runtime, 'INTRO_DOS_PERSONAGENS') === 1;
       const inWin = getGlobal(runtime, 'INTRO_DE_VITORIA_DOS_PERSONAGENS') === 1;
@@ -261,7 +149,6 @@
       if (infiniteKi) {
         const kiVar = getGlobalObj(runtime, 'EnergiaSempreCheio_Treino');
         if (kiVar) kiVar.data = 1;
-        // Also gently keep any instance var named Ki/Energia topped up if player uses training-style Infinite Ki!
         const p1 = window.ZLFanSkins?.findPlayerInst?.(runtime, window.ZLFanSkins?.status?.()?.profile);
         if (p1 && Array.isArray(p1.instance_vars) && p1.type?.instvar_names) {
           p1.type.instvar_names.forEach((n, idx) => {
@@ -281,31 +168,7 @@
   function tick() {
     const runtime = window.cr_getC2Runtime?.();
     if (!runtime || !runtime.running_layout) return;
-    const layoutName = runtime.running_layout.name;
-    updateTitleBanner(layoutName === MENU_LAYOUT);
-    applyPersistentFlags(runtime, layoutName);
-
-    if (layoutName !== BATTLE_LAYOUT) {
-      lastDramatic = 0; lastUltimateVar = 0; lastComboMilestone = 0;
-      return;
-    }
-    const profile = window.ZLFanSkins?.status?.()?.profile;
-    const ult = getGlobal(runtime, 'UltimateDoJogador');
-    const dramatic = getGlobal(runtime, 'INICIAR_DRAMATIC_FINISH');
-    const hits = getGlobal(runtime, 'ContadorDeHits');
-
-    if (ult > 0 && lastUltimateVar <= 0 && profile && profile.formIdx > 0) triggerUltimate(profile);
-    if (dramatic > 0 && lastDramatic <= 0) {
-      if (profile && profile.formIdx > 0) triggerUltimate(profile, `DRAMATIC FINISH — ${profile.ultName || profile.name}`);
-      else triggerFlash('rgba(255,224,92,0.75)');
-    }
-    if (hits >= 15 && Math.floor(hits / 15) > lastComboMilestone) {
-      lastComboMilestone = Math.floor(hits / 15);
-      triggerFlash(profile?.badge || 'rgba(110,242,255,0.55)');
-    } else if (hits === 0) {
-      lastComboMilestone = 0;
-    }
-    lastUltimateVar = ult; lastDramatic = dramatic;
+    applyPersistentFlags(runtime, runtime.running_layout.name);
   }
 
   try {
@@ -317,7 +180,7 @@
     cpuGuard = localStorage.getItem('ZLegendsCpuGuard') === '1';
   } catch (_) {}
 
-  if (typeof setInterval === 'function') setInterval(() => { try { tick(); } catch (_) {} }, 120);
+  if (typeof setInterval === 'function') setInterval(() => { try { tick(); } catch (_) {} }, 150);
 
   window.ZLGameMod = {
     VALID_LAYOUTS: Array.from(VALID_LAYOUTS),
@@ -332,8 +195,6 @@
     setStageMode: applyStageMode,
     getStageMode: () => stageMode,
     getSettings: () => ({ stageMode, desiredSpeed, infiniteKi, cpuGuard }),
-    triggerUltimate,
-    triggerFlash,
     tick,
   };
 })();
