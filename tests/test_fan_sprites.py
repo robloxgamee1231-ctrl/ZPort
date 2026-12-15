@@ -371,6 +371,68 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
                 self.assertGreater(px_r[0], px_l[0], f'Right Pt1 sky should warm toward gold, got {px_r}')
                 self.assertIsNotNone(cimg.crop((64, 0, 128, 45)).getbbox())
 
+            # Test BOTH Vegito Blue GOGITO Potara (f3-m2) and SSJ5 Goku GT (f45-m1) transform cutscenes!
+            p1_f3m2 = img_dir / 'ml3-p1' / 'f3-m2'
+            p1_f3m2.mkdir(parents=True)
+            v_sheet.save(p1_f3m2 / 'vegettossjblue_inimigo-sheet0.png')
+            p1_f45 = img_dir / 'ml3-p1' / 'f45-m1'
+            p1_f45.mkdir(parents=True)
+            gt_sheet = Image.new('RGBA', (128, 64), (0, 0, 0, 0))
+            gtd = ImageDraw.Draw(gt_sheet)
+            gtd.rectangle([8, 6, 36, 20], fill=(22, 22, 28, 255))
+            gtd.rectangle([10, 20, 34, 34], fill=(242, 188, 144, 255))
+            gtd.rectangle([8, 34, 36, 58], fill=(38, 92, 182, 255))
+            gtd.rectangle([64, 0, 127, 63], fill=(255, 0, 0, 255))  # exclusive t99 Intro cell
+            gt_sheet.save(img_dir / 'gokugt_inimigo-sheet0.png')
+            gt_sheet.save(p1_f45 / 'gokugt_inimigo-sheet0.png')
+
+            cut5 = Image.new('RGBA', (320, 90), (0, 0, 0, 0))
+            cut5.save(img_dir / 'cutscenes_sprite-sheet5.png')
+            cut5.save(p1_f45 / 'cutscenes_sprite-sheet5.png')
+            cut12 = Image.new('RGBA', (256, 90), (0, 0, 0, 0))
+            cut12.save(img_dir / 'cutscenes_sprite-sheet12.png')
+            cut12.save(p1_f3m2 / 'cutscenes_sprite-sheet12.png')
+
+            data_doc['project'][3] = [
+                data_doc['project'][3][0],
+                ['t57', 9, 0, 0, 0, 0, 0, [
+                    ['Idle', 10, True, 1, 0, False, 0, [['images/vegettossjblue_inimigo-sheet0.png', 0, 0, 0, 54, 60]]],
+                    ['Intro_Pt1', 8, False, 1, 0, False, 0, [
+                        ['images/brolyikari_inimigo-sheet0.png', 0, 0, 0, 2, 2],
+                        ['images/vegettossjblue_inimigo-sheet0.png', 0, 0, 0, 54, 60],
+                    ]],
+                ]],
+                ['t99', 9, 0, 0, 0, 0, 0, [
+                    ['Idle', 10, True, 1, 0, False, 0, [['images/gokugt_inimigo-sheet0.png', 0, 0, 0, 48, 60]]],
+                    ['Intro', 8, False, 1, 0, False, 0, [['images/gokugt_inimigo-sheet0.png', 0, 64, 0, 64, 64]]],
+                ]],
+                ['t267', 9, 0, 0, 0, 0, 0, [
+                    ['VegettoBlue_Intro_Pt1', 10, False, 1, 0, False, 0, [
+                        ['images/brolyikari_inimigo-sheet0.png', 0, 0, 0, 2, 2],
+                        ['images/cutscenes_sprite-sheet12.png', 0, 0, 0, 128, 75],
+                    ]],
+                    ['VegettoBlue_Intro_Final', 10, False, 1, 0, False, 0, [['images/cutscenes_sprite-sheet12.png', 0, 128, 0, 128, 75]]],
+                    ['GokuGT_Intro_Pt1', 10, False, 1, 0, False, 0, [['images/cutscenes_sprite-sheet5.png', 0, 0, 0, 160, 90]]],
+                    ['GokuGT_Intro_Final', 10, False, 1, 0, False, 0, [['images/cutscenes_sprite-sheet5.png', 0, 160, 0, 160, 90]]],
+                ]],
+            ]
+            (root / 'data.js').write_text(json.dumps(data_doc), encoding='utf-8')
+            cut_map2, _ = fan_sprites._bake_spotlight_cutscenes(root, img_dir / 'ml3-p1', mod_data.build_roster_dict())
+            self.assertNotIn('images/brolyikari_inimigo-sheet0.png', cut_map2.get('f3-m2', {}))
+            v_cs = fan_sprites._bake_vegito_gogito_cutscenes_into_sheets(root, img_dir / 'ml3-p1', cut_map2)
+            self.assertEqual(v_cs['patched_cells'], 2)
+            v_in = fan_sprites._bake_vegito_gogito_intro_into_sheets(root, img_dir / 'ml3-p1')
+            self.assertEqual(v_in['skipped_foreign_cells'], 1)
+            self.assertEqual(v_in['skipped_shared_cells'], 1)
+            ssj5 = fan_sprites._bake_ssj5_gokugt_intro_and_cutscenes(root, img_dir / 'ml3-p1', cut_map2)
+            self.assertEqual(ssj5['intro_cells'], 1)
+            self.assertEqual(ssj5['cutscene_cells'], 2)
+            with Image.open(p1_f45 / 'gokugt_inimigo-sheet0.png') as gtim:
+                self.assertNotEqual(gtim.getpixel((96, 32)), (255, 0, 0, 255))
+            with Image.open(p1_f45 / 'cutscenes_sprite-sheet5.png') as c5:
+                self.assertIsNotNone(c5.crop((0, 0, 160, 90)).getbbox())
+                self.assertIsNotNone(c5.crop((160, 0, 320, 90)).getbbox())
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -93,6 +93,7 @@
   let paletteMap = {};
   let bakedSheetsMap = {};
   let bakedCutscenesMap = {};
+  let introCutsceneSheetsMap = {};
   const PRESETS = {};
 
   let selected = 'original';
@@ -100,6 +101,7 @@
   let glLost = false;
   let blockedSince = 0;
 
+  const MAX_BAKED_CACHE = 12;
   const sheetCache = new Map();
   const bakedTexCache = new Map();
   const cutinCache = new Map();
@@ -140,6 +142,7 @@
     paletteMap = data.palettes || {};
     bakedSheetsMap = data.bakedSheets || {};
     bakedCutscenesMap = data.bakedCutscenes || {};
+    introCutsceneSheetsMap = data.introCutsceneSheets || {};
     rosterByFighterId = new Map();
     for (const k of Object.keys(PRESETS)) delete PRESETS[k];
     for (const f of data.fighters) {
@@ -261,28 +264,9 @@
     };
   }
 
-  function paintCustomFilter(img, profile, sx, sy, sw, sh) {
-    if (typeof document === 'undefined' || !document.createElement || !img || img.complete === false) return null;
-    const natW = img.naturalWidth || img.width || 0;
-    const natH = img.naturalHeight || img.height || 0;
-    if (!(natW > 0 && natH > 0)) return null;
-    const cw = sw > 0 ? Math.min(natW, Math.ceil(sw)) : natW;
-    const ch = sh > 0 ? Math.min(natH, Math.ceil(sh)) : natH;
-    const rx = sx > 0 ? Math.min(natW - cw, Math.floor(sx)) : 0;
-    const ry = sy > 0 ? Math.min(natH - ch, Math.floor(sy)) : 0;
-    try {
-      const c = document.createElement('canvas');
-      c.width = cw; c.height = ch;
-      const ctx = c.getContext('2d');
-      if (!ctx) return null;
-      if ('filter' in ctx) {
-        ctx.filter = `hue-rotate(${Math.round(profile.hue)}deg) saturate(${Math.round(profile.sat)}%) brightness(${Math.round(profile.bright)}%) contrast(${Math.round(profile.contrast)}%)`;
-      }
-      ctx.drawImage(img, rx, ry, cw, ch, 0, 0, cw, ch);
-      return c;
-    } catch (_) {
-      return null;
-    }
+  function paintCustomFilter() {
+    // Removed CSS hue-rotate overlay — only true baked/source assets are rendered.
+    return null;
   }
 
   function evictOldest(map, maxSize, glwrap) {
@@ -521,21 +505,7 @@
     const targetRel = mapEntry[formKey];
     // If this form IS the real overwritten game spritesheet itself, render natively with zero swap!
     if (targetRel === texFile) return { nativeBaked: true };
-    let entry = bakedTexCache.get(targetRel);
-    if (entry?.failed) return null;
-    if (!entry && typeof Image === 'function') {
-      const img = new Image();
-      const url = cacheBust(targetRel);
-      entry = { img, source: img, ready: false, texture: null, failed: false, standalone: false, url };
-      bakedTexCache.set(targetRel, entry);
-      img.onload = () => {
-        if (entry.failed) return;
-        entry.ready = true;
-        if (instance?.runtime) instance.runtime.redraw = true;
-      };
-      img.onerror = () => { entry.failed = true; };
-      img.src = url;
-    }
+    const entry = queueBakedTex(targetRel, instance?.runtime?.glwrap);
     return entry?.ready ? entry : null;
   }
 
@@ -555,45 +525,42 @@
     return profile.cutscenePrefixes.some(p => p && low.startsWith(p.toLowerCase()));
   }
 
+  function queueBakedTex(targetRel, glwrap) {
+    if (!targetRel || bakedTexCache.has(targetRel) || typeof Image !== 'function') return bakedTexCache.get(targetRel) || null;
+    evictOldest(bakedTexCache, MAX_BAKED_CACHE, glwrap);
+    const img = new Image();
+    const url = cacheBust(targetRel);
+    const rec = { img, source: img, ready: false, texture: null, failed: false, standalone: false, url };
+    bakedTexCache.set(targetRel, rec);
+    img.onload = () => {
+      if (rec.failed) return;
+      rec.ready = true;
+      const rt = window.cr_getC2Runtime?.();
+      if (rt) rt.redraw = true;
+    };
+    img.onerror = () => { rec.failed = true; };
+    img.src = url;
+    return rec;
+  }
+
   function preloadBakedSheets(profile) {
     if (!profile || profile.source !== 'pixel-fx' || !(profile.formIdx >= 1 && profile.formIdx <= 3)) return;
     if (typeof Image !== 'function') return;
+    const glwrap = window.cr_getC2Runtime?.()?.glwrap;
     const fk = String(profile.formIdx);
     const prefixes = (profile.prefixes || []).map(p => '/' + String(p).toLowerCase());
     for (const [origRel, entryMap] of Object.entries(bakedSheetsMap)) {
       const low = origRel.toLowerCase();
       if (!prefixes.some(p => low.includes(p))) continue;
       const targetRel = entryMap?.[fk];
-      if (!targetRel || targetRel === origRel || bakedTexCache.has(targetRel)) continue;
-      const img = new Image();
-      const url = cacheBust(targetRel);
-      const rec = { img, source: img, ready: false, texture: null, failed: false, standalone: false, url };
-      bakedTexCache.set(targetRel, rec);
-      img.onload = () => {
-        if (rec.failed) return;
-        rec.ready = true;
-        const rt = window.cr_getC2Runtime?.();
-        if (rt) rt.redraw = true;
-      };
-      img.onerror = () => { rec.failed = true; };
-      img.src = url;
+      if (!targetRel || targetRel === origRel) continue;
+      queueBakedTex(targetRel, glwrap);
     }
-    const cutMap = bakedCutscenesMap[profile.id];
-    if (cutMap) {
-      for (const targetRel of Object.values(cutMap)) {
-        if (!targetRel || bakedTexCache.has(targetRel)) continue;
-        const img = new Image();
-        const url = cacheBust(targetRel);
-        const rec = { img, source: img, ready: false, texture: null, failed: false, standalone: false, url };
-        bakedTexCache.set(targetRel, rec);
-        img.onload = () => {
-          if (rec.failed) return;
-          rec.ready = true;
-          const rt = window.cr_getC2Runtime?.();
-          if (rt) rt.redraw = true;
-        };
-        img.onerror = () => { rec.failed = true; };
-        img.src = url;
+    // Preload ONLY the exact 1-2 intro cutscene sheets (never all 9x 2048x2048 cutscene sheets at once!).
+    const introSheets = introCutsceneSheetsMap[profile.id];
+    if (Array.isArray(introSheets)) {
+      for (const targetRel of introSheets.slice(0, 3)) {
+        queueBakedTex(targetRel, glwrap);
       }
     }
   }
@@ -653,16 +620,13 @@
     }
     if (!isBattleFighter && !isPlayerFx && !isSelectPreview) return null;
 
-    // Load the pre-baked full-res PNG from images/ml3-p1/f{fid}-m{1,2,3}/ (zero CPU pixel lag!).
+    // Load the pre-baked full-res PNG from images/ml3-p1/f{fid}-m{1,2,3}/ (zero CPU lag, zero hue overlay!).
     if ((isBattleFighter || isSelectPreview) && profile.source === 'pixel-fx' && profile.formIdx >= 1 && profile.formIdx <= 3) {
-      const baked = getBakedSheetEntry(instance, frame.texture_file, String(profile.formIdx));
+      const fk = String(profile.formIdx);
+      const baked = getBakedSheetEntry(instance, frame.texture_file, fk);
       if (baked?.nativeBaked) return null;
       if (baked) return baked;
-      if (profile.id === 'f2-m1' && isBattleFighter && /^Intro_Pt\d+$/i.test(instance?.cur_animation?.name || '')) {
-        const targetRel = bakedSheetsMap[frame.texture_file]?.[String(profile.formIdx)];
-        const pending = targetRel && targetRel !== frame.texture_file ? bakedTexCache.get(targetRel) : null;
-        if (pending && !pending.ready && !pending.failed) return { skipDraw: true };
-      }
+      if (bakedSheetsMap[frame.texture_file]?.[fk]) return null;
     }
 
     const srcImg = frame.texture_img;
@@ -710,52 +674,12 @@
     if (!matchesCutsceneAnim(profile, animName)) return null;
     const bakedCut = bakedCutscenesMap[profile.id]?.[frame.texture_file];
     if (bakedCut) {
-      let bent = bakedTexCache.get(bakedCut);
-      if (!bent && typeof Image === 'function') {
-        const img = new Image();
-        const url = cacheBust(bakedCut);
-        bent = { img, source: img, ready: false, texture: null, failed: false, standalone: false, url };
-        bakedTexCache.set(bakedCut, bent);
-        img.onload = () => {
-          if (bent.failed) return;
-          bent.ready = true;
-          if (instance?.runtime) instance.runtime.redraw = true;
-        };
-        img.onerror = () => { bent.failed = true; };
-        img.src = url;
-      }
+      const bent = queueBakedTex(bakedCut, instance?.runtime?.glwrap);
       if (bent?.ready) return bent;
-      // Hold off flashing raw vanilla Goku/Vegeta intro cutscene while pre-baked GOGITO cutscene finishes loading!
-      if (bent && !bent.failed) return { skipDraw: true };
-    }
-    const srcImg = frame.texture_img;
-    if (srcImg.complete === false || !(srcImg.naturalWidth || srcImg.width)) return null;
-
-    const sx = frame.offx || 0;
-    const sy = frame.offy || 0;
-    const sw = frame.width || srcImg.naturalWidth || srcImg.width;
-    const sh = frame.height || srcImg.naturalHeight || srcImg.height;
-    if (sw <= 0 || sh <= 0 || sw > 1280 || sh > 1024) return null;
-
-    const key = `${profile.id}:${frame.texture_file}:${sx},${sy},${sw},${sh}`;
-    let entry = cutinCache.get(key);
-    if (entry?.ready) return entry;
-    if (entry?.retryAt && Date.now() < entry.retryAt) return null;
-
-    evictOldest(cutinCache, MAX_CUTIN_CACHE, instance?.runtime?.glwrap);
-    const pal = paletteMap[profile.paletteMode];
-    const out = (profile.source === 'pixel-fx' && pal && window.ZLPixelFX)
-      ? window.ZLPixelFX.transformSubRect(srcImg, pal, sx, sy, sw, sh, {
-        isCutscene: true, isPortrait: false, baseHair: profile.baseHair || 'black',
-      })
-      : paintCustomFilter(srcImg, profile, sx, sy, sw, sh);
-    if (!out) {
-      cutinCache.set(key, { ready: false, failed: false, retryAt: Date.now() + 300 });
       return null;
     }
-    entry = { img: srcImg, source: out, ready: true, texture: null, failed: false, standalone: true, width: sw, height: sh };
-    cutinCache.set(key, entry);
-    return entry;
+    // Zero live hue/palette overlay on t267 cutscenes — only serve pre-baked source PNGs.
+    return null;
   }
 
   function getBorrowedAtlasPortrait(instance) {
@@ -818,7 +742,6 @@
     if (glLost || !glw || !this?.curFrame || !this?.runtime) return drawGL.call(this, glw);
     const entry = resolveEntry(this);
     if (!entry) return drawGL.call(this, glw);
-    if (entry.skipDraw) return;
     if (entry.borrowFrame) {
       const oldFrame = this.curFrame;
       this.curFrame = entry.borrowFrame;
@@ -855,7 +778,6 @@
     if (!ctx || !this?.curFrame || !this?.runtime) return draw2d.call(this, ctx);
     const entry = resolveEntry(this);
     if (!entry) return draw2d.call(this, ctx);
-    if (entry.skipDraw) return;
     if (entry.borrowFrame) {
       const oldFrame = this.curFrame;
       this.curFrame = entry.borrowFrame;

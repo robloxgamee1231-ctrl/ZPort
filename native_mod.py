@@ -541,56 +541,6 @@ def _sync_modified_sheet_sizes(types_arr: list, root: Path) -> dict:
     }
 
 
-_MOVESET_SPEED_RULES: tuple[tuple[re.Pattern, float, float], ...] = (
-    (re.compile(r'^(Attack_Light|Attack_Medium|Attack_Heavy|Combo|Hit_)', re.I), 1.18, 28.0),
-    (re.compile(r'^(Dash|Dash_Start|Dash_Front|Dash_Back)', re.I), 1.22, 28.0),
-    (re.compile(r'^(Special_|Super_)', re.I), 1.16, 26.0),
-    (re.compile(r'^(Ultimate|DramaticFinish|DestructFinish)', re.I), 1.12, 24.0),
-)
-
-
-def _patch_fighter_movesets_in_datajs(types_arr: list, roster: dict) -> dict:
-    """Directly mod all 45 original characters' own movesets inside data.js (animation speeds/tempo),
-    keeping every original character's real frame lists, hitboxes, and chains intact — zero fake moves."""
-    fighter_types = {f['type'] for f in roster['fighters']}
-    fighters_patched = 0
-    anims_tuned = 0
-    samples: list[dict] = []
-
-    for t in types_arr:
-        if not isinstance(t, list) or len(t) < 8 or not isinstance(t[0], str) or not isinstance(t[7], list):
-            continue
-        tname = t[0]
-        if tname not in fighter_types:
-            continue
-        t_tuned = 0
-        for anim in t[7]:
-            if not isinstance(anim, list) or len(anim) < 2 or not isinstance(anim[0], str):
-                continue
-            aname = anim[0]
-            spd = anim[1]
-            if not isinstance(spd, (int, float)) or spd <= 0:
-                continue
-            for rx, mult, cap in _MOVESET_SPEED_RULES:
-                if rx.search(aname):
-                    new_spd = round(min(cap, max(float(spd), float(spd) * mult)), 2)
-                    if new_spd != spd:
-                        anim[1] = new_spd
-                        t_tuned += 1
-                        anims_tuned += 1
-                        if len(samples) < 24:
-                            samples.append({'type': tname, 'anim': aname, 'old_fps': round(float(spd), 2), 'new_fps': new_spd})
-                    break
-        if t_tuned:
-            fighters_patched += 1
-
-    return {
-        'fighters_patched': fighters_patched,
-        'anims_tuned': anims_tuned,
-        'samples': samples,
-    }
-
-
 def _describe_intro_anims(t_obj: list | None) -> list[dict]:
     if not t_obj or len(t_obj) < 8 or not isinstance(t_obj[7], list):
         return []
@@ -713,7 +663,6 @@ def apply_native_mods(root: Path, placed_frames: list[dict] | None = None) -> di
     title_info = _patch_project_title(project)
     eng_info = _patch_english_default(project)
     od_info = _patch_overdrive_globals(project)
-    moveset_src_info = _patch_fighter_movesets_in_datajs(types_arr, roster)
     native_select_extra, hud_faceset_info = _patch_t240_and_t247(types_arr, root, placed_frames)
     sheet_sync_info = _sync_modified_sheet_sizes(types_arr, root)
     menu_logo_info, _ = _patch_main_menu_logo_and_inspect(project, root)
@@ -760,7 +709,7 @@ def apply_native_mods(root: Path, placed_frames: list[dict] | None = None) -> di
         'hud_faceset': hud_faceset_info,
         'english_default': eng_info,
         'overdrive_globals': od_info,
-        'moveset_source_patch': moveset_src_info,
+        'intro_timing_preserved': True,
         'intro_audit': intro_audit_info,
         'mod_moves_fighters': manifest['fighter_count'],
         'mod_moves_total_anims': manifest['total_anims'],
@@ -773,11 +722,11 @@ def apply_native_mods(root: Path, placed_frames: list[dict] | None = None) -> di
         f"(rewrites={title_info['rewrites']}), menu_logo={menu_logo_info['patched']} "
         f"(targets={len(menu_logo_info.get('targets', []))}), c2runtime={c2_info['patched']} "
         f"({c2_info.get('replacements', 0)}), english_default={eng_info.get('patched')}, "
-        f"overdrive_globals={od_info['tuned_count']}, moveset_anims_tuned={moveset_src_info['anims_tuned']} "
-        f"across {moveset_src_info['fighters_patched']} fighters, t240={t240_frames}f (+{native_select_extra['added_frames']}), "
+        f"overdrive_globals={od_info['tuned_count']}, intro_timing_preserved=True, "
+        f"t240={t240_frames}f (+{native_select_extra['added_frames']}), "
         f"t247={hud_faceset_info['after_frames']}f (patched={hud_faceset_info['patched']}), "
         f"mod_moves={manifest['fighter_count']} fighters / {manifest['total_anims']} anims / {manifest['total_chains']} chains, "
-        f"intro_audit=t56:{intro_audit_info['t56_intro_count']}/t267:{intro_audit_info['t267_fusion_cutscenes']}.",
+        f"intro_audit=t56:{intro_audit_info['t56_intro_count']}/t57:{intro_audit_info['t57_intro_count']}/t267:{intro_audit_info['t267_fusion_cutscenes']}.",
         flush=True,
     )
     return report

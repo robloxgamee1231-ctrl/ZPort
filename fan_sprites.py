@@ -866,7 +866,7 @@ def remap_sheet_image(
 
 MAX_ALT_SHEETS_MB = 320.0
 MAX_CUTSCENE_BAKE_MB = 140.0
-SPOTLIGHT_CUTSCENE_FORMS = ('f2-m1', 'f2-m2', 'f3-m1', 'f3-m3', 'f1-m1', 'f15-m1', 'f35-m1', 'f3-m2')
+SPOTLIGHT_CUTSCENE_FORMS = ('f2-m1', 'f3-m2', 'f45-m1', 'f2-m2', 'f3-m1', 'f3-m3', 'f1-m1', 'f15-m1', 'f35-m1')
 
 
 def _find_c2_type(types_arr: list, tname: str):
@@ -1076,61 +1076,80 @@ def _gogito_intro_sort_key(aname: str) -> tuple[int, str]:
     return (999, aname)
 
 
-def _bake_gogito_intro_into_sheets(root: Path, p1_root: Path, scale_map: dict[str, int] | None = None) -> dict:
-    """Physically replace t56's exclusive Intro_Pt1..Intro_Pt10 frame cells inside
-    images/ml3-p1/f2-m1/<sheet>.png so GOGITO's REAL native Construct 2 intro shows
-    Gogeta Blue + Vegito Blue fusing into split-hair GOGITO (ZERO Goku, ZERO Vegeta, ZERO overlays!)."""
-    data_path = root / 'data.js'
-    f2m1_dir = p1_root / 'f2-m1'
-    if not data_path.is_file() or not f2m1_dir.is_dir():
-        return {'patched_cells': 0, 'skipped_shared_cells': 0, 'sheets_touched': 0, 'reason': 'missing_inputs'}
-    try:
-        doc = json.loads(data_path.read_text(encoding='utf-8-sig'))
-        types_arr = doc['project'][3]
-    except Exception as exc:
-        return {'patched_cells': 0, 'skipped_shared_cells': 0, 'sheets_touched': 0, 'reason': str(exc)}
+def _fusion_stage_progress(aname: str, idx: int, flen: int, max_pt: int) -> float:
+    """Map each exact Construct 2 Intro_PtN animation to its true fusion beat
+    (0..0.38 stance, 0.38..0.72 rush/link, 0.72..0.88 nova flash, 0.88..1.0 GOGITO reveal)."""
+    m = re.search(r'Pt(\d+)', aname, re.I)
+    if not m:
+        return 0.96
+    pt = max(1, int(m.group(1)))
+    t_local = idx / max(1, flen)
+    norm = (pt - 1 + t_local) / max(1.0, float(max_pt))
+    return min(1.0, max(0.0, norm))
 
-    t56 = _find_c2_type(types_arr, 't56')
-    if not t56 or len(t56) < 8 or not isinstance(t56[7], list):
-        return {'patched_cells': 0, 'skipped_shared_cells': 0, 'sheets_touched': 0, 'reason': 'no_t56'}
 
-    gogeta_idle, g_src = _pick_source_sprites(
-        root, types_arr, 't56', (r'^Idle$', r'^Parado$', r'^Stand$', r'^Intro_Final$'),
-        'gogetassjblue_', scale_map, max_count=3, flip_x=False,
+def _bake_single_fusion_intro(
+    root: Path,
+    types_arr: list,
+    target_dir: Path,
+    target_tname: str,
+    target_prefix: str,
+    left_tname: str,
+    left_prefix: str,
+    left_aura: tuple[int, int, int],
+    right_tname: str,
+    right_prefix: str,
+    right_aura: tuple[int, int, int],
+    max_pt: int,
+    scale_map: dict[str, int] | None = None,
+) -> dict:
+    """Physically replace a fighter's exclusive Intro_Pt1..Intro_PtN cells inside target_dir
+    with real left + mirrored right fusion sprites grounded on each frame's real (hx, hy) anchor."""
+    if not target_dir.is_dir():
+        return {'patched_cells': 0, 'skipped_shared_cells': 0, 'sheets_touched': 0, 'reason': 'missing_dir'}
+    t_obj = _find_c2_type(types_arr, target_tname)
+    if not t_obj or len(t_obj) < 8 or not isinstance(t_obj[7], list):
+        return {'patched_cells': 0, 'skipped_shared_cells': 0, 'sheets_touched': 0, 'reason': f'no_{target_tname}'}
+
+    left_idle, l_src = _pick_source_sprites(
+        root, types_arr, left_tname, (r'^Idle$', r'^Parado$', r'^Stand$', r'^Intro_Final$'),
+        left_prefix, scale_map, max_count=3, flip_x=False,
     )
-    gogeta_dash, _ = _pick_source_sprites(
-        root, types_arr, 't56', (r'^Dash$', r'^Dash_Start$', r'^Dash_Front$', r'^Correndo$', r'^Special_StardustBreaker'),
-        'gogetassjblue_', scale_map, max_count=3, flip_x=False,
+    left_dash, _ = _pick_source_sprites(
+        root, types_arr, left_tname, (r'^Dash$', r'^Dash_Start$', r'^Dash_Front$', r'^Correndo$', r'^Special_'),
+        left_prefix, scale_map, max_count=3, flip_x=False,
     )
-    vegito_idle, v_src = _pick_source_sprites(
-        root, types_arr, 't57', (r'^Idle$', r'^Parado$', r'^Stand$', r'^Intro_Final$'),
-        'vegettossjblue_', scale_map, max_count=3, flip_x=True,
+    right_idle, r_src = _pick_source_sprites(
+        root, types_arr, right_tname, (r'^Idle$', r'^Parado$', r'^Stand$', r'^Intro_Final$'),
+        right_prefix, scale_map, max_count=3, flip_x=True,
     )
-    vegito_dash, _ = _pick_source_sprites(
-        root, types_arr, 't57', (r'^Dash$', r'^Dash_Start$', r'^Dash_Front$', r'^Correndo$', r'^Special_Barrier'),
-        'vegettossjblue_', scale_map, max_count=3, flip_x=True,
+    right_dash, _ = _pick_source_sprites(
+        root, types_arr, right_tname, (r'^Dash$', r'^Dash_Start$', r'^Dash_Front$', r'^Correndo$', r'^Special_'),
+        right_prefix, scale_map, max_count=3, flip_x=True,
     )
-    if not gogeta_idle or not vegito_idle:
+    if not left_idle or not right_idle:
         return {
             'patched_cells': 0, 'skipped_shared_cells': 0, 'sheets_touched': 0,
-            'reason': 'missing_source_sprites', 'gogeta_found': len(gogeta_idle), 'vegito_found': len(vegito_idle),
+            'reason': 'missing_source_sprites', 'left_found': len(left_idle), 'right_found': len(right_idle),
         }
 
-    gogeta_pose = [_tint_edge_aura(im, (72, 240, 255)) for im in gogeta_idle]
-    gogeta_rush = [_tint_edge_aura(im, (72, 240, 255)) for im in (gogeta_dash or gogeta_idle)]
-    vegito_pose = [_tint_edge_aura(im, (255, 222, 68)) for im in vegito_idle]
-    vegito_rush = [_tint_edge_aura(im, (255, 222, 68)) for im in (vegito_dash or vegito_idle)]
+    # Build split-hair GOGITO reveal sprite from the target fighter's own Idle/Parado!
+    base_gogito_src = left_idle if left_tname == target_tname else right_idle
     gogito_climax = [
         _tint_edge_aura(
             remap_sheet_image(im, 'gogito-fusion', base_hair='blue', frame_rects=[(0, 0, im.width, im.height)]),
             (255, 232, 130),
         )
-        for im in gogeta_idle
+        for im in base_gogito_src
     ]
+    left_pose = [_tint_edge_aura(im, left_aura) for im in left_idle]
+    left_rush = [_tint_edge_aura(im, left_aura) for im in (left_dash or left_idle)]
+    right_pose = [_tint_edge_aura(im, right_aura) for im in right_idle]
+    right_rush = [_tint_edge_aura(im, right_aura) for im in (right_dash or right_idle)]
 
     intro_anims = []
     non_intro_rects: set[tuple[str, int, int, int, int]] = set()
-    for anim in t56[7]:
+    for anim in t_obj[7]:
         if not isinstance(anim, list) or len(anim) < 8 or not isinstance(anim[0], str) or not isinstance(anim[7], list):
             continue
         aname = anim[0]
@@ -1142,32 +1161,37 @@ def _bake_gogito_intro_into_sheets(root: Path, p1_root: Path, scale_map: dict[st
                     non_intro_rects.add((fr[0], int(fr[2]), int(fr[3]), int(fr[4]), int(fr[5])))
 
     intro_anims.sort(key=lambda a: _gogito_intro_sort_key(a[0]))
-    ordered_frames: list[tuple[str, str, int, int, int, int]] = []
-    for anim in intro_anims:
-        for fr in anim[7]:
-            if isinstance(fr, list) and len(fr) >= 6 and isinstance(fr[0], str):
-                fw, fh = int(fr[4]), int(fr[5])
-                if fw > 0 and fh > 0:
-                    ordered_frames.append((anim[0], fr[0], int(fr[2]), int(fr[3]), fw, fh))
+    if not intro_anims:
+        return {'patched_cells': 0, 'skipped_shared_cells': 0, 'sheets_touched': 0, 'reason': 'no_intro_anims'}
 
-    if not ordered_frames:
-        return {'patched_cells': 0, 'skipped_shared_cells': 0, 'sheets_touched': 0, 'reason': 'no_intro_frames'}
-
-    total = len(ordered_frames)
+    actual_max_pt = max(max_pt, max((_gogito_intro_sort_key(a[0])[0] for a in intro_anims if _gogito_intro_sort_key(a[0])[0] < 999), default=max_pt))
     patched_rects: dict[tuple[str, int, int, int, int], float] = {}
     skipped_shared = 0
-    for idx, (_aname, rel, fx, fy, fw, fh) in enumerate(ordered_frames):
-        key = (rel, fx, fy, fw, fh)
-        if key in non_intro_rects:
-            skipped_shared += 1
-            continue
-        # Keep the latest chronological stage if a rect appears twice across Intro_Pt*.
-        patched_rects[key] = idx / max(1, total - 1)
+    skipped_foreign = 0
+    total = 0
+    for anim in intro_anims:
+        aname = anim[0]
+        frames = anim[7]
+        flen = max(1, len(frames) - 1)
+        for idx, fr in enumerate(frames):
+            if not isinstance(fr, list) or len(fr) < 6 or not isinstance(fr[0], str):
+                continue
+            rel = fr[0]
+            fw, fh = int(fr[4]), int(fr[5])
+            if fw < 8 or fh < 8 or ('/' + target_prefix.lower()) not in rel.lower():
+                skipped_foreign += 1
+                continue
+            total += 1
+            key = (rel, int(fr[2]), int(fr[3]), fw, fh)
+            if key in non_intro_rects:
+                skipped_shared += 1
+                continue
+            patched_rects[key] = _fusion_stage_progress(aname, idx, flen, actual_max_pt)
 
     sheets_opened: dict[Path, Image.Image] = {}
     patched_cells = 0
     for (rel, fx, fy, fw, fh), prog in patched_rects.items():
-        target_path = f2m1_dir / Path(rel).name
+        target_path = target_dir / Path(rel).name
         if not target_path.is_file():
             continue
         if target_path not in sheets_opened:
@@ -1183,12 +1207,12 @@ def _bake_gogito_intro_into_sheets(root: Path, p1_root: Path, scale_map: dict[st
         if cw <= 0 or ch <= 0:
             continue
 
-        g_list = gogeta_rush if prog >= 0.44 else gogeta_pose
-        v_list = vegito_rush if prog >= 0.44 else vegito_pose
-        g_im = g_list[int(prog * len(g_list)) % len(g_list)]
-        v_im = v_list[int(prog * len(v_list)) % len(v_list)]
+        l_list = left_rush if 0.40 <= prog < 0.76 else left_pose
+        r_list = right_rush if 0.40 <= prog < 0.76 else right_pose
+        l_im = l_list[int(prog * len(l_list)) % len(l_list)]
+        r_im = r_list[int(prog * len(r_list)) % len(r_list)]
         f_im = gogito_climax[int(prog * len(gogito_climax)) % len(gogito_climax)]
-        cell = _render_gogito_intro_frame(cw, ch, prog, g_im, v_im, f_im)
+        cell = _render_gogito_intro_frame(cw, ch, prog, l_im, r_im, f_im)
         sheet_im.paste((0, 0, 0, 0), (sx, sy, sx + cw, sy + ch))
         sheet_im.paste(cell, (sx, sy))
         patched_cells += 1
@@ -1199,12 +1223,49 @@ def _bake_gogito_intro_into_sheets(root: Path, p1_root: Path, scale_map: dict[st
     return {
         'patched_cells': patched_cells,
         'skipped_shared_cells': skipped_shared,
+        'skipped_foreign_cells': skipped_foreign,
         'sheets_touched': len(sheets_opened),
         'intro_anims': [a[0] for a in intro_anims],
         'total_intro_frames': total,
-        'gogeta_sources': g_src,
-        'vegito_sources': v_src,
+        'left_sources': l_src,
+        'right_sources': r_src,
     }
+
+
+def _bake_gogito_intro_into_sheets(root: Path, p1_root: Path, scale_map: dict[str, int] | None = None) -> dict:
+    """Backward-compatible wrapper: bakes native GOGITO intro into f2-m1 (Gogeta Blue t56)."""
+    data_path = root / 'data.js'
+    if not data_path.is_file():
+        return {'patched_cells': 0, 'skipped_shared_cells': 0, 'sheets_touched': 0, 'reason': 'missing_inputs'}
+    try:
+        doc = json.loads(data_path.read_text(encoding='utf-8-sig'))
+        types_arr = doc['project'][3]
+    except Exception as exc:
+        return {'patched_cells': 0, 'skipped_shared_cells': 0, 'sheets_touched': 0, 'reason': str(exc)}
+    return _bake_single_fusion_intro(
+        root, types_arr, p1_root / 'f2-m1', 't56', 'gogetassjblue_',
+        't56', 'gogetassjblue_', (72, 240, 255),
+        't57', 'vegettossjblue_', (255, 222, 68),
+        max_pt=10, scale_map=scale_map,
+    )
+
+
+def _bake_vegito_gogito_intro_into_sheets(root: Path, p1_root: Path, scale_map: dict[str, int] | None = None) -> dict:
+    """Bake native GOGITO Potara intro into f3-m2 (Vegito Blue t57)."""
+    data_path = root / 'data.js'
+    if not data_path.is_file():
+        return {'patched_cells': 0, 'skipped_shared_cells': 0, 'sheets_touched': 0, 'reason': 'missing_inputs'}
+    try:
+        doc = json.loads(data_path.read_text(encoding='utf-8-sig'))
+        types_arr = doc['project'][3]
+    except Exception as exc:
+        return {'patched_cells': 0, 'skipped_shared_cells': 0, 'sheets_touched': 0, 'reason': str(exc)}
+    return _bake_single_fusion_intro(
+        root, types_arr, p1_root / 'f3-m2', 't57', 'vegettossjblue_',
+        't57', 'vegettossjblue_', (255, 222, 68),
+        't56', 'gogetassjblue_', (72, 240, 255),
+        max_pt=7, scale_map=scale_map,
+    )
 
 
 def _bake_spotlight_cutscenes(
@@ -1256,6 +1317,8 @@ def _bake_spotlight_cutscenes(
                 continue
             for fr in anim[7]:
                 if isinstance(fr, list) and len(fr) >= 6 and isinstance(fr[0], str):
+                    if not fr[0].lower().startswith('images/cutscenes_sprite-'):
+                        continue
                     fx, fy, fw, fh = int(fr[2]), int(fr[3]), int(fr[4]), int(fr[5])
                     if fw > 0 and fh > 0:
                         rects_by_sheet.setdefault(fr[0], set()).add((fx, fy, fw, fh))
@@ -1481,6 +1544,339 @@ def _bake_gogito_cutscenes_into_sheets(
         'skipped_shared_cells': skipped_shared,
         'sheets_touched': len(opened),
         'cutscene_anims': [a[0] for a in target_anims],
+        'intro_sheets': sorted(str(p.relative_to(root)).replace('\\', '/') for p in opened.keys()),
+    }
+
+
+def _bake_vegito_gogito_cutscenes_into_sheets(
+    root: Path,
+    p1_root: Path,
+    baked_cutscenes: dict[str, dict[str, str]],
+    scale_map: dict[str, int] | None = None,
+) -> dict:
+    """Replace t267 VegettoBlue_Intro_Pt1..Pt4 & VegettoBlue_Intro_Final inside
+    images/ml3-p1/f3-m2/cutscenes_sprite-sheet*.png so GOGITO Potara ALSO plays a real
+    Vegito Blue + Gogeta Blue -> GOGITO Potara fusion cutscene (zero Goku/Vegeta/dummy frames!)."""
+    data_path = root / 'data.js'
+    f3m2_cuts = baked_cutscenes.get('f3-m2') or {}
+    if not data_path.is_file() or not f3m2_cuts:
+        return {'patched_cells': 0, 'skipped_shared_cells': 0, 'sheets_touched': 0, 'intro_sheets': []}
+    try:
+        doc = json.loads(data_path.read_text(encoding='utf-8-sig'))
+        types_arr = doc['project'][3]
+    except Exception as exc:
+        return {'patched_cells': 0, 'skipped_shared_cells': 0, 'sheets_touched': 0, 'reason': str(exc), 'intro_sheets': []}
+
+    t267 = _find_c2_type(types_arr, 't267')
+    if not t267 or len(t267) < 8 or not isinstance(t267[7], list):
+        return {'patched_cells': 0, 'skipped_shared_cells': 0, 'sheets_touched': 0, 'intro_sheets': []}
+
+    vegito_idle, _ = _pick_source_sprites(
+        root, types_arr, 't57', (r'^Idle$', r'^Parado$', r'^Stand$'),
+        'vegettossjblue_', scale_map, max_count=2, flip_x=False,
+    )
+    gogeta_idle, _ = _pick_source_sprites(
+        root, types_arr, 't56', (r'^Idle$', r'^Parado$', r'^Stand$'),
+        'gogetassjblue_', scale_map, max_count=2, flip_x=True,
+    )
+    if not vegito_idle or not gogeta_idle:
+        return {'patched_cells': 0, 'skipped_shared_cells': 0, 'sheets_touched': 0, 'reason': 'missing_source_sprites', 'intro_sheets': []}
+
+    v_im = _tint_edge_aura(vegito_idle[0], (255, 222, 68))
+    g_im = _tint_edge_aura(gogeta_idle[0], (72, 240, 255))
+    f_im = _tint_edge_aura(
+        remap_sheet_image(vegito_idle[0], 'gogito-fusion', base_hair='blue', frame_rects=[(0, 0, vegito_idle[0].width, vegito_idle[0].height)]),
+        (255, 232, 130),
+    )
+
+    target_rx = re.compile(r'^VegettoBlue_Intro_(Pt[1-4]|Final)$', re.I)
+    other_rects: set[tuple[str, int, int, int, int]] = set()
+    target_anims = []
+    for anim in t267[7]:
+        if not isinstance(anim, list) or len(anim) < 8 or not isinstance(anim[0], str) or not isinstance(anim[7], list):
+            continue
+        if target_rx.match(anim[0]):
+            target_anims.append(anim)
+        else:
+            for fr in anim[7]:
+                if isinstance(fr, list) and len(fr) >= 6 and isinstance(fr[0], str):
+                    other_rects.add((fr[0], int(fr[2]), int(fr[3]), int(fr[4]), int(fr[5])))
+
+    target_anims.sort(key=lambda a: _gogito_intro_sort_key(a[0]))
+    opened: dict[Path, Image.Image] = {}
+    patched_cells = 0
+    skipped_shared = 0
+    done_rects: set[tuple[str, int, int, int, int]] = set()
+
+    for anim in target_anims:
+        aname = anim[0]
+        # Map Pt1->Pt1, Pt2->Pt2, Pt3->Pt3, Pt4->Pt5 (reveal), Final->Final
+        stage = 'pt5' if 'pt4' in aname.lower() else aname
+        frames = anim[7]
+        flen = max(1, len(frames) - 1)
+        for idx, fr in enumerate(frames):
+            if not isinstance(fr, list) or len(fr) < 6 or not isinstance(fr[0], str):
+                continue
+            rel, fx, fy, fw, fh = fr[0], int(fr[2]), int(fr[3]), int(fr[4]), int(fr[5])
+            if fw < 8 or fh < 8 or not rel.lower().startswith('images/cutscenes_sprite-'):
+                continue
+            key = (rel, fx, fy, fw, fh)
+            if key in other_rects:
+                skipped_shared += 1
+                continue
+            if key in done_rects:
+                continue
+            dst_rel = f3m2_cuts.get(rel)
+            if not dst_rel:
+                continue
+            dst_path = root / dst_rel
+            if not dst_path.is_file():
+                continue
+            if dst_path not in opened:
+                with Image.open(dst_path) as cim:
+                    opened[dst_path] = cim.convert('RGBA')
+            sheet_im = opened[dst_path]
+            sc = float((scale_map or {}).get(rel, 1.0) or 1.0)
+            sx, sy = int(round(fx * sc)), int(round(fy * sc))
+            sw, sh = max(1, int(round(fw * sc))), max(1, int(round(fh * sc)))
+            if sx >= sheet_im.width or sy >= sheet_im.height:
+                continue
+            cw, ch = min(sw, sheet_im.width - sx), min(sh, sheet_im.height - sy)
+            cell = _render_gogito_cutscene_frame(cw, ch, stage, idx / flen, v_im, g_im, f_im)
+            sheet_im.paste(cell, (sx, sy))
+            done_rects.add(key)
+            patched_cells += 1
+
+    for dst_path, sheet_im in opened.items():
+        sheet_im.save(dst_path, format='PNG', compress_level=6)
+
+    return {
+        'patched_cells': patched_cells,
+        'skipped_shared_cells': skipped_shared,
+        'sheets_touched': len(opened),
+        'cutscene_anims': [a[0] for a in target_anims],
+        'intro_sheets': sorted(str(p.relative_to(root)).replace('\\', '/') for p in opened.keys()),
+    }
+
+
+def _render_ssj5_cutscene_frame(
+    fw: int,
+    fh: int,
+    stage: str,
+    progress: float,
+    base_im: Image.Image,
+    ssj5_im: Image.Image,
+) -> Image.Image:
+    """Render a crisp widescreen SSJ5 Goku GT spawn transformation cutscene frame directly
+    into images/ml3-p1/f45-m1/cutscenes_sprite-sheet5.png (zero overlays, zero hue shift!)."""
+    canvas = Image.new('RGBA', (fw, fh), (10, 14, 28, 255))
+    if fw < 8 or fh < 8:
+        return canvas
+    d = ImageDraw.Draw(canvas, 'RGBA')
+    cx, cy = fw * 0.5, fh * 0.56
+    low = stage.lower()
+
+    # Dramatic primal storm backdrop (deep slate-navy rising toward silver-gold aura glow)
+    glow_amt = 0.25 if 'pt1' in low else (0.72 if 'pt2' in low else (0.95 - 0.35 * progress))
+    for y in range(fh):
+        t = y / max(1, fh - 1)
+        r = int(round(12 + 34 * glow_amt * (1.0 - abs(t - 0.6))))
+        g = int(round(18 + 38 * glow_amt * (1.0 - abs(t - 0.6))))
+        b = int(round(36 + 52 * glow_amt))
+        d.line((0, y, fw, y), fill=(min(255, r), min(255, g), min(255, b), 255))
+
+    # Ground line shockwave
+    gy = int(round(fh * 0.86))
+    d.ellipse((cx - fw * 0.42, gy - 4, cx + fw * 0.42, gy + 6), outline=(232, 242, 255, 190), width=1)
+
+    if 'pt1' in low:
+        # Base GT charging primal golden-silver aura
+        b_fit = _fit_sprite(base_im, max(10, int(fw * 0.48)), max(12, int(fh * 0.78)))
+        ar = max(8, int(round(min(fw, fh) * 0.34)))
+        d.ellipse((cx - ar, cy - ar, cx + ar, cy + ar), fill=(255, 206, 86, 110))
+        canvas.alpha_composite(b_fit, ((fw - b_fit.width) // 2, max(0, gy - b_fit.height)))
+        return canvas
+
+    if 'pt2' in low:
+        # Blinding silver-white lightning pillar erupting straight up!
+        pw = max(6, int(round(fw * (0.20 + 0.14 * progress))))
+        d.rectangle((cx - pw, 0, cx + pw, fh), fill=(210, 232, 255, 150))
+        d.rectangle((cx - pw * 0.55, 0, cx + pw * 0.55, fh), fill=(255, 255, 255, 235))
+        for i in range(4):
+            sx = int(round(cx + math.sin(progress * 10 + i * 1.7) * pw * 1.25))
+            col = (255, 218, 96, 235) if i % 2 == 0 else (238, 248, 255, 235)
+            d.line((sx, 0, int(cx - (sx - cx) * 0.6), gy), fill=col, width=max(1, fw // 90))
+        return canvas
+
+    # GokuGT_Intro_Final (0..1): golden flash -> flowing silver SSJ5 mane & fur hero reveal!
+    if progress < 0.24:
+        t = 1.0 - (progress / 0.24)
+        _draw_fusion_burst(canvas, 0.55 + 0.40 * t)
+    s_fit = _fit_sprite(ssj5_im, max(12, int(fw * 0.62)), max(14, int(fh * 0.88)))
+    lx = (fw - s_fit.width) // 2
+    ly = max(0, gy - s_fit.height)
+    # Roaring silver-white primal mane & golden-amber SSJ5 rim aura behind the fighter!
+    r_outer = max(10, int(round(min(fw, fh) * (0.40 + 0.08 * math.sin(progress * math.pi * 6)))))
+    d.ellipse((cx - r_outer, cy - r_outer, cx + r_outer, cy + r_outer), fill=(216, 236, 255, 118))
+    d.ellipse((cx - r_outer * 0.72, cy - r_outer * 0.72, cx + r_outer * 0.72, cy + r_outer * 0.72), fill=(255, 246, 224, 148))
+    # Flowing jagged silver-gold SSJ5 lightning arcs
+    for i in range(6):
+        ang = i * (math.pi / 3.0) + progress * 4.2
+        x1 = cx + math.cos(ang) * r_outer * 0.45
+        y1 = cy + math.sin(ang) * r_outer * 0.45
+        x2 = cx + math.cos(ang + 0.22) * r_outer * 1.12
+        y2 = cy + math.sin(ang + 0.22) * r_outer * 0.96
+        col = (242, 248, 255, 230) if i % 2 == 0 else (255, 206, 84, 225)
+        d.line((x1, y1, x2, y2), fill=col, width=max(1, fh // 50))
+    canvas.alpha_composite(s_fit, (lx, ly))
+    return canvas
+
+
+def _bake_ssj5_gokugt_intro_and_cutscenes(
+    root: Path,
+    p1_root: Path,
+    baked_cutscenes: dict[str, dict[str, str]],
+    scale_map: dict[str, int] | None = None,
+) -> dict:
+    """Bake real SSJ5 Goku GT spawn transformation intro (t99 Intro + t267 GokuGT_Intro_Pt1..Final)
+    directly into images/ml3-p1/f45-m1/ PNG spritesheets."""
+    data_path = root / 'data.js'
+    f45_dir = p1_root / 'f45-m1'
+    f45_cuts = baked_cutscenes.get('f45-m1') or {}
+    if not data_path.is_file() or not f45_dir.is_dir():
+        return {'intro_cells': 0, 'cutscene_cells': 0, 'intro_sheets': []}
+    try:
+        doc = json.loads(data_path.read_text(encoding='utf-8-sig'))
+        types_arr = doc['project'][3]
+    except Exception as exc:
+        return {'intro_cells': 0, 'cutscene_cells': 0, 'reason': str(exc), 'intro_sheets': []}
+
+    base_idle, _ = _pick_source_sprites(
+        root, types_arr, 't99', (r'^Idle$', r'^Parado$', r'^Stand$'),
+        'gokugt_', scale_map, max_count=2, flip_x=False,
+    )
+    if not base_idle:
+        return {'intro_cells': 0, 'cutscene_cells': 0, 'reason': 'missing_gokugt_sprites', 'intro_sheets': []}
+
+    ssj5_hero = _tint_edge_aura(
+        remap_sheet_image(base_idle[0], 'silver-god', base_hair='black', frame_rects=[(0, 0, base_idle[0].width, base_idle[0].height)]),
+        (238, 246, 255),
+    )
+    base_glow = _tint_edge_aura(base_idle[0], (255, 206, 78))
+
+    # 1) Patch t99 exclusive Intro animation frames (if any) inside images/ml3-p1/f45-m1/gokugt_*.png
+    intro_cells = 0
+    t99 = _find_c2_type(types_arr, 't99')
+    if t99 and len(t99) >= 8 and isinstance(t99[7], list):
+        non_intro: set[tuple[str, int, int, int, int]] = set()
+        intro_anims = []
+        for anim in t99[7]:
+            if not isinstance(anim, list) or len(anim) < 8 or not isinstance(anim[0], str) or not isinstance(anim[7], list):
+                continue
+            if re.match(r'^Intro', anim[0], re.I):
+                intro_anims.append(anim)
+            else:
+                for fr in anim[7]:
+                    if isinstance(fr, list) and len(fr) >= 6 and isinstance(fr[0], str):
+                        non_intro.add((fr[0], int(fr[2]), int(fr[3]), int(fr[4]), int(fr[5])))
+        opened_sp: dict[Path, Image.Image] = {}
+        for anim in intro_anims:
+            frames = anim[7]
+            flen = max(1, len(frames) - 1)
+            for idx, fr in enumerate(frames):
+                if not isinstance(fr, list) or len(fr) < 6 or not isinstance(fr[0], str):
+                    continue
+                rel, fx, fy, fw, fh = fr[0], int(fr[2]), int(fr[3]), int(fr[4]), int(fr[5])
+                if fw < 8 or fh < 8 or 'gokugt_' not in rel.lower():
+                    continue
+                if (rel, fx, fy, fw, fh) in non_intro:
+                    continue
+                dst_path = f45_dir / Path(rel).name
+                if not dst_path.is_file():
+                    continue
+                if dst_path not in opened_sp:
+                    with Image.open(dst_path) as sim:
+                        opened_sp[dst_path] = sim.convert('RGBA')
+                sheet_im = opened_sp[dst_path]
+                sc = float((scale_map or {}).get(rel, 1.0) or 1.0)
+                sx, sy = int(round(fx * sc)), int(round(fy * sc))
+                cw, ch = min(max(1, int(round(fw * sc))), sheet_im.width - sx), min(max(1, int(round(fh * sc))), sheet_im.height - sy)
+                if sx >= sheet_im.width or sy >= sheet_im.height or cw <= 0 or ch <= 0:
+                    continue
+                prog = idx / flen
+                cell = Image.new('RGBA', (cw, ch), (0, 0, 0, 0))
+                if prog < 0.35:
+                    sp = _fit_sprite(base_glow, max(6, cw - 2), max(6, ch - 2))
+                    cell.alpha_composite(sp, ((cw - sp.width) // 2, max(0, ch - sp.height)))
+                elif prog < 0.65:
+                    _draw_fusion_burst(cell, (prog - 0.35) / 0.30)
+                else:
+                    sp = _fit_sprite(ssj5_hero, max(6, cw - 2), max(6, ch - 2))
+                    cell.alpha_composite(sp, ((cw - sp.width) // 2, max(0, ch - sp.height)))
+                sheet_im.paste((0, 0, 0, 0), (sx, sy, sx + cw, sy + ch))
+                sheet_im.paste(cell, (sx, sy))
+                intro_cells += 1
+        for dst_path, sheet_im in opened_sp.items():
+            sheet_im.save(dst_path, format='PNG', compress_level=6)
+
+    # 2) Patch t267 GokuGT_Intro_Pt1, GokuGT_Intro_Pt2, GokuGT_Intro_Final inside cutscenes_sprite-sheet5.png
+    cutscene_cells = 0
+    opened_cut: dict[Path, Image.Image] = {}
+    t267 = _find_c2_type(types_arr, 't267')
+    if t267 and len(t267) >= 8 and isinstance(t267[7], list) and f45_cuts:
+        target_rx = re.compile(r'^GokuGT_Intro_(Pt[12]|Final)$', re.I)
+        other_rects: set[tuple[str, int, int, int, int]] = set()
+        target_anims = []
+        for anim in t267[7]:
+            if not isinstance(anim, list) or len(anim) < 8 or not isinstance(anim[0], str) or not isinstance(anim[7], list):
+                continue
+            if target_rx.match(anim[0]):
+                target_anims.append(anim)
+            else:
+                for fr in anim[7]:
+                    if isinstance(fr, list) and len(fr) >= 6 and isinstance(fr[0], str):
+                        other_rects.add((fr[0], int(fr[2]), int(fr[3]), int(fr[4]), int(fr[5])))
+        done_rects: set[tuple[str, int, int, int, int]] = set()
+        for anim in target_anims:
+            aname = anim[0]
+            frames = anim[7]
+            flen = max(1, len(frames) - 1)
+            for idx, fr in enumerate(frames):
+                if not isinstance(fr, list) or len(fr) < 6 or not isinstance(fr[0], str):
+                    continue
+                rel, fx, fy, fw, fh = fr[0], int(fr[2]), int(fr[3]), int(fr[4]), int(fr[5])
+                if fw < 8 or fh < 8 or not rel.lower().startswith('images/cutscenes_sprite-'):
+                    continue
+                key = (rel, fx, fy, fw, fh)
+                if key in other_rects or key in done_rects:
+                    continue
+                dst_rel = f45_cuts.get(rel)
+                if not dst_rel:
+                    continue
+                dst_path = root / dst_rel
+                if not dst_path.is_file():
+                    continue
+                if dst_path not in opened_cut:
+                    with Image.open(dst_path) as cim:
+                        opened_cut[dst_path] = cim.convert('RGBA')
+                sheet_im = opened_cut[dst_path]
+                sc = float((scale_map or {}).get(rel, 1.0) or 1.0)
+                sx, sy = int(round(fx * sc)), int(round(fy * sc))
+                cw, ch = min(max(1, int(round(fw * sc))), sheet_im.width - sx), min(max(1, int(round(fh * sc))), sheet_im.height - sy)
+                if sx >= sheet_im.width or sy >= sheet_im.height or cw <= 0 or ch <= 0:
+                    continue
+                cell = _render_ssj5_cutscene_frame(cw, ch, aname, idx / flen, base_glow, ssj5_hero)
+                sheet_im.paste(cell, (sx, sy))
+                done_rects.add(key)
+                cutscene_cells += 1
+        for dst_path, sheet_im in opened_cut.items():
+            sheet_im.save(dst_path, format='PNG', compress_level=6)
+
+    return {
+        'intro_cells': intro_cells,
+        'cutscene_cells': cutscene_cells,
+        'sheets_touched': len(opened_cut),
+        'intro_sheets': sorted(str(p.relative_to(root)).replace('\\', '/') for p in opened_cut.keys()),
     }
 
 
@@ -1629,23 +2025,37 @@ def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tu
         )
 
     gogito_intro_stats = _bake_gogito_intro_into_sheets(root, p1_root, scale_map)
+    vegito_gogito_intro_stats = _bake_vegito_gogito_intro_into_sheets(root, p1_root, scale_map)
     baked_cutscenes, cutscene_stats = _bake_spotlight_cutscenes(root, p1_root, roster, scale_map)
     gogito_cutscene_stats = _bake_gogito_cutscenes_into_sheets(root, p1_root, baked_cutscenes, scale_map)
+    vegito_gogito_cutscene_stats = _bake_vegito_gogito_cutscenes_into_sheets(root, p1_root, baked_cutscenes, scale_map)
+    ssj5_gokugt_stats = _bake_ssj5_gokugt_intro_and_cutscenes(root, p1_root, baked_cutscenes, scale_map)
+
+    intro_cutscene_sheets = {
+        k: v for k, v in (
+            ('f2-m1', gogito_cutscene_stats.get('intro_sheets', [])),
+            ('f3-m2', vegito_gogito_cutscene_stats.get('intro_sheets', [])),
+            ('f45-m1', ssj5_gokugt_stats.get('intro_sheets', [])),
+        ) if v
+    }
     print(
-        f"Baked native GOGITO intro into f2-m1 sheets: cells={gogito_intro_stats.get('patched_cells', 0)}, "
-        f"skipped_shared={gogito_intro_stats.get('skipped_shared_cells', 0)}, "
-        f"sheets={gogito_intro_stats.get('sheets_touched', 0)}.",
+        f"Baked native intros: f2-m1={gogito_intro_stats.get('patched_cells', 0)}c, "
+        f"f3-m2={vegito_gogito_intro_stats.get('patched_cells', 0)}c, "
+        f"f45-m1={ssj5_gokugt_stats.get('intro_cells', 0)}c.",
         flush=True,
     )
     print(
         f"Pre-baked spotlight t267 cutscenes: sheets={cutscene_stats.get('baked_sheets', 0)} "
         f"({cutscene_stats.get('baked_mb', 0.0):.1f} MB), forms={cutscene_stats.get('forms', [])}, "
-        f"gogito_cutscene_cells={gogito_cutscene_stats.get('patched_cells', 0)}.",
+        f"intro_cuts=f2-m1:{gogito_cutscene_stats.get('patched_cells', 0)}/"
+        f"f3-m2:{vegito_gogito_cutscene_stats.get('patched_cells', 0)}/"
+        f"f45-m1:{ssj5_gokugt_stats.get('cutscene_cells', 0)}.",
         flush=True,
     )
 
     roster['bakedSheets'] = baked_map
     roster['bakedCutscenes'] = baked_cutscenes
+    roster['introCutsceneSheets'] = intro_cutscene_sheets
     roster['bakedStats'] = {
         'form1_overwritten': 0,
         'original_sheets_untouched': True,
@@ -1653,8 +2063,11 @@ def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tu
         'alt_mb': round(extra_bytes / (1024 * 1024), 2),
         'default_form': 0,
         'gogito_intro_bake': gogito_intro_stats,
+        'vegito_gogito_intro_bake': vegito_gogito_intro_stats,
         'cutscene_bake': cutscene_stats,
         'gogito_cutscene_bake': gogito_cutscene_stats,
+        'vegito_gogito_cutscene_bake': vegito_gogito_cutscene_stats,
+        'ssj5_gokugt_bake': ssj5_gokugt_stats,
     }
     (root / 'sheet-audit.json').write_text(json.dumps(sheet_audit, indent=2) + '\n', encoding='utf-8')
     (root / 'mod-roster.json').write_text(json.dumps(roster, separators=(',', ':')) + '\n', encoding='utf-8')
