@@ -318,10 +318,24 @@ async function main() {
         });
       }
 
+      // Wait 1.6s past unlock so the READY? ink splash fades cleanly before idle screenshot & movement tests
+      if (opts.playMoves) await sleep(1600);
       // Give textures 1.2s to finish uploading, capture idle shot with live aura + HUD faceset!
       await sleep(1200);
       if (opts.captureIdle) await snapPng(`${label}_idle`);
-      info.skinStatus = await gf.evaluate(() => window.ZLFanSkins.status());
+      info.skinStatus = await gf.evaluate(() => {
+        const st = window.ZLFanSkins.status();
+        const r = cr_getC2Runtime();
+        const t247 = r.types_by_index.find(t => t && t.name === 't247');
+        const p1Hud = t247?.instances?.find(i => i.x < 542);
+        const fInfo = idx => {
+          const fr = t247?.animations?.[0]?.frames?.[idx];
+          return fr ? { f: fr.texture_file, x: fr.offx, y: fr.offy, w: fr.width, h: fr.height, sp: fr.spritesheeted } : null;
+        };
+        st.t247Cur = p1Hud ? { cf: p1Hud.cur_frame, x: Math.round(p1Hud.x), y: Math.round(p1Hud.y), w: Math.round(p1Hud.width), h: Math.round(p1Hud.height), fr: fInfo(p1Hud.cur_frame) } : null;
+        st.t247Diag = { 45: fInfo(45), 50: fInfo(50), 53: fInfo(53), 57: fInfo(57), 196: fInfo(196) };
+        return st;
+      });
 
       // Measure real FPS / frame timing over 1.2s
       info.perf = await gf.evaluate(async () => {
@@ -438,7 +452,7 @@ async function main() {
 
     // 2) SSJ5 GOGITO (f2-m4) vs Vegito (watch REAL SSJ5 GOGITO splash cutscene + movements + ki + E/R/T!)
     await launchBattle('f2-m4', 2, 3, 'ssj5_gogito', {
-      pauseAI: true, captureIntro: true, captureIdle: true, captureCharge: true, playMoves: true, captureActionKey: 'e',
+      pauseAI: true, captureIntro: true, captureIdle: true, captureCharge: true, playMoves: true, captureActionKey: 't',
     });
 
     // 3) GOGITO Fusion (f2-m1) — watch real Fusion intro!

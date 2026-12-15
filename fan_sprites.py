@@ -107,8 +107,9 @@ def _is_hair_pixel(r: int, g: int, b: int, lum_byte: int, mx: int, mn: int, base
     if base_hair in ('silver', 'white'):
         return sat <= 0.26 and 108 <= lum_byte < 232
     if base_hair == 'black':
-        # Tight gate prevents dark boots, muscle creases & warm shadows from turning neon.
-        return y_frac <= (0.54 if is_portrait else 1.0) and 22 < lum_byte <= 84 and sat <= 0.36 and r <= g + 16
+        # Unlock interior charcoal hair pixels (lum 15..96) so black-haired fighters (e.g. Kid Goku GT)
+        # transform cleanly while pure <=14 ink outlines remain crisp!
+        return y_frac <= (0.54 if is_portrait else 1.0) and 14 < lum_byte <= 96 and sat <= 0.38 and r <= g + 16
     return False
 
 
@@ -775,15 +776,24 @@ def remap_sheet_image(
         sat = np.where(mx > 0, (mx - mn) / np.maximum(1, mx), 0.0)
         is_eye_white = vis & (lum >= 232) & ((mx - mn) <= 30)
         is_ol = vis & (~is_eye_white) & ((lum <= 24) | ((mx <= 34) & ((mx - mn) <= 12)))
+        if base_hair == 'black':
+            # On black-haired fighters (e.g. Kid Goku GT / Goku Base / Vegeta Base), interior hair
+            # cells sit in lum 15..34! Keep pure <=14 ink & 1px outer silhouette crisp, unlock interior hair.
+            a_pad = np.pad(a >= 16, 1, mode='constant', constant_values=False)
+            is_edge = ~(a_pad[:-2, 1:-1] & a_pad[2:, 1:-1] & a_pad[1:-1, :-2] & a_pad[1:-1, 2:])
+            is_hair_interior = vis & (~is_eye_white) & (~is_edge) & (lum > 14) & (lum <= 96) & (sat <= 0.38) & (r <= g + 16)
+            is_ol_eff = is_ol & (~is_hair_interior)
+        else:
+            is_ol_eff = is_ol
         is_skin = (
-            vis & (~is_ol) & (~is_eye_white)
+            vis & (~is_ol_eff) & (~is_eye_white)
             & (b >= 58) & (g >= 68) & (r > g) & (g > b)
             & (mx >= 100) & ((mx - mn) >= 20)
             & ((r - b) >= 24) & ((r - b) <= 128)
             & ((r - g) >= 8) & ((r - g) <= 92)
             & ((g - b) <= 78)
         )
-        cand = vis & (~is_ol) & (~is_eye_white) & (~is_skin)
+        cand = vis & (~is_ol_eff) & (~is_eye_white) & (~is_skin)
         if base_hair == 'gold':
             is_hair = cand & (r >= 130) & (g >= 100) & (b <= g * 0.80) & ((r - b) >= 38) & (sat >= 0.30)
         elif base_hair == 'blue':
@@ -799,13 +809,14 @@ def remap_sheet_image(
         elif base_hair in ('silver', 'white'):
             is_hair = cand & (sat <= 0.26) & (lum >= 108) & (lum < 232)
         elif base_hair == 'black':
-            is_hair = cand & (lum > 22) & (lum <= 84) & (sat <= 0.36) & (r <= g + 16)
+            # Include interior charcoal hair pixels (lum 15..96) while protecting pure <=14 ink & skin
+            is_hair = cand & (lum > 14) & (lum <= 96) & (sat <= 0.38) & (r <= g + 16)
         else:
             is_hair = np.zeros_like(vis)
 
         if np.any(is_hair):
             if base_hair == 'black':
-                h_lum = np.minimum(255, np.rint(lum.astype(np.float32) * 2.15 + 62)).astype(np.uint8)
+                h_lum = np.minimum(255, np.rint(lum.astype(np.float32) * 2.15 + 78)).astype(np.uint8)
             elif base_hair in ('silver', 'white'):
                 h_lum = np.clip(np.rint((lum.astype(np.float32) - 90) * 1.45 + 75), 0, 255).astype(np.uint8)
             else:
