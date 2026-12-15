@@ -194,11 +194,51 @@
     movesetCard.hidden = false;
   }
 
+  function rgbToCss(rgb, fallback) {
+    return (Array.isArray(rgb) && rgb.length >= 3) ? `rgb(${rgb[0]},${rgb[1]},${rgb[2]})` : fallback;
+  }
+
+  function syncThemeAndQuickPicks(id, preset, customProfile) {
+    const rootStyle = document.documentElement?.style;
+    const c1 = preset?.accent || rgbToCss(preset?.aura1, '#6ef2ff');
+    const c2 = rgbToCss(preset?.aura2, preset?.badge || '#ffd84c');
+    if (rootStyle && rootStyle.setProperty) {
+      rootStyle.setProperty('--mod-accent', c1);
+      rootStyle.setProperty('--mod-accent2', c2);
+      rootStyle.setProperty('--mod-aura-grad', `linear-gradient(90deg, ${c1}, ${c2})`);
+    }
+    const preview = document.getElementById('mod-preview');
+    const mpName = document.getElementById('mp-name');
+    const mpBase = document.getElementById('mp-base');
+    const mpUlt = document.getElementById('mp-ult');
+    if (preview) {
+      if (!preset || id === 'original') {
+        preview.hidden = true;
+      } else {
+        preview.hidden = false;
+        if (mpName) mpName.textContent = preset.name || id;
+        if (mpBase) mpBase.textContent = preset.baseLabel || preset.archetype || '';
+        if (mpUlt) {
+          const bits = [];
+          if (preset.ultName) bits.push(`ULT: ${preset.ultName}`);
+          if (preset.id === 'f2-m1') bits.push('Gogeta + Vegito Fusion Intro');
+          else if (customProfile) bits.push('Custom Filter Profile');
+          else if (preset.archetype) bits.push(preset.archetype);
+          mpUlt.textContent = bits.join(' · ');
+        }
+      }
+    }
+    for (const qbtn of document.querySelectorAll('[data-quick]')) {
+      qbtn.classList?.toggle('is-active', qbtn.getAttribute('data-quick') === (id || 'original'));
+    }
+  }
+
   function updateModHelp(id, customProfile) {
     if (deleteCustomBtn) deleteCustomBtn.hidden = !customProfile;
     renderMovesetCard(id, customProfile);
-    if (!modHelp) return;
     const preset = customProfile || skinApi()?.PRESETS?.[id];
+    syncThemeAndQuickPicks(id, preset, customProfile);
+    if (!modHelp) return;
     if (!preset) {
       modHelp.textContent = 'All 45 fighters are original vanilla. Pick ONE modded character above — or press F / Tab / 2–4 on a fighter in Character Select — to equip ONLY that fighter (all others stay original!).';
       return;
@@ -284,15 +324,38 @@
     btn.addEventListener('click', () => {
       const target = btn.getAttribute('data-layout');
       if (target) modApi()?.goToLayout?.(target);
+      for (const b of document.querySelectorAll('[data-layout]')) b.classList?.toggle('is-active', b === btn);
       frame.contentWindow?.focus?.();
     });
   }
+  function highlightTeamButton(teamStr) {
+    for (const b of document.querySelectorAll('[data-team]')) {
+      const raw = b.getAttribute('data-team') || '';
+      b.classList?.toggle('is-active', raw.replace(',', 'v') === teamStr);
+    }
+  }
+  try { highlightTeamButton(localStorage.getItem('ZLegendsTeam') || '1v1'); } catch (_) {}
   for (const btn of document.querySelectorAll('[data-team]')) {
     btn.addEventListener('click', () => {
       const raw = btn.getAttribute('data-team') || '1,1';
       const [p, e] = raw.split(',').map(Number);
       modApi()?.setTeamSize?.(p, e);
       modApi()?.goToLayout?.('Nova Selecao De Personagens');
+      highlightTeamButton(`${p}v${e}`);
+      frame.contentWindow?.focus?.();
+    });
+  }
+  for (const qbtn of document.querySelectorAll('[data-quick]')) {
+    qbtn.addEventListener('click', () => {
+      const target = qbtn.getAttribute('data-quick') || 'original';
+      populateAllModsDropdown();
+      if ([...fanSkin.options].some(o => o.value === target)) {
+        fanSkin.value = target;
+      } else {
+        fanSkin.value = 'original';
+        skinApi()?.set?.(target);
+      }
+      applyFanSkin();
       frame.contentWindow?.focus?.();
     });
   }
