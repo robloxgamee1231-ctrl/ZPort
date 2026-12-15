@@ -110,18 +110,15 @@ sandbox.ZLFanSkins.registerRoster({
   }],
 });
 
-assert.equal(sandbox.ZLFanSkins.status().selected, 'auto-m1');
-assert.equal(sandbox.ZLFanSkins.status().baseViewMode, false);
+assert.equal(sandbox.ZLFanSkins.status().selected, 'original');
+assert.equal(sandbox.ZLFanSkins.status().profile, null);
 assert.equal(sandbox.ZLFanSkins.setForm(2, 1), 'f2-m1');
 assert.equal(domOverlayCalls, 0);
 assert.equal(nameTextInst.text, 'GOGITO Fusion');
 assert.equal(sandbox.ZLFanSkins.setCrossover, undefined, 'Crossovers must be completely removed!');
-// Verify setAutoForm1() restores modded Form 1 default after explicit Vanilla Base switch
+// Verify switching back to 'original' turns ALL mods off cleanly
 assert.equal(sandbox.ZLFanSkins.set('original'), 'original');
-assert.equal(sandbox.ZLFanSkins.status().baseViewMode, true);
-assert.equal(sandbox.ZLFanSkins.setAutoForm1(), 'auto-m1');
-assert.equal(sandbox.ZLFanSkins.status().baseViewMode, false);
-assert.equal(sandbox.ZLFanSkins.getEffectiveProfile(runtime)?.id, 'f2-m1');
+assert.equal(sandbox.ZLFanSkins.status().profile, null);
 assert.equal(sandbox.ZLFanSkins.setForm(2, 1), 'f2-m1');
 
 // 1) Active-frame sub-rect transform (64x64 inside 2048x2048 sheet -> standalone=true)
@@ -180,41 +177,51 @@ sandbox.ZLFanSkins.registerRoster({
   edition: 'Modded Legends 3 — NDX Overdrive 45x3', fighterCount: 1, formCount: 1,
   palettes: { 'gogito-fusion': samplePalette },
   bakedSheets: {
-    'images/gogetassjblue_jogador-sheet0.png': {
-      '0': 'images/mod-sheets/base/gogetassjblue_jogador-sheet0.png',
-      '1': 'images/gogetassjblue_jogador-sheet0.png',
-      '2': 'images/mod-sheets/f2-m2/gogetassjblue_jogador-sheet0.png',
+    'images/gogetassjblue_inimigo-sheet0.png': {
+      '0': 'images/gogetassjblue_inimigo-sheet0.png',
+      '1': 'images/ml3-p1/f2-m1/gogetassjblue_inimigo-sheet0.png',
+      '2': 'images/ml3-p1/f2-m2/gogetassjblue_inimigo-sheet0.png',
+    },
+    'images/gokuui_inimigo-sheet0.png': {
+      '0': 'images/gokuui_inimigo-sheet0.png',
+      '1': 'images/ml3-p1/f1-m1/gokuui_inimigo-sheet0.png',
     },
   },
   fighters: [{
-    fighterId: 2, baseAtlasFrame: 182, baseHudFrame: 181,
-    type: 't56', prefix: 'gogetassjblue_', label: 'Gogeta Blue', baseHair: 'blue', archetype: 'Fusion',
+    fighterId: 2, type: 't56', prefix: 'gogetassjblue_', label: 'Gogeta Blue', baseHair: 'blue', archetype: 'Fusion',
     cutscenePrefixes: ['GogetaBlue_', 'Gogeta_'],
     forms: [{ id: 'f2-m1', formIdx: 1, atlasFrame: 49, hudFrame: 48, name: 'GOGITO Fusion', ultName: 'Soul Punisher Overdrive', paletteMode: 'gogito-fusion', fx: 'halo', aura1: [110, 242, 255], aura2: [255, 212, 92], accent: '#6ef2ff', speed: 1.24, jump: 1.15, beamDmg: 1.32, ultMult: 1.60 }],
   }],
 });
 runtime.running_layout.name = 'Cena De Luta';
-const nativeBakedInst = {
-  type: { name: 't56' }, runtime, x: 200, y: 300, cur_frame: 0, curWebGLTexture: 'baked-on-disk-tex',
-  curFrame: { spritesheeted: true, offx: 120, offy: 80, texture_file: 'images/gogetassjblue_jogador-sheet0.png', texture_img: { naturalWidth: 2048, naturalHeight: 2048, complete: true }, width: 64, height: 64 },
+const gogetaInst = {
+  type: { name: 't56' }, runtime, x: 200, y: 300, cur_frame: 0, curWebGLTexture: 'orig-gogeta-tex',
+  curFrame: { spritesheeted: true, offx: 120, offy: 80, texture_file: 'images/gogetassjblue_inimigo-sheet0.png', texture_img: { naturalWidth: 2048, naturalHeight: 2048, complete: true }, width: 64, height: 64 },
 };
+const gokuOtherInst = {
+  type: { name: 't55' }, runtime, x: 200, y: 300, cur_frame: 0, curWebGLTexture: 'orig-goku-tex',
+  curFrame: { spritesheeted: true, offx: 120, offy: 80, texture_file: 'images/gokuui_inimigo-sheet0.png', texture_img: { naturalWidth: 2048, naturalHeight: 2048, complete: true }, width: 64, height: 64 },
+};
+// 1b) Equipping Gogeta f2-m1 swaps ONLY Gogeta t56 to images/ml3-p1/f2-m1/... while Goku t55 stays vanilla!
 assert.equal(sandbox.ZLFanSkins.setForm(2, 1), 'f2-m1');
-assert.equal(SpriteProto.drawGL.call(nativeBakedInst, runtime.glwrap), 'ok-gl');
-assert.equal(nativeBakedInst._seen.tex, 'baked-on-disk-tex', 'Baked Form 1 must render straight from the modified PNG on disk!');
+assert.equal(SpriteProto.drawGL.call(gogetaInst, runtime.glwrap), 'ok-gl');
+assert.notEqual(gogetaInst._seen.tex, 'orig-gogeta-tex', 'Equipped f2-m1 must load pre-baked ml3-p1 sheet for t56!');
+assert.equal(SpriteProto.drawGL.call(gokuOtherInst, runtime.glwrap), 'ok-gl');
+assert.equal(gokuOtherInst._seen.tex, 'orig-goku-tex', 'Other fighters (Goku t55) MUST stay 100% untouched vanilla!');
 
-// 1c) Switching to Vanilla Base loads pre-baked base sheet cleanly AND borrows t240 base backup frame 182!
-assert.equal(sandbox.ZLFanSkins.set('original'), 'original');
-assert.equal(SpriteProto.drawGL.call(nativeBakedInst, runtime.glwrap), 'ok-gl');
-assert.notEqual(nativeBakedInst._seen.tex, 'baked-on-disk-tex', 'Vanilla Base must swap back to images/mod-sheets/base/ copy!');
+// 1c) On Character Select, ONLY slot 2 borrows modded frame 49 — slot 1 stays original vanilla!
 runtime.running_layout.name = 'Nova Selecao De Personagens';
-const fakeBaseFrames = Array.from({ length: 226 }, (_, i) => ({ idx: i, offx: 0, offy: 0, width: 40, height: 56, texture_file: 'images/personagem_select_sprite-sheet0.png' }));
-const baseTile = {
-  type: { name: 't240' }, runtime, x: 350, y: 510, cur_frame: 2, curFrame: fakeBaseFrames[2],
-  cur_animation: { frames: fakeBaseFrames }, curWebGLTexture: 'slot-atlas-tex',
-};
-assert.equal(SpriteProto.drawGL.call(baseTile, runtime.glwrap), 'ok-gl');
-assert.equal(baseTile._seen.frame.idx, 182, 'Vanilla Base must borrow backup portrait cell 182!');
+const fakeSelectFrames = Array.from({ length: 181 }, (_, i) => ({ idx: i, offx: 0, offy: 0, width: 40, height: 56, texture_file: 'images/personagem_select_sprite-sheet0.png' }));
+const slot1 = { type: { name: 't240' }, runtime, x: 250, y: 510, cur_frame: 1, curFrame: fakeSelectFrames[1], cur_animation: { frames: fakeSelectFrames }, curWebGLTexture: 'slot-atlas-tex' };
+const slot2 = { type: { name: 't240' }, runtime, x: 350, y: 510, cur_frame: 2, curFrame: fakeSelectFrames[2], cur_animation: { frames: fakeSelectFrames }, curWebGLTexture: 'slot-atlas-tex' };
+assert.equal(SpriteProto.drawGL.call(slot1, runtime.glwrap), 'ok-gl');
+assert.equal(slot1._seen.frame.idx, 1, 'Slot 1 (unmodded Goku) MUST remain vanilla frame 1!');
+assert.equal(SpriteProto.drawGL.call(slot2, runtime.glwrap), 'ok-gl');
+assert.equal(slot2._seen.frame.idx, 49, 'Slot 2 (equipped Gogeta) MUST borrow modded frame 49!');
+// 1d) Turning mod off restores Gogeta t56 back to vanilla immediately
 runtime.running_layout.name = 'Cena De Luta';
-sandbox.ZLFanSkins.setForm(2, 1);
+assert.equal(sandbox.ZLFanSkins.set('original'), 'original');
+assert.equal(SpriteProto.drawGL.call(gogetaInst, runtime.glwrap), 'ok-gl');
+assert.equal(gogetaInst._seen.tex, 'orig-gogeta-tex', 'Original mode must render untouched vanilla texture!');
 
 console.log('fan-skins-unit.cjs PASSED');

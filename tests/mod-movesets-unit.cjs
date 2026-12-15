@@ -61,7 +61,7 @@ const runtime = {
 
 let activeProfile = {
   id: 'f2-m1', name: 'GOGITO Fusion', ultName: 'Soul Punisher Overdrive',
-  archetype: 'Fusion Rush', paletteMode: 'gogito-fusion', types: ['t56'], type: 't56', formIdx: 1,
+  archetype: 'Fusion Rush', paletteMode: 'gogito-fusion', fighterId: 2, types: ['t56'], type: 't56', formIdx: 1,
   speed: 1.24, jump: 1.15, beamDmg: 1.32, ultMult: 1.60, badge: '#6ef2ff',
 };
 
@@ -76,7 +76,7 @@ const sandbox = {
   document: { createElement() { domCalls++; return {}; } },
   cr_getC2Runtime: () => runtime,
   ZLControls: { keyDown: c => tappedKeys.push(c), keyUp: () => {} },
-  ZLFanSkins: { PRESETS: {}, status: () => ({ profile: null, effectiveProfile: activeProfile }), getEffectiveProfile: () => activeProfile },
+  ZLFanSkins: { PRESETS: {}, status: () => ({ profile: activeProfile }) },
 };
 sandbox.window = sandbox;
 
@@ -123,7 +123,7 @@ assert.ok(beh.maxspeed > 120);
 assert.ok(runtime.all_global_vars[0].data > 20);
 assert.ok(anim.speed > 10);
 
-// 4) [E] works EVEN when activeProfile is null (auto-resolved Form 1!), fires native combat tap + spawns C2 FX sprite!
+// 4) [E] fires for the equipped modded fighter (f2-m1) with native combat tap + moving C2 FX sprite!
 assert.equal(sandbox.ZLModMovesets.handleKey('KeyE'), true);
 assert.equal(tappedKeys[0], 'KeyK');
 assert.equal(playedAnims[0], ms1.signatures[0].anim);
@@ -145,5 +145,9 @@ assert.equal(sandbox.ZLModMovesets.handleKey('KeyT'), true);
 assert.ok(tappedKeys.includes('KeyP'));
 assert.equal(runtime.timescale, 0.35);
 assert.ok(sandbox.ZLModMovesets.activeFxCount() >= 2);
+
+// 6) Verify strict per-fighter isolation: if Jogador switches to Goku (1), Gogeta's f2-m1 moveset does NOT fire!
+runtime.all_global_vars.push({ name: 'Jogador', data: 1 });
+assert.equal(sandbox.ZLModMovesets.handleKey('KeyR'), false);
 
 console.log('mod-movesets-unit.cjs PASSED');

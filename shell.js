@@ -131,7 +131,7 @@
   function renderMovesetCard(id, customProfile) {
     if (!movesetCard) return;
     while (movesetCard.firstChild) movesetCard.removeChild(movesetCard.firstChild);
-    const data = (!customProfile && id && id !== 'original' && id !== 'auto-m1') ? movesetApi()?.getMoveList?.(id) : null;
+    const data = (!customProfile && id && id !== 'original') ? movesetApi()?.getMoveList?.(id) : null;
     if (!data) { movesetCard.hidden = true; return; }
 
     const head = document.createElement('div');
@@ -200,11 +200,7 @@
     if (!modHelp) return;
     const preset = customProfile || skinApi()?.PRESETS?.[id];
     if (!preset) {
-      if (id === 'original') {
-        modHelp.textContent = 'Vanilla Base mode active (unmodded sprites, portraits & moves). Switch back to "All 45 Modded — Form 1" or pick any form to play modded!';
-      } else {
-        modHelp.textContent = 'ALL 45 fighters are fully modded out of the box (Form 1 baked into images/ml3-p1/, select atlas, HUD facesets & E/R/T movesets!). Press F / Tab / 1–4 or re-click a fighter in Character Select to switch Base / Form 1 / Form 2 / Form 3.';
-      }
+      modHelp.textContent = 'All 45 fighters are original vanilla. Pick ONE modded character above — or press F / Tab / 2–4 on a fighter in Character Select — to equip ONLY that fighter (all others stay original!).';
       return;
     }
     const parts = [];
@@ -231,8 +227,8 @@
       }
     }
     let saved = prev;
-    if (!saved || saved === 'auto-m1') {
-      try { saved = localStorage.getItem('ZLegendsFanSkinV2') || 'auto-m1'; } catch (_) {}
+    if (!saved || saved === 'original') {
+      try { saved = localStorage.getItem('ZLegendsFanSkinV3') || 'original'; } catch (_) {}
     }
     if (saved && [...fanSkin.options].some(o => o.value === saved)) fanSkin.value = saved;
   }
@@ -305,12 +301,11 @@
     populateAllModsDropdown();
     applyStageMode();
     applyModeSettings();
-    const val = fanSkin.value || 'auto-m1';
+    const val = fanSkin.value || 'original';
     const custom = customFighters.find(f => f.id === val) || null;
     if (custom) skinApi()?.setProfile(custom);
-    else if (val === 'auto-m1') skinApi()?.setAutoForm1?.();
     else skinApi()?.set(val);
-    try { localStorage.setItem('ZLegendsFanSkinV2', val); } catch (_) {}
+    try { localStorage.setItem('ZLegendsFanSkinV3', val); } catch (_) {}
     updateModHelp(val, custom);
   }
   window.ZLUpdateModHelp = (val) => {
@@ -323,8 +318,8 @@
   };
 
   renderCustomOptions();
-  try { fanSkin.value = localStorage.getItem('ZLegendsFanSkinV2') || 'auto-m1'; } catch (_) {}
-  if (!fanSkin.value) fanSkin.value = 'auto-m1';
+  try { fanSkin.value = localStorage.getItem('ZLegendsFanSkinV3') || 'original'; } catch (_) {}
+  if (!fanSkin.value) fanSkin.value = 'original';
   fanSkin.addEventListener('change', applyFanSkin);
   frame.addEventListener('load', () => {
     applyFanSkin();
@@ -381,7 +376,7 @@
       customFighters = customFighters.filter(f => f.id !== id);
       saveCustomFighters(customFighters);
       renderCustomOptions();
-      fanSkin.value = 'auto-m1';
+      fanSkin.value = 'original';
       applyFanSkin();
     });
   }
