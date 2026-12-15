@@ -296,18 +296,182 @@ def build_form_portrait(atlas: Image.Image, fighter_id: int, form: dict, base_ha
     return build_form_portrait_from_tile(crop_select_tile(atlas, fighter_id), form, base_hair=base_hair)
 
 
+def _build_ramp_lut_np(np_mod, stops):
+    dark, mid, lit = stops[0], stops[1], stops[2]
+    v = np_mod.arange(256, dtype=np_mod.float32) / 255.0
+    lut = np_mod.empty((256, 3), dtype=np_mod.uint8)
+    lo = v < 0.55
+    t_lo = np_mod.clip(v[lo] / 0.55, 0.0, 1.0)[:, None]
+    t_hi = np_mod.clip((v[~lo] - 0.55) / 0.45, 0.0, 1.0)[:, None]
+    d = np_mod.array(dark, dtype=np_mod.float32)
+    m = np_mod.array(mid, dtype=np_mod.float32)
+    l = np_mod.array(lit, dtype=np_mod.float32)
+    lut[lo] = np_mod.clip(np_mod.rint(d + (m - d) * t_lo), 0, 255).astype(np_mod.uint8)
+    lut[~lo] = np_mod.clip(np_mod.rint(m + (l - m) * t_hi), 0, 255).astype(np_mod.uint8)
+    return lut
+
+
+def remap_sheet_image(sheet: Image.Image, mode_name: str, base_hair: str = 'black') -> Image.Image:
+    """Directly bake 4-zone Hair/Gi/Trim/Skin/Eye-White/Sel-Out pixel art into a full Construct 2
+    fighter spritesheet (identical dimensions, preserving 100% of original UVs, hitboxes & linework).
+    Uses vectorized NumPy when available (~0.05s per 2048x2048 sheet), with pure-Pillow fallback."""
+    pal = PALETTE_MODES[mode_name]
+    gi_stops = pal.get('gi') or [pal['dark'], pal['mid'], pal['lit']]
+    hair_stops = pal.get('hair') or [pal['dark'], pal['lit'], pal.get('rim', pal['lit'])]
+    trim_stops = pal.get('trim_ramp') or [pal['dark'], pal['trim'], pal['lit']]
+    outline = pal['outline']
+    rim = pal['rim']
+    hair_glow = pal.get('hair_glow') or rim
+    keep_skin = bool(pal.get('keep_skin', True))
+
+    rgba = sheet.convert('RGBA')
+    try:
+        import numpy as np
+    except ImportError:
+        # Pure-Python fallback (used only for small unit tests without NumPy).
+        w, h = rgba.size
+        out = Image.new('RGBA', (w, h), (0, 0, 0, 0))
+        sp = rgba.load()
+        op = out.load()
+        for y in range(h):
+            for x in range(w):
+                r, g, b, a = sp[x, y]
+                if a < 16:
+                    continue
+                mx = max(r, g, b)
+                mn = min(r, g, b)
+                lum = (r * 77 + g * 150 + b * 29) >> 8
+                if mx <= 30:
+                    op[x, y] = (*outline, a)
+                elif lum >= 232 and (mx - mn) <= 30:
+                    op[x, y] = (r, g, b, a)
+                elif keep_skin and _is_skin_rgb(r, g, b):
+                    op[x, y] = (r, g, b, a)
+                elif _is_hair_pixel(r, g, b, lum, mx, mn, base_hair, 0.25):
+                    h_lum = min(255, lum * 2 + 64) if base_hair == 'black' else lum
+                    op[x, y] = (*_sample_ramp(hair_stops, h_lum), a)
+                elif _is_trim_pixel(r, g, b, mx, mn, base_hair):
+                    op[x, y] = (*_sample_ramp(trim_stops, lum), a)
+                else:
+                    op[x, y] = (*_sample_ramp(gi_stops, lum), a)
+        return out
+
+    arr = np.array(rgba, dtype=np.uint8, copy=True)
+    r = arr[..., 0].astype(np.int16)
+    g = arr[..., 1].astype(np.int16)
+    b = arr[..., 2].astype(np.int16)
+    a = arr[..., 3]
+    vis = a >= 16
+    mx = np.maximum(np.maximum(r, g), b)
+    mn = np.minimum(np.minimum(r, g), b)
+    lum = ((r * 77 + g * 150 + b * 29) >> 8).astype(np.uint8)
+    sat = np.where(mx > 0, (mx - mn) / np.maximum(1, mx), 0.0)
+
+    is_ol = vis & (mx <= 30)
+    is_eye = vis & (~is_ol) & (lum >= 232) & ((mx - mn) <= 30)
+    if keep_skin:
+        is_skin = (
+            vis & (~is_ol) & (~is_eye)
+            & (b >= 58) & (g >= 68) & (r > g) & (g > b)
+            & (mx >= 100) & ((mx - mn) >= 20)
+            & ((r - b) >= 24) & ((r - b) <= 128)
+            & ((r - g) >= 8) & ((r - g) <= 92)
+            & ((g - b) <= 78)
+        )
+    else:
+        is_skin = np.zeros_like(vis)
+
+    remap_mask = vis & (~is_ol) & (~is_eye) & (~is_skin)
+
+    # 4-zone Hair mask (matching pixel-fx.js identically on full spritesheets: no y_frac cutoff!)
+    if not base_hair or base_hair in ('bald', 'horn'):
+        is_hair = np.zeros_like(vis)
+    elif base_hair == 'gold':
+        is_hair = remap_mask & (r >= 130) & (g >= 100) & (b <= g * 0.80) & ((r - b) >= 38) & (sat >= 0.30)
+    elif base_hair == 'blue':
+        is_hair = remap_mask & (b >= 105) & (b >= r + 18) & (g >= r + 6) & (sat >= 0.26)
+    elif base_hair == 'pink':
+        is_hair = remap_mask & (r >= 118) & (b >= 84) & (g <= np.minimum(r, b) * 0.88) & (sat >= 0.24)
+    elif base_hair == 'green':
+        is_hair = remap_mask & (g >= 104) & (g >= r + 10) & (g >= b + 12) & (sat >= 0.26)
+    elif base_hair == 'purple':
+        is_hair = remap_mask & (r >= 68) & (b >= 95) & (g <= np.minimum(r, b) * 0.84) & (sat >= 0.26)
+    elif base_hair == 'red':
+        is_hair = remap_mask & (r >= 118) & ((r - g) >= 35) & ((r - b) >= 32) & (sat >= 0.30)
+    elif base_hair in ('silver', 'white'):
+        is_hair = remap_mask & (sat <= 0.26) & (lum >= 108) & (lum < 232)
+    elif base_hair == 'black':
+        is_hair = remap_mask & (mx > 28) & (lum <= 96) & (sat <= 0.44)
+    else:
+        is_hair = np.zeros_like(vis)
+
+    # Trim mask (belt/sash/wristbands/boots)
+    trim_base = remap_mask & (~is_hair) & (sat >= 0.38)
+    is_trim = np.zeros_like(vis)
+    if base_hair not in ('gold', 'red'):
+        is_trim |= trim_base & ((r - b) > 38) & (r > 90)
+    if base_hair != 'blue':
+        is_trim |= trim_base & ((b - r) > 42) & (b > 95)
+    if base_hair not in ('pink', 'purple'):
+        is_trim |= trim_base & (r > 110) & (b > 90) & (g < 85)
+
+    is_gi = remap_mask & (~is_hair) & (~is_trim)
+
+    gi_lut = _build_ramp_lut_np(np, gi_stops)
+    hair_lut = _build_ramp_lut_np(np, hair_stops)
+    trim_lut = _build_ramp_lut_np(np, trim_stops)
+
+    out = arr.copy()
+    if np.any(is_ol):
+        out[is_ol, :3] = np.array(outline, dtype=np.uint8)
+    if np.any(is_gi):
+        out[is_gi, :3] = gi_lut[lum[is_gi]]
+    if np.any(is_trim):
+        out[is_trim, :3] = trim_lut[lum[is_trim]]
+    if np.any(is_hair):
+        h_lum = np.minimum(255, lum[is_hair].astype(np.int16) * 2 + 64).astype(np.uint8) if base_hair == 'black' else lum[is_hair]
+        out[is_hair, :3] = hair_lut[h_lum]
+
+    # Subtle crisp 1px top-left rim light on opaque silhouette edges
+    opaque = a >= 190
+    edge = np.zeros_like(opaque)
+    edge[:, 1:] |= opaque[:, 1:] & (a[:, :-1] < 120)
+    edge[1:, :] |= opaque[1:, :] & (a[:-1, :] < 120)
+    rim_gi = edge & (is_gi | is_trim)
+    rim_hair = edge & is_hair
+    if np.any(rim_gi):
+        rc = np.array(rim, dtype=np.int16)
+        out[rim_gi, :3] = ((out[rim_gi, :3].astype(np.int16) * 172 + rc * 84) >> 8).astype(np.uint8)
+    if np.any(rim_hair):
+        hc = np.array(hair_glow, dtype=np.int16)
+        out[rim_hair, :3] = ((out[rim_hair, :3].astype(np.int16) * 168 + hc * 88) >> 8).astype(np.uint8)
+
+    return Image.fromarray(out, mode='RGBA')
+
+
+FIRST_BASE_BACKUP_FRAME = 181
+MAX_ALT_SHEETS_MB = 260.0
+
+
 def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tuple[dict[str, int], list[dict]]:
-    """Build-time Construct 2 atlas modder (pure 45x3 DBZ Overdrive):
-      1. Keeps personagem_select_sprite-sheet0.png cells 0..45 intact (Base 45 DBZ fighters).
-      2. Stamps ALL 135 modded DBZ form portraits (45x3) directly into empty cells 46..180,
-         using hand-crafted custom pixel-art portraits in assets/mod-art/portraits/ where present
-         and 4-zone Hair/Gi/Trim/Skin real-art remaps for every remaining form.
-      3. Installs assets/mod-art/modded-legends-3-logo.png into images/ for Main Menu replacement.
-      4. Emits mod-roster.json (with exact atlasFrame/hudFrame per form) and mod-portraits/ PNGs."""
+    """Build-time Construct 2 sprite & atlas modder (pure 45x3 DBZ Overdrive):
+      1. DIRECTLY modifies every fighter's real Player 1 spritesheet (images/{prefix}jogador-sheet*.png)
+         to bake their signature Overdrive Form 1 appearance right into the game's actual PNG files!
+         (Preserves exact dimensions, UVs, hotspots, collision boxes, and keeps *_inimigo-* vanilla!)
+      2. Saves unmodified Base copies to images/mod-sheets/base/ and pre-bakes Forms 2 & 3 into
+         images/mod-sheets/f{fid}-m{2,3}/ so switching forms has zero CPU pixel-loop lag.
+      3. Stamps personagem_select_sprite-sheet0.png:
+           - cells 1..45    = signature Form 1 modded portraits (matches baked jogador sheets out of the box!)
+           - cells 46..180  = all 135 modded DBZ portraits (45 x 3)
+           - cells 181..225 = original Base portraits (for instant Base switching)
+      4. Installs assets/mod-art/modded-legends-3-logo.png into images/ for Main Menu replacement.
+      5. Emits mod-roster.json (with bakedSheets map, atlasFrame/hudFrame, baseAtlasFrame/baseHudFrame)
+         and mod-portraits/ PNGs."""
     import shutil
 
     roster = build_roster_dict()
-    atlas_path = root / 'images' / 'personagem_select_sprite-sheet0.png'
+    img_dir = root / 'images'
+    atlas_path = img_dir / 'personagem_select_sprite-sheet0.png'
     out_dir = root / 'mod-portraits'
     out_dir.mkdir(parents=True, exist_ok=True)
     placed_frames: list[dict] = []
@@ -332,6 +496,23 @@ def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tu
             base_hair = fighter.get('baseHair', 'black')
             base_tile = _crop_exact_tile(root, atlas_cache, rects, fid)
             base_tile.save(out_dir / f'{fid}-0.png', optimize=False)
+
+            # Backup Base portrait into cell 180 + fid (181..225) so players can switch back to Base cleanly.
+            base_cell = FIRST_BASE_BACKUP_FRAME + (fid - 1)
+            bx, by = portrait_cell_pos(base_cell)
+            if bx + CELL_W <= patched_atlas.width and by + CELL_H <= patched_atlas.height:
+                patched_atlas.paste(base_tile, (bx, by))
+                fighter['baseAtlasFrame'] = base_cell
+                fighter['baseHudFrame'] = base_cell - 1
+                placed_frames.append({
+                    'kind': 'base-backup',
+                    'id': f'f{fid}-base',
+                    'fighterId': fid,
+                    'formIdx': 0,
+                    'frame': base_cell,
+                    'x': bx, 'y': by, 'w': CELL_W, 'h': CELL_H,
+                })
+
             for form in fighter['forms']:
                 custom_path = custom_port_dir / f"{fid}-{form['formIdx']}.png"
                 if custom_path.is_file():
@@ -344,6 +525,15 @@ def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tu
                 else:
                     p = build_form_portrait_from_tile(base_tile, form, base_hair=base_hair)
                 p.save(out_dir / f"{fid}-{form['formIdx']}.png", optimize=False)
+
+                # Bake Form 1 directly into the default Character Select slot (cells 1..45)
+                # so the select screen & HUD match the directly-modded *_jogador-sheet*.png files!
+                if form['formIdx'] == 1:
+                    sx, sy = portrait_cell_pos(fid)
+                    if sx + CELL_W <= patched_atlas.width and sy + CELL_H <= patched_atlas.height:
+                        patched_atlas.paste(p, (sx, sy))
+                        form['defaultSlotPatched'] = True
+
                 px, py = portrait_cell_pos(next_cell)
                 if px + CELL_W <= patched_atlas.width and py + CELL_H <= patched_atlas.height:
                     patched_atlas.paste(p, (px, py))
@@ -363,15 +553,88 @@ def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tu
         patched_atlas.save(atlas_path, optimize=True)
         print(
             f"Patched images/personagem_select_sprite-sheet0.png in-place: "
-            f"{roster['fighterCount']} base + {roster['formCount']} DBZ mod frames "
+            f"slots 1..45=Form 1, 46..180=all 135 DBZ mods, 181..225=Base backups "
             f"(custom_art={custom_used}, exact_rects={len(rects)}, total_placed={len(placed_frames)}).",
             flush=True,
         )
     else:
         print('Skipping mod portraits: personagem_select_sprite-sheet0.png not found.', flush=True)
 
+    # Directly modify every fighter's real Player 1 spritesheet(s) (images/{prefix}jogador-sheet*.png)!
+    # Form 1 overwrites images/{prefix}jogador-sheet*.png in-place; Base, Form 2, Form 3 live in images/mod-sheets/.
+    baked_map: dict[str, dict[str, str]] = {}
+    overwritten_sheets: list[str] = []
+    alt_bytes = 0
+    alt_count = 0
+    alt_budget_bytes = int(MAX_ALT_SHEETS_MB * 1024 * 1024)
+    mod_sheets_root = img_dir / 'mod-sheets'
+    base_backup_dir = mod_sheets_root / 'base'
+
+    if img_dir.is_dir():
+        for fighter in roster['fighters']:
+            fid = fighter['fighterId']
+            prefix = fighter['prefix']
+            base_hair = fighter.get('baseHair', 'black')
+            forms_by_idx = {fm['formIdx']: fm for fm in fighter['forms']}
+            f1 = forms_by_idx.get(1)
+            if not f1:
+                continue
+            sheet_paths = sorted(img_dir.glob(f'{prefix}jogador-sheet*.png'))
+            for spath in sheet_paths:
+                rel = f'images/{spath.name}'
+                with Image.open(spath) as orig_im:
+                    orig_rgba = orig_im.convert('RGBA')
+                entry: dict[str, str] = {}
+
+                # Save original vanilla copy under images/mod-sheets/base/ so Base mode still works!
+                if alt_bytes < alt_budget_bytes:
+                    base_backup_dir.mkdir(parents=True, exist_ok=True)
+                    base_dst = base_backup_dir / spath.name
+                    shutil.copyfile(spath, base_dst)
+                    entry['0'] = f'images/mod-sheets/base/{spath.name}'
+                    alt_bytes += base_dst.stat().st_size
+                    alt_count += 1
+
+                # DIRECTLY overwrite the real game spritesheet with Form 1 (signature Overdrive mod)!
+                mod1 = remap_sheet_image(orig_rgba, f1['paletteMode'], base_hair=base_hair)
+                mod1.save(spath, format='PNG', compress_level=6)
+                entry['1'] = rel
+                overwritten_sheets.append(rel)
+
+                # Pre-bake Form 2 & Form 3 into images/mod-sheets/f{fid}-m{idx}/ (subject to disk budget)!
+                for alt_idx in (2, 3):
+                    fm = forms_by_idx.get(alt_idx)
+                    if not fm or alt_bytes >= alt_budget_bytes:
+                        continue
+                    alt_dir = mod_sheets_root / f'f{fid}-m{alt_idx}'
+                    alt_dir.mkdir(parents=True, exist_ok=True)
+                    alt_dst = alt_dir / spath.name
+                    mod_alt = remap_sheet_image(orig_rgba, fm['paletteMode'], base_hair=base_hair)
+                    mod_alt.save(alt_dst, format='PNG', compress_level=6)
+                    entry[str(alt_idx)] = f'images/mod-sheets/f{fid}-m{alt_idx}/{spath.name}'
+                    alt_bytes += alt_dst.stat().st_size
+                    alt_count += 1
+
+                baked_map[rel] = entry
+
+        if overwritten_sheets:
+            print(
+                f"Directly baked Form 1 pixel art into {len(overwritten_sheets)} real Player 1 spritesheets "
+                f"(images/*_jogador-sheet*.png), plus {alt_count} pre-baked Base/Form2/Form3 sheets "
+                f"({alt_bytes / (1024 * 1024):.1f} MB).",
+                flush=True,
+            )
+
+    roster['bakedSheets'] = baked_map
+    roster['bakedStats'] = {
+        'form1_overwritten': len(overwritten_sheets),
+        'alt_sheets': alt_count,
+        'alt_mb': round(alt_bytes / (1024 * 1024), 2),
+        'default_form': 1,
+        'overwritten_files': overwritten_sheets,
+    }
+
     if logo_src.is_file():
-        img_dir = root / 'images'
         img_dir.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(logo_src, img_dir / 'modded_legends_3_logo.png')
         print('Installed images/modded_legends_3_logo.png.', flush=True)

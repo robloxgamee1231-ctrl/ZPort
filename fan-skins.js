@@ -90,14 +90,17 @@
   let rosterPromise = null;
   let rosterByFighterId = new Map();
   let paletteMap = {};
+  let bakedSheetsMap = {};
   const PRESETS = {};
 
   let selected = 'original';
   let activeProfile = null;
+  let baseViewMode = false;
   let glLost = false;
   let blockedSince = 0;
 
   const sheetCache = new Map();
+  const bakedTexCache = new Map();
   const cutinCache = new Map();
   const facesetCache = new Map();
   const savedBehaviors = [];
@@ -132,6 +135,7 @@
     if (!data || !Array.isArray(data.fighters)) return false;
     rosterData = data;
     paletteMap = data.palettes || {};
+    bakedSheetsMap = data.bakedSheets || {};
     rosterByFighterId = new Map();
     for (const k of Object.keys(PRESETS)) delete PRESETS[k];
     for (const f of data.fighters) {
@@ -156,6 +160,8 @@
           formIdx: form.formIdx,
           atlasFrame: Number(form.atlasFrame || 0),
           hudFrame: Number(form.hudFrame || (form.atlasFrame ? form.atlasFrame - 1 : 0)),
+          baseAtlasFrame: Number(f.baseAtlasFrame || 0),
+          baseHudFrame: Number(f.baseHudFrame || 0),
           paletteMode: form.paletteMode,
           fx: form.fx,
           aura1: form.aura1,
@@ -303,9 +309,34 @@
   function clearTextures() {
     const runtime = window.cr_getC2Runtime?.();
     clearMap(sheetCache, runtime?.glwrap);
+    clearMap(bakedTexCache, runtime?.glwrap);
     clearMap(cutinCache, runtime?.glwrap);
     clearMap(facesetCache, runtime?.glwrap);
     if (runtime) runtime.redraw = true;
+  }
+
+  function getBakedSheetEntry(instance, texFile, formKey) {
+    const mapEntry = bakedSheetsMap[texFile];
+    if (!mapEntry || !mapEntry[formKey]) return null;
+    const targetRel = mapEntry[formKey];
+    // If this form IS the real overwritten game spritesheet itself, render natively with zero swap!
+    if (targetRel === texFile) return { nativeBaked: true };
+    let entry = bakedTexCache.get(targetRel);
+    if (entry?.failed) return null;
+    if (!entry && typeof Image === 'function') {
+      const img = new Image();
+      const url = cacheBust(targetRel);
+      entry = { img, source: img, ready: false, texture: null, failed: false, standalone: false, url };
+      bakedTexCache.set(targetRel, entry);
+      img.onload = () => {
+        if (entry.failed) return;
+        entry.ready = true;
+        if (instance?.runtime) instance.runtime.redraw = true;
+      };
+      img.onerror = () => { entry.failed = true; };
+      img.src = url;
+    }
+    return entry?.ready ? entry : null;
   }
 
   function matchesType(profile, typeName) {
@@ -359,11 +390,18 @@
   }
 
   function getModdedSheetEntry(instance) {
-    const profile = activeProfile;
     const frame = instance?.curFrame;
-    if (!profile || !frame || !frame.texture_file || !frame.texture_file.endsWith('.png')) return null;
+    if (!frame || !frame.texture_file || !frame.texture_file.endsWith('.png')) return null;
     const layout = instance?.runtime?.running_layout?.name;
     const tname = instance?.type?.name;
+
+    // Explicit Base (Original) mode: swap directly-baked Form 1 jogador sheets back to pre-baked vanilla copies!
+    if (baseViewMode && layout === BATTLE_LAYOUT && bakedSheetsMap[frame.texture_file]?.['0']) {
+      return getBakedSheetEntry(instance, frame.texture_file, '0');
+    }
+
+    const profile = activeProfile;
+    if (!profile) return null;
 
     const isBattleFighter = layout === BATTLE_LAYOUT &&
       matchesType(profile, tname) && matchesPrefixFile(profile, frame.texture_file);
@@ -374,6 +412,14 @@
       isSelectPreview = !profile.previewAnim || !animName || animName.toLowerCase() === profile.previewAnim.toLowerCase();
     }
     if (!isBattleFighter && !isPlayerFx && !isSelectPreview) return null;
+
+    // Prefer real build-time pre-baked PNG spritesheets for battle fighters (Form 1 = native file, zero swap;
+    // Forms 2 & 3 = exact UV-matched pre-baked full PNGs, zero CPU pixel remapping lag!).
+    if (isBattleFighter && profile.source === 'pixel-fx' && profile.formIdx >= 1 && profile.formIdx <= 3) {
+      const baked = getBakedSheetEntry(instance, frame.texture_file, String(profile.formIdx));
+      if (baked?.nativeBaked) return null;
+      if (baked) return baked;
+    }
 
     const srcImg = frame.texture_img;
     if (!srcImg || srcImg.complete === false || !(srcImg.naturalWidth || srcImg.width)) return null;
@@ -446,11 +492,26 @@
   }
 
   function getBorrowedAtlasPortrait(instance) {
-    const profile = activeProfile;
-    if (!profile || !profile.formIdx) return null;
     const tname = instance?.type?.name;
     const layout = instance?.runtime?.running_layout?.name;
     const cf = instance?.cur_frame;
+    if (baseViewMode) {
+      const isSelectBase = layout === SELECT_LAYOUT && tname === 't240' && cf >= 1 && cf <= 45;
+      const isHudBase = layout === BATTLE_LAYOUT && tname === 't247' &&
+        (typeof instance.x !== 'number' || instance.x < 542) && cf >= 0 && cf < 45;
+      if (isSelectBase || isHudBase) {
+        const fid = isSelectBase ? cf : (cf + 1);
+        const rf = rosterByFighterId.get(fid);
+        const bIdx = isSelectBase ? Number(rf?.baseAtlasFrame || 0) : Number(rf?.baseHudFrame || 0);
+        const animFrames = instance?.cur_animation?.frames;
+        if (bIdx > 0 && Array.isArray(animFrames) && animFrames[bIdx]) {
+          return { borrowFrame: animFrames[bIdx] };
+        }
+      }
+      return null;
+    }
+    const profile = activeProfile;
+    if (!profile || !profile.formIdx) return null;
     const isSelectSlot = layout === SELECT_LAYOUT && tname === 't240' && profile.fighterIds.includes(cf);
     const isHudFaceset = layout === BATTLE_LAYOUT && tname === 't247' &&
       (typeof instance.x !== 'number' || instance.x < 542) &&
@@ -655,13 +716,15 @@
   }
 
   function applySelection(nextId, profile) {
-    const changed = selected !== nextId || activeProfile?.type !== profile?.type ||
+    const nextBase = (nextId === 'original' && !profile);
+    const changed = selected !== nextId || baseViewMode !== nextBase || activeProfile?.type !== profile?.type ||
       activeProfile?.formIdx !== profile?.formIdx || activeProfile?.paletteMode !== profile?.paletteMode ||
       activeProfile?.hue !== profile?.hue || activeProfile?.sat !== profile?.sat ||
       activeProfile?.bright !== profile?.bright || activeProfile?.name !== profile?.name;
     if (changed) {
       clearTextures();
       selected = nextId;
+      baseViewMode = nextBase;
       activeProfile = profile;
       applyStatsAndNameplate();
     }

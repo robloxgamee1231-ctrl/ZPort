@@ -86,19 +86,65 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
             atlas_path = img_dir / 'personagem_select_sprite-sheet0.png'
             atlas.save(atlas_path)
 
+            # Create real Player 1 fighter spritesheets (Goku UI silver hair + Goku Base black hair) + enemy sheet (untouched!)
+            goku_sheet = Image.new('RGBA', (64, 64), (0, 0, 0, 0))
+            gd = ImageDraw.Draw(goku_sheet)
+            gd.rectangle([16, 4, 48, 20], fill=(186, 192, 204, 255))  # Goku UI real silver hair
+            gd.rectangle([20, 20, 44, 34], fill=(242, 188, 146, 255)) # skin -> preserved!
+            gd.rectangle([14, 34, 50, 58], fill=(235, 118, 26, 255))  # orange gi -> remapped!
+            goku_path = img_dir / 'gokuui_jogador-sheet0.png'
+            goku_sheet.save(goku_path)
+            enemy_path = img_dir / 'gokuui_inimigo-sheet0.png'
+            goku_sheet.save(enemy_path)
+
+            base_sheet = Image.new('RGBA', (64, 64), (0, 0, 0, 0))
+            bd = ImageDraw.Draw(base_sheet)
+            bd.rectangle([16, 4, 48, 20], fill=(42, 46, 58, 255))     # Goku Base real black hair -> Kaioken red
+            bd.rectangle([20, 20, 44, 34], fill=(242, 188, 146, 255)) # skin -> preserved!
+            base_path = img_dir / 'gokubase_jogador-sheet0.png'
+            base_sheet.save(base_path)
+
             counts, placed = fan_sprites.build_fan_sprites(root)
             self.assertEqual(len(counts), 45)
-            # Pure 45x3 DBZ Overdrive: exactly 135 modded portraits (cells 46..180), ZERO crossovers!
-            self.assertEqual(len(placed), 135)
-            self.assertEqual(placed[0]['frame'], 46)
-            self.assertEqual(placed[-1]['frame'], 180)
-            self.assertTrue(all(p['kind'] == 'dbz' for p in placed))
+            # Pure 45x3 DBZ Overdrive: 45 base backup frames (181..225) + 135 modded portraits (46..180)!
+            self.assertEqual(len(placed), 180)
+            dbz_placed = [p for p in placed if p['kind'] == 'dbz']
+            base_placed = [p for p in placed if p['kind'] == 'base-backup']
+            self.assertEqual(len(dbz_placed), 135)
+            self.assertEqual(len(base_placed), 45)
+            self.assertEqual(dbz_placed[0]['frame'], 46)
+            self.assertEqual(dbz_placed[-1]['frame'], 180)
+            self.assertEqual(base_placed[0]['frame'], 181)
+            self.assertEqual(base_placed[-1]['frame'], 225)
+
+            # Verify gokuui_jogador-sheet0.png & gokubase_jogador-sheet0.png WERE ACTUALLY MODIFIED ON DISK!
+            with Image.open(goku_path) as after_goku:
+                hair_px = after_goku.getpixel((32, 12))[:3]
+                skin_px = after_goku.getpixel((32, 26))[:3]
+                self.assertNotEqual(hair_px, (186, 192, 204), 'Real jogador spritesheet hair MUST be modded on disk!')
+                self.assertGreater(hair_px[2], 210, 'True MUI hair should glow bright pearl-silver!')
+                self.assertEqual(skin_px, (242, 188, 146), 'Skin tones must stay intact!')
+            with Image.open(base_path) as after_base:
+                self.assertGreater(after_base.getpixel((32, 12))[0], 150, 'Kaioken x100 hair must shift bright red!')
+                # Kaioken x100 sets keep_skin=False so skin intentionally glows with crimson-gold aura!
+                self.assertGreater(after_base.getpixel((32, 26))[0], 220)
+            # Enemy sheet MUST remain completely vanilla!
+            with Image.open(enemy_path) as after_enemy:
+                self.assertEqual(after_enemy.getpixel((32, 12))[:3], (186, 192, 204))
+            # Pre-baked Base, Form 2, and Form 3 sheets MUST exist under images/mod-sheets/!
+            self.assertTrue((img_dir / 'mod-sheets' / 'base' / 'gokuui_jogador-sheet0.png').is_file())
+            self.assertTrue((img_dir / 'mod-sheets' / 'f1-m2' / 'gokuui_jogador-sheet0.png').is_file())
+            self.assertTrue((img_dir / 'mod-sheets' / 'f1-m3' / 'gokuui_jogador-sheet0.png').is_file())
 
             manifest = json.loads((root / 'mod-roster.json').read_text(encoding='utf-8'))
             self.assertEqual(manifest['fighterCount'], 45)
             self.assertEqual(manifest['formCount'], 135)
             self.assertEqual(manifest['fighters'][0]['forms'][0]['atlasFrame'], 46)
             self.assertEqual(manifest['fighters'][0]['forms'][0]['hudFrame'], 45)
+            self.assertTrue(manifest['fighters'][0]['forms'][0]['defaultSlotPatched'])
+            self.assertEqual(manifest['fighters'][0]['baseAtlasFrame'], 181)
+            self.assertEqual(manifest['bakedStats']['form1_overwritten'], 2)
+            self.assertEqual(manifest['bakedStats']['alt_sheets'], 6)
             # Verify the 5 hand-crafted pixel-art portraits were tagged customArt=True
             custom_ids = [fm['id'] for f in manifest['fighters'] for fm in f['forms'] if fm.get('customArt')]
             self.assertEqual(sorted(custom_ids), ['f1-m1', 'f15-m1', 'f2-m1', 'f3-m1', 'f35-m1'])
@@ -109,7 +155,7 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
 
             with Image.open(atlas_path) as after:
                 self.assertEqual(after.size, (1024, 1024))
-                for cell in (46, 49, 180):
+                for cell in (1, 46, 49, 180, 181, 225):
                     cx, cy = fan_sprites.portrait_cell_pos(cell)
                     crop = after.crop((cx, cy, cx + 40, cy + 56))
                     self.assertIsNotNone(crop.getbbox(), f'Atlas cell {cell} must have stamped pixels')

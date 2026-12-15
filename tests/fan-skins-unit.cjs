@@ -166,4 +166,46 @@ runtime.all_global_vars[0].data = 55;
 sandbox.ZLFanSkins.runWatchdog(runtime);
 assert.equal(runtime.all_global_vars[0].data, 2);
 
+// 1b) When a fighter sheet IS natively baked into images/*_jogador-sheet*.png, Form 1 renders straight from disk (ZERO swap!)
+sandbox.ZLFanSkins.registerRoster({
+  edition: 'Modded Legends 3 — NDX Overdrive 45x3', fighterCount: 1, formCount: 1,
+  palettes: { 'gogito-fusion': samplePalette },
+  bakedSheets: {
+    'images/gogetassjblue_jogador-sheet0.png': {
+      '0': 'images/mod-sheets/base/gogetassjblue_jogador-sheet0.png',
+      '1': 'images/gogetassjblue_jogador-sheet0.png',
+      '2': 'images/mod-sheets/f2-m2/gogetassjblue_jogador-sheet0.png',
+    },
+  },
+  fighters: [{
+    fighterId: 2, baseAtlasFrame: 182, baseHudFrame: 181,
+    type: 't56', prefix: 'gogetassjblue_', label: 'Gogeta Blue', baseHair: 'blue', archetype: 'Fusion',
+    cutscenePrefixes: ['GogetaBlue_', 'Gogeta_'],
+    forms: [{ id: 'f2-m1', formIdx: 1, atlasFrame: 49, hudFrame: 48, name: 'GOGITO Fusion', ultName: 'Soul Punisher Overdrive', paletteMode: 'gogito-fusion', fx: 'halo', aura1: [110, 242, 255], aura2: [255, 212, 92], accent: '#6ef2ff', speed: 1.24, jump: 1.15, beamDmg: 1.32, ultMult: 1.60 }],
+  }],
+});
+runtime.running_layout.name = 'Cena De Luta';
+const nativeBakedInst = {
+  type: { name: 't56' }, runtime, x: 200, y: 300, cur_frame: 0, curWebGLTexture: 'baked-on-disk-tex',
+  curFrame: { spritesheeted: true, offx: 120, offy: 80, texture_file: 'images/gogetassjblue_jogador-sheet0.png', texture_img: { naturalWidth: 2048, naturalHeight: 2048, complete: true }, width: 64, height: 64 },
+};
+assert.equal(sandbox.ZLFanSkins.setForm(2, 1), 'f2-m1');
+assert.equal(SpriteProto.drawGL.call(nativeBakedInst, runtime.glwrap), 'ok-gl');
+assert.equal(nativeBakedInst._seen.tex, 'baked-on-disk-tex', 'Baked Form 1 must render straight from the modified PNG on disk!');
+
+// 1c) Switching to Vanilla Base loads pre-baked base sheet cleanly AND borrows t240 base backup frame 182!
+assert.equal(sandbox.ZLFanSkins.set('original'), 'original');
+assert.equal(SpriteProto.drawGL.call(nativeBakedInst, runtime.glwrap), 'ok-gl');
+assert.notEqual(nativeBakedInst._seen.tex, 'baked-on-disk-tex', 'Vanilla Base must swap back to images/mod-sheets/base/ copy!');
+runtime.running_layout.name = 'Nova Selecao De Personagens';
+const fakeBaseFrames = Array.from({ length: 226 }, (_, i) => ({ idx: i, offx: 0, offy: 0, width: 40, height: 56, texture_file: 'images/personagem_select_sprite-sheet0.png' }));
+const baseTile = {
+  type: { name: 't240' }, runtime, x: 350, y: 510, cur_frame: 2, curFrame: fakeBaseFrames[2],
+  cur_animation: { frames: fakeBaseFrames }, curWebGLTexture: 'slot-atlas-tex',
+};
+assert.equal(SpriteProto.drawGL.call(baseTile, runtime.glwrap), 'ok-gl');
+assert.equal(baseTile._seen.frame.idx, 182, 'Vanilla Base must borrow backup portrait cell 182!');
+runtime.running_layout.name = 'Cena De Luta';
+sandbox.ZLFanSkins.setForm(2, 1);
+
 console.log('fan-skins-unit.cjs PASSED');
