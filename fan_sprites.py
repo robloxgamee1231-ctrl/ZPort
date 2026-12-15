@@ -253,8 +253,11 @@ def remap_portrait_pixels(tile: Image.Image, mode_name: str, base_hair: str = 'b
                             sclera_cnt += 1
         for dx, dy in ((-1, 0), (1, 0)):
             nx = x + dx
-            if 0 <= nx < w and skin_mask[y][nx]:
-                skin_card += 1
+            if 0 <= nx < w:
+                if skin_mask[y][nx]:
+                    skin_card += 1
+                elif sp[nx, y][3] < 120:
+                    return False
         return sclera_cnt >= 2 and skin_card == 0
 
     for y in range(h):
@@ -274,9 +277,10 @@ def remap_portrait_pixels(tile: Image.Image, mode_name: str, base_hair: str = 'b
             if lum_byte >= 232 and (mx - mn) <= 30:
                 op[x, y] = (r, g, b, a)
                 continue
-            # 2) Glowing anime iris accent (inside sclera aperture only!)
+            # 2) Glowing anime iris accent (inside sclera aperture only; supports heterochromia split_right!)
             if _is_eye_iris(x, y, lum_byte):
-                op[x, y] = (*_lerp_rgb(eye_glow, (255, 255, 255), 0.16), a)
+                eg = tuple(split_r['eye_glow']) if (split_r and split_r.get('eye_glow') and x >= split_cx) else eye_glow
+                op[x, y] = (*_lerp_rgb(eg, (255, 255, 255), 0.16), a)
                 continue
             # 3) Crisp sel-out dark ink outlines (keeps linework razor-sharp!)
             if _is_ink_outline(r, g, b, lum_byte, mx, mn):

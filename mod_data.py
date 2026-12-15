@@ -12,7 +12,7 @@ from __future__ import annotations
 #
 # Palette modes control targeted multi-stop RGB material remapping in both fan_sprites.py (portraits)
 # and pixel-fx.js (real sprite sheets + t236 previews + t267 Ultimate cutscenes):
-#   'silver-god', 'shadow-ui', 'omni-ui', 'gogito-fusion', 'ue-purple', 'hakai-dark',
+#   'silver-god', 'shadow-ui', 'omni-ui', 'gogito-fusion', 'mui-ego', 'ue-purple', 'hakai-dark',
 #   'ssj4-crimson', 'golden-divine', 'black-obsidian', 'rose-crimson', 'masked-rose',
 #   'beast-silver', 'kaioken-red', 'ssj3-gold', 'orange-namek', 'cell-max', 'void-crimson',
 #   'rage-cyan', 'majin-god', 'angel-white', 'emerald-berserk', 'neon-cyber', 'demon-slate',
@@ -25,12 +25,12 @@ RAW_FIGHTERS = [
         ('Omni Instinct', 'Celestial Kamehameha', 'omni-ui', 1.44, 1.22, 1.50, 1.75, (255, 248, 210), (140, 224, 255), '#fff4c2', 'halo')),
     (2, 't56', 'gogetassjblue_', 'Gogeta Blue', ['GogetaBlue_', 'Gogeta_', 'GogetaVsJanemba_', 'GogetaBlueVsGogetaSsj4_'], 'Fusion Rush',
         ('GOGITO Fusion', 'Soul Punisher Overdrive', 'gogito-fusion', 1.40, 1.18, 1.45, 1.65, (100, 240, 255), (255, 216, 76), '#6ef2ff', 'halo'),
-        ('Ultra Ego Gogeta', 'Hakai Stardust Breaker', 'ue-purple', 1.32, 1.16, 1.42, 1.62, (224, 84, 255), (255, 196, 88), '#b85cff', 'lightning'),
+        ('MUI Ego Gogeta', 'Hakai Silver Stardust', 'mui-ego', 1.44, 1.20, 1.50, 1.74, (234, 244, 255), (196, 68, 255), '#e29eff', 'lightning'),
         ('Omega Stardust', 'Infinite Fusion Cannon', 'cosmic-blue', 1.44, 1.20, 1.54, 1.78, (112, 232, 255), (168, 112, 255), '#7ce8ff', 'halo')),
     (3, 't57', 'vegettossjblue_', 'Vegito Blue', ['VegettoBlue_', 'Vegetto_'], 'Sword Fusion',
         ('Ultra Ego Vegito', 'Final Hakai Sword', 'ue-purple', 1.32, 1.14, 1.44, 1.64, (210, 88, 255), (255, 212, 88), '#c06bff', 'lightning'),
         ('GOGITO Potara', 'Final Kamehameha Max', 'gogito-fusion', 1.40, 1.18, 1.46, 1.66, (100, 240, 255), (255, 216, 76), '#6ef2ff', 'halo'),
-        ('Omni Vegito', 'God Spirit Excalibur', 'obsidian-gold', 1.42, 1.20, 1.52, 1.76, (255, 224, 86), (168, 128, 255), '#ffd85c', 'sparks')),
+        ('MUI Ego Vegito', 'Final Hakai Instinct Sword', 'mui-ego', 1.44, 1.20, 1.52, 1.76, (234, 244, 255), (196, 68, 255), '#e29eff', 'lightning')),
     (4, 't60', 'gogetassj4_', 'Gogeta SSJ4', ['GogetaSsj4_', 'Gogeta_', 'GogetaBlueVsGogetaSsj4_'], 'Primal Fusion',
         ('Limit Breaker SSJ4', '100x Big Bang Overdrive', 'ssj4-crimson', 1.36, 1.18, 1.46, 1.68, (255, 76, 62), (255, 206, 78), '#ff5242', 'lightning'),
         ('SSJ5 Gogeta', 'Silver Primal Breaker', 'silver-god', 1.40, 1.20, 1.50, 1.72, (242, 246, 255), (255, 168, 62), '#e8edf7', 'sparks'),
@@ -224,6 +224,12 @@ PALETTE_MODES = {
         'dark': [14, 24, 56], 'mid': [52, 196, 248], 'lit': [188, 250, 255],
         'trim': [255, 214, 68], 'outline': [14, 20, 44], 'rim': [116, 246, 255],
         'split_right': {'mid': [244, 194, 48], 'lit': [255, 244, 168], 'rim': [255, 224, 92]},
+    },
+    'mui-ego': {
+        'label': 'MUI Ego Split', 'keep_skin': True,
+        'dark': [22, 14, 46], 'mid': [188, 206, 234], 'lit': [248, 252, 255],
+        'trim': [255, 214, 68], 'outline': [20, 12, 38], 'rim': [218, 238, 255],
+        'split_right': {'mid': [162, 42, 228], 'lit': [246, 154, 255], 'rim': [236, 128, 255], 'eye_glow': [232, 92, 255]},
     },
     'ue-purple': {
         'label': 'Ultra Ego', 'keep_skin': True,
@@ -434,6 +440,18 @@ HAIR_TRIM_OVERRIDES = {
         'split_right': {
             'mid': [246, 192, 34], 'lit': [255, 246, 162], 'rim': [255, 226, 96],
             'hair': [[124, 72, 6], [224, 158, 16], [255, 216, 52], [255, 250, 178]],
+        },
+    },
+    'mui-ego': {
+        'hair': [[58, 70, 98], [148, 166, 202], [220, 232, 248], [255, 255, 255]],
+        'gi': [[12, 12, 34], [28, 26, 70], [58, 52, 122], [116, 108, 182]],
+        'trim_ramp': [[124, 72, 8], [218, 156, 20], [254, 212, 52], [255, 248, 168]],
+        'hair_glow': [232, 244, 255],
+        'eye_glow': [224, 242, 255],
+        'split_right': {
+            'mid': [162, 42, 228], 'lit': [246, 154, 255], 'rim': [236, 128, 255],
+            'eye_glow': [232, 92, 255],
+            'hair': [[54, 12, 92], [144, 28, 208], [222, 68, 248], [255, 178, 255]],
         },
     },
     'ue-purple': {

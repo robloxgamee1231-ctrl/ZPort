@@ -237,6 +237,52 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
             pad = out.getpixel((ox + 20, 37))[:3]
             self.assertGreater(pad[0], pad[2] + 40, f'Frame x={ox} shoulder pad must stay gold, got {pad}')
 
+    def test_mui_ego_on_gogeta_and_vegito(self):
+        roster = mod_data.build_roster_dict()
+        by_id = {fm['id']: fm for f in roster['fighters'] for fm in f['forms']}
+        self.assertEqual(by_id['f2-m2']['name'], 'MUI Ego Gogeta')
+        self.assertEqual(by_id['f2-m2']['paletteMode'], 'mui-ego')
+        self.assertEqual(by_id['f3-m3']['name'], 'MUI Ego Vegito')
+        self.assertEqual(by_id['f3-m3']['paletteMode'], 'mui-ego')
+        # Keep existing fusion intro & custom UE Vegito portrait intact!
+        self.assertEqual(by_id['f2-m1']['name'], 'GOGITO Fusion')
+        self.assertEqual(by_id['f3-m1']['name'], 'Ultra Ego Vegito')
+        self.assertEqual(by_id['f3-m2']['name'], 'GOGITO Potara')
+
+        # Portrait split: silver-white MUI left + violet Ultra Ego right + heterochromia irises!
+        tile = Image.new('RGBA', (40, 56), (0, 0, 0, 0))
+        d = ImageDraw.Draw(tile)
+        d.rectangle([8, 6, 31, 18], fill=(42, 162, 240, 255))
+        d.rectangle([12, 18, 27, 34], fill=(242, 188, 146, 255))
+        d.rectangle([14, 22, 18, 25], fill=(250, 250, 252, 255))
+        d.point((16, 23), fill=(18, 20, 32, 255))
+        d.rectangle([22, 22, 26, 25], fill=(250, 250, 252, 255))
+        d.point((24, 23), fill=(18, 20, 32, 255))
+        d.rectangle([10, 35, 29, 52], fill=(28, 36, 62, 255))
+        d.rectangle([10, 35, 16, 41], fill=(238, 182, 34, 255))
+        d.rectangle([23, 35, 29, 41], fill=(238, 182, 34, 255))
+
+        pt = fan_sprites.remap_portrait_pixels(tile, 'mui-ego', base_hair='blue')
+        hl = pt.getpixel((11, 10))[:3]
+        hr = pt.getpixel((28, 10))[:3]
+        self.assertLess(abs(hl[0] - hl[2]), 55, f'Left MUI hair should be silver/icy-white, got {hl}')
+        self.assertGreater(min(hl), 150, f'Left MUI hair should be bright silver, got {hl}')
+        self.assertGreater(hr[0], hr[1] + 55, f'Right Ego hair should be violet-magenta, got {hr}')
+        self.assertGreater(hr[2], hr[1] + 70, f'Right Ego hair should be violet-magenta, got {hr}')
+        el = pt.getpixel((16, 23))[:3]
+        er = pt.getpixel((24, 23))[:3]
+        self.assertGreater(min(el), 200, f'Left MUI iris should glow icy silver, got {el}')
+        self.assertGreater(er[2], er[1] + 80, f'Right Ego iris should glow violet, got {er}')
+
+        # Spritesheet split: silver-left / violet-right + gold shoulder pad preserved
+        sh = fan_sprites.remap_sheet_image(tile, 'mui-ego', base_hair='blue', frame_rects=[(0, 0, 40, 56)])
+        shl = sh.getpixel((11, 10))[:3]
+        shr = sh.getpixel((28, 10))[:3]
+        self.assertLess(abs(shl[0] - shl[2]), 55, f'Sheet left MUI hair should be silver, got {shl}')
+        self.assertGreater(shr[2], shr[1] + 70, f'Sheet right Ego hair should be violet, got {shr}')
+        pad = sh.getpixel((13, 38))[:3]
+        self.assertGreater(pad[0], pad[2] + 40, f'Sheet gold shoulder pad must stay gold, got {pad}')
+
 
 if __name__ == '__main__':
     unittest.main()
