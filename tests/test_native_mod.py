@@ -126,6 +126,52 @@ class NativeModTest(unittest.TestCase):
             self.assertNotIn('"Z Legends 3"', rt_src)
             self.assertTrue((root / 'menu-inspect.json').is_file())
 
+    def test_t229_exact_logo_frame_patched_across_languages_without_touching_buttons(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            img_dir = root / 'images'
+            img_dir.mkdir(parents=True)
+            atlas = Image.new('RGBA', (1024, 512), (0, 0, 0, 0))
+            d = ImageDraw.Draw(atlas)
+            # Frame 0 (button, green) — must remain untouched!
+            d.rectangle([1, 1, 200, 90], fill=(0, 200, 0, 255))
+            # Frame 1 PT logo (red) & EN logo (blue) — both must be replaced with transparent ML3 logo!
+            d.rectangle([210, 1, 495, 126], fill=(255, 0, 0, 255))
+            d.rectangle([500, 1, 785, 126], fill=(0, 0, 255, 255))
+            atlas.save(img_dir / 'hud_botoes_sprite-sheet0.png')
+
+            t229 = ['t229', 9, 0, 0, 0, 0, 0, [
+                ['MenuInicial_Botoes_Portugues', 0, False, 1, 0, False, 0, [
+                    ['images/hud_botoes_sprite-sheet0.png', 100, 1, 1, 200, 90, 1, 0.5, 0.5, [], [], 0],
+                    ['images/hud_botoes_sprite-sheet0.png', 100, 210, 1, 286, 126, 1, 0.5, 0.5, [], [], 0],
+                ]],
+                ['MenuInicial_Botoes_Ingles', 0, False, 1, 0, False, 1, [
+                    ['images/hud_botoes_sprite-sheet0.png', 100, 1, 1, 200, 90, 1, 0.5, 0.5, [], [], 0],
+                    ['images/hud_botoes_sprite-sheet0.png', 100, 500, 1, 286, 126, 1, 0.5, 0.5, [], [], 0],
+                ]],
+            ]]
+            logo_inst = [[235.7, 103.2, 0, 484.5, 213.5, 0, 0, 1, 0, 0, 0], 0, 101, [], [], [1, 'MenuInicial_Botoes_Portugues', 0, 1]]
+            btn_inst = [[132.6, 269.1, 0, 226.0, 119.4, 0, 0, 1, 0, 0, 0], 0, 102, [], [], [0, 'MenuInicial_Botoes_Portugues', 0, 1]]
+            project = [0] * 28
+            project[3] = [t229]
+            project[5] = [['Menu Inicial', 1084, 580, False, None, 0, [['MI_Menu Principal', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, [logo_inst, btn_inst]]]]]
+            project[6] = []
+            project[26] = 'Z Legends 3'
+
+            (root / 'data.js').write_text(json.dumps({'project': project}), encoding='utf-8')
+            (root / 'c2runtime.js').write_text('var r={};', encoding='utf-8')
+            report = native_mod.apply_native_mods(root, placed_frames=[])
+            self.assertTrue(report['menu_logo']['patched'])
+            self.assertEqual(len(report['menu_logo']['targets']), 2)
+            self.assertTrue(report['c2runtime_patch']['patched'])
+
+            with Image.open(img_dir / 'hud_botoes_sprite-sheet0.png') as after:
+                # Button frame 0 untouched (still bright green!)
+                self.assertEqual(after.getpixel((50, 40)), (0, 200, 0, 255))
+                # Both PT and EN logo rects replaced with transparent Modded Legends 3 logo!
+                self.assertEqual(after.getpixel((210, 1))[3], 0)
+                self.assertEqual(after.getpixel((500, 1))[3], 0)
+
 
 if __name__ == '__main__':
     unittest.main()
