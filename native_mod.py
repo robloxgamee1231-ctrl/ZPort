@@ -541,66 +541,69 @@ def _sync_modified_sheet_sizes(types_arr: list, root: Path) -> dict:
     }
 
 
-def _extract_fighter_frames(types_arr: list, root: Path, tname: str, patterns: tuple[str, ...], max_frames: int = 4) -> list[dict]:
-    """Extract compact real Construct 2 sprite frame descriptors for battle fusion intros."""
+def _extract_fighter_frames(
+    types_arr: list,
+    root: Path,
+    tname: str,
+    patterns: tuple[str, ...],
+    max_frames: int = 4,
+    expected_prefix: str = '',
+) -> list[dict]:
+    """Extract compact real Construct 2 character-sized sprite frames for battle fusion intros."""
     t_obj = _find_type(types_arr, tname)
     if not t_obj or len(t_obj) < 8 or not isinstance(t_obj[7], list):
         return []
     anims = [a for a in t_obj[7] if isinstance(a, list) and len(a) > 7 and isinstance(a[0], str) and isinstance(a[7], list)]
-    chosen = None
+    candidates = []
     for pat in patterns:
         rx = re.compile(pat, re.I)
-        hit = next((a for a in anims if rx.search(a[0]) and a[7]), None)
-        if hit:
-            chosen = hit
-            break
-    if chosen is None and anims:
-        chosen = next((a for a in anims if a[7]), None)
-    if chosen is None:
-        return []
+        candidates.extend(a for a in anims if rx.search(a[0]) and a[7] and a not in candidates)
+    if not candidates:
+        candidates = [a for a in anims if a[7]]
 
-    raw_frames = chosen[7]
-    # Sample evenly across longer intro chains so the pose breathes naturally without bloating JSON.
-    if len(raw_frames) > max_frames:
-        idxs = [int(round(i * (len(raw_frames) - 1) / max(1, max_frames - 1))) for i in range(max_frames)]
-        picked = [raw_frames[idx] for idx in idxs]
-    else:
-        picked = raw_frames
-
-    out: list[dict] = []
-    for fr in picked:
-        if not isinstance(fr, list) or len(fr) < 6 or not isinstance(fr[0], str):
-            continue
-        rel = fr[0]
-        if not (root / rel).is_file():
-            continue
-        fw = int(fr[4])
-        fh = int(fr[5])
-        if fw <= 0 or fh <= 0:
-            continue
-        hx = float(fr[7]) if len(fr) > 7 and isinstance(fr[7], (int, float)) else 0.5
-        hy = float(fr[8]) if len(fr) > 8 and isinstance(fr[8], (int, float)) else 0.5
-        out.append({
-            'file': rel,
-            'offx': int(fr[2]),
-            'offy': int(fr[3]),
-            'w': fw,
-            'h': fh,
-            'hx': round(hx, 3),
-            'hy': round(hy, 3),
-        })
-    return out
+    for chosen in candidates:
+        valid: list[dict] = []
+        for fr in chosen[7]:
+            if not isinstance(fr, list) or len(fr) < 6 or not isinstance(fr[0], str):
+                continue
+            rel = fr[0]
+            if expected_prefix and expected_prefix not in rel:
+                continue
+            if not (root / rel).is_file():
+                continue
+            fw = int(fr[4])
+            fh = int(fr[5])
+            # Filter out C2 2x2 dummy placeholders & huge beam/explosion splashes
+            if fw < 16 or fh < 24 or fw > 160 or fh > 160:
+                continue
+            hx = float(fr[7]) if len(fr) > 7 and isinstance(fr[7], (int, float)) else 0.5
+            hy = float(fr[8]) if len(fr) > 8 and isinstance(fr[8], (int, float)) else 0.5
+            valid.append({
+                'file': rel,
+                'offx': int(fr[2]),
+                'offy': int(fr[3]),
+                'w': fw,
+                'h': fh,
+                'hx': round(hx, 3),
+                'hy': round(hy, 3),
+            })
+        if valid:
+            if len(valid) > max_frames:
+                idxs = [int(round(i * (len(valid) - 1) / max(1, max_frames - 1))) for i in range(max_frames)]
+                return [valid[idx] for idx in idxs]
+            return valid
+    return []
 
 
 def _build_fusion_intro_manifest(types_arr: list, root: Path) -> dict:
     """Build real-asset fusion intro config for GOGITO Fusion (f2-m1 on Gogeta Blue t56):
     Gogeta Blue (t56, cyan aura) + Vegito Blue (t57, golden Potara aura) fuse into GOGITO Fusion!"""
-    left_pose = _extract_fighter_frames(types_arr, root, 't56', (r'^Intro_Pt[1-4]$', r'^Intro', r'^Idle$', r'^Parado$'), 4)
-    left_dash = _extract_fighter_frames(types_arr, root, 't56', (r'^Dash$', r'^Dash_Start$', r'^Special_StardustBreaker', r'^Idle$'), 3)
-    left_idle = _extract_fighter_frames(types_arr, root, 't56', (r'^Idle$', r'^Parado$', r'^Stand$', r'^Intro_Final$'), 3)
-    right_pose = _extract_fighter_frames(types_arr, root, 't57', (r'^Intro_Pt[1-4]$', r'^Intro', r'^Idle$', r'^Parado$'), 4)
-    right_dash = _extract_fighter_frames(types_arr, root, 't57', (r'^Dash$', r'^Dash_Start$', r'^Special_Barrier', r'^Idle$'), 3)
-    right_idle = _extract_fighter_frames(types_arr, root, 't57', (r'^Idle$', r'^Parado$', r'^Stand$', r'^Intro_Final$'), 3)
+    left_idle = _extract_fighter_frames(types_arr, root, 't56', (r'^Idle$', r'^Parado$', r'^Stand$', r'^Intro_Final$'), 3, 'gogetassjblue_')
+    left_pose = _extract_fighter_frames(types_arr, root, 't56', (r'^Intro_Pt[1-4]$', r'^Intro', r'^Idle$', r'^Parado$'), 4, 'gogetassjblue_')
+    left_dash = _extract_fighter_frames(types_arr, root, 't56', (r'^Dash$', r'^Dash_Start$', r'^Special_StardustBreaker', r'^Idle$'), 3, 'gogetassjblue_')
+    right_idle = _extract_fighter_frames(types_arr, root, 't57', (r'^Idle$', r'^Parado$', r'^Stand$', r'^Intro_Final$'), 3, 'vegettossjblue_')
+    right_pose = _extract_fighter_frames(types_arr, root, 't57', (r'^Intro_Pt[1-4]$', r'^Intro', r'^Idle$', r'^Parado$'), 4, 'vegettossjblue_')
+    right_dash = _extract_fighter_frames(types_arr, root, 't57', (r'^Dash$', r'^Dash_Start$', r'^Special_Barrier', r'^Idle$'), 3, 'vegettossjblue_')
 
     dance_sfx = 'media/gogetafusiondancesound.ogg'
     boom_sfx = 'media/kefla_fusion_sounds.ogg'
