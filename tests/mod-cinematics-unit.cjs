@@ -185,10 +185,18 @@ drawOps.length = 0;
 api.tick();
 assert.ok(drawOps.some(op => op.includes('VICTORY — GOGITO')));
 
-// 5) Leaving battle cleans up state & resets timescale
+// 5) WebGL upload failure on t267 falls back gracefully to base texture instead of crashing!
+cutsceneInst.cur_animation.name = 'GogetaBlue_Pt2';
+cutsceneInst.curFrame = { texture_file: 'images/cutscene-fail.png', texture_img: { naturalWidth: 64, naturalHeight: 64, complete: true }, pixelformat: 0 };
+const failGlw = { loadTexture: () => { throw new Error('WebGL OOM'); } };
+drawnTextures.length = 0;
+Sprite.prototype.Instance.prototype.drawGL.call(cutsceneInst, failGlw);
+assert.equal(drawnTextures[0], 'orig-cutscene-tex');
+
+// 6) Leaving battle cleans up state & resets timescale
 runtime.running_layout.name = 'Menu Inicial';
 api.tick();
 assert.equal(api.getState(), null);
 assert.equal(runtime.timescale, 1);
 
-console.log('Custom cinematics (all 15 fighters), Start Intro, Ultimate cut-in/hitstop/impact/knockback/Gogito swap, t267 cutscene recolor, Victory finisher, and burst guard checks passed');
+console.log('Custom cinematics (all 15 fighters), Start Intro, Ultimate cut-in/hitstop/impact/knockback/Gogito swap, t267 cutscene recolor + fallback, Victory finisher, and burst guard checks passed');

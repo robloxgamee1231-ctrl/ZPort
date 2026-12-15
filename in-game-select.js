@@ -35,10 +35,34 @@
   let gogitoBase = 2;        // Toggle between Gogeta Blue (2) and Vegito Blue (3) on repeat click
   let activeModSlot = -1;    // Track highlighted slot index on pages 5/6/7
   let pickedModId = '';      // Last modded fighter explicitly picked in Character Select
+  let pickedFighterId = 0;   // Its base Jogador ID (re-asserted if C2 t230 briefly zeros Jogador)
   let lastNativePage = 0;
   let lastTapAt = 0;
   let swallowUpUntil = 0;    // Suppress matching pointerup/mouseup/touchend/click after intercepting a tap
+  let swallowPt = null;      // Only swallow events near the intercepted button so fast Start clicks work!
   let pill = null;
+
+  function getGlobal(runtime, name) {
+    const vars = runtime?.all_global_vars;
+    if (!Array.isArray(vars)) return undefined;
+    return vars.find(v => v && v.name === name)?.data;
+  }
+
+  function modMatchesFighterFrame(modId, frameIdx) {
+    const preset = window.ZLFanSkins?.PRESETS?.[modId];
+    if (!preset) return false;
+    if (modId === 'gogito') return frameIdx === 2 || frameIdx === 3;
+    return preset.fighterId === frameIdx;
+  }
+
+  function syncParentDropdown(modId) {
+    try {
+      const selEl = window.parent?.document?.getElementById?.('fan-skin');
+      if (selEl && selEl.value !== modId) selEl.value = modId;
+      window.parent?.ZLUpdateModHelp?.(modId);
+    } catch (_) {}
+    try { window.localStorage?.setItem('ZLegendsFanSkin', modId); } catch (_) {}
+  }
 
   function setGlobal(runtime, name, val) {
     const vars = runtime?.all_global_vars;
@@ -198,13 +222,14 @@
       fighterId = gogitoBase;
     }
     pickedModId = modId;
+    pickedFighterId = (typeof fighterId === 'number' && fighterId >= 1 && fighterId <= 45) ? fighterId : 0;
     skins.set(modId);
-    if (runtime && typeof fighterId === 'number' && fighterId >= 1 && fighterId <= 45) {
-      setGlobal(runtime, 'Jogador', fighterId);
-      setPreviewFighterAnim(runtime, fighterId);
+    if (runtime && pickedFighterId > 0) {
+      setGlobal(runtime, 'Jogador', pickedFighterId);
+      setPreviewFighterAnim(runtime, pickedFighterId);
       showReadyButton(runtime);
     }
-    try { window.localStorage?.setItem('ZLegendsFanSkin', modId); } catch (_) {}
+    syncParentDropdown(modId);
     if (slot) {
       const slots = getSlots(runtime);
       for (const s of slots) {
@@ -293,7 +318,18 @@
   function syncSlots() {
     const runtime = window.cr_getC2Runtime?.();
     if (!runtime) return;
+    const sel = window.ZLFanSkins?.status?.()?.selected || 'original';
+    // If the user explicitly switched the sidebar dropdown back to Original, release our lock cleanly.
+    if (sel === 'original' && pickedModId) {
+      pickedModId = '';
+      pickedFighterId = 0;
+    }
     clampModJogador(runtime);
+    // Re-assert picked modded fighter's base Jogador ID if Construct 2's t230 reset event cleared it to 0.
+    if (pickedModId && pickedFighterId > 0 && sel === pickedModId) {
+      const curJog = getGlobal(runtime, 'Jogador');
+      if (curJog === 0) setGlobal(runtime, 'Jogador', pickedFighterId);
+    }
     if (runtime.running_layout?.name !== SELECT_LAYOUT) {
       if (modPage !== null) {
         modPage = null;
@@ -305,7 +341,6 @@
     const slots = getSlots(runtime);
     if (slots.length < 8) return;
     const nativePage = modPage === null ? getNativePage(slots, runtime) : lastNativePage;
-    const sel = window.ZLFanSkins?.status?.()?.selected || 'original';
     for (let i = 0; i < 8; i++) {
       const ov = overrideFrameForSlot(i, nativePage);
       if (ov === null) continue;
@@ -346,12 +381,24 @@
     if (!r.width || !r.height) return null;
     const cx = clientX - r.left;
     const cy = clientY - r.top;
-    // Use Construct 2's own layer.canvasToLayer (matches pc-controls.js exactly across HD/UHD/DPR/letterbox).
+    // Prefer the actual t240 slot layer and self-detect CSS vs backing-store pixels across HD/UHD DPR modes.
     const layers = runtime?.running_layout?.layers || [];
-    const layer = layers[1] || layers[0];
+    const slotLayer = getSlots(runtime)[0]?.layer;
+    const layer = slotLayer || layers[1] || layers[0];
     if (layer && typeof layer.canvasToLayer === 'function') {
-      const lx = layer.canvasToLayer(cx, cy, true);
-      const ly = layer.canvasToLayer(cx, cy, false);
+      let sx = 1;
+      let sy = 1;
+      if (typeof layer.layerToCanvas === 'function' && canvas.width > 0 && canvas.height > 0) {
+        const probe0 = layer.layerToCanvas(0, 290, true);
+        const probe1 = layer.layerToCanvas(542, 290, true);
+        const span = Math.abs(probe1 - probe0);
+        if (Number.isFinite(span) && span > r.width * 0.6) {
+          sx = canvas.width / r.width;
+          sy = canvas.height / r.height;
+        }
+      }
+      const lx = layer.canvasToLayer(cx * sx, cy * sy, true);
+      const ly = layer.canvasToLayer(cx * sx, cy * sy, false);
       if (Number.isFinite(lx) && Number.isFinite(ly)) return { x: lx, y: ly };
     }
     if (layer && Number.isFinite(layer.viewLeft) && Number.isFinite(layer.viewRight) &&
@@ -467,12 +514,22 @@
         }
       }
       if (modPage !== null) return true; // Ignore empty slot 7 on MODS 2/2.
-      pickedModId = '';
+      // NEVER wipe the active modded fighter when:
+      //  1) clicking the matching base fighter tile (e.g. Frieza while Black Frieza is equipped, or Gogeta/Vegito for Gogito),
+      //  2) picking an opponent/P2/P3 after P1 is already locked (Jogador > 0), or
+      //  3) using a custom fighter profile.
       const sel = window.ZLFanSkins?.status?.()?.selected || 'original';
+      const curJog = Number(getGlobal(runtime, 'Jogador') || 0);
+      const clickedFrame = Number(slot.cur_frame ?? -1);
       if (sel !== 'original' && !sel.startsWith('custom-')) {
-        window.ZLFanSkins.set('original');
-        try { window.localStorage?.setItem('ZLegendsFanSkin', 'original'); } catch (_) {}
-        refreshPill(runtime);
+        const keepMod = pickedModId === sel || curJog > 0 || modMatchesFighterFrame(sel, clickedFrame);
+        if (!keepMod) {
+          pickedModId = '';
+          pickedFighterId = 0;
+          window.ZLFanSkins.set('original');
+          syncParentDropdown('original');
+          refreshPill(runtime);
+        }
       }
       return false;
     }
@@ -485,25 +542,32 @@
     e.stopPropagation?.();
   }
 
+  function nearSwallowPt(pt) {
+    if (!swallowPt || !pt) return true;
+    return Math.abs(pt.x - swallowPt.x) <= 64 && Math.abs(pt.y - swallowPt.y) <= 64;
+  }
+
   function onPointer(e) {
     const runtime = window.cr_getC2Runtime?.();
     if (!runtime || runtime.running_layout?.name !== SELECT_LAYOUT) return;
     const t = Date.now();
-    // Swallow matching pointerup/mouseup/touchend/click so C2's Touch "On Tap" never reverts our pick!
-    if (e.type === 'pointerup' || e.type === 'mouseup' || e.type === 'touchend' || e.type === 'click') {
-      if (t <= swallowUpUntil) blockEvent(e);
-      return;
-    }
-    if (e.type === 'mousedown' && t - lastTapAt < 300) {
-      if (t <= swallowUpUntil) blockEvent(e);
-      return;
-    }
-    if (e.type === 'touchstart' || e.type === 'pointerdown') lastTapAt = t;
     const touch = e.touches?.[0] || e.changedTouches?.[0] || e;
     const canvas = runtime.canvas || document.getElementById('c2canvas');
     const pt = clientToLayout(runtime, canvas, touch.clientX, touch.clientY);
+    // Swallow matching pointerup/mouseup/touchend/click near the intercepted slot/arrow
+    // so C2's Touch "On Tap" never reverts our pick, while fast clicks on START still work!
+    if (e.type === 'pointerup' || e.type === 'mouseup' || e.type === 'touchend' || e.type === 'click') {
+      if (t <= swallowUpUntil && nearSwallowPt(pt)) blockEvent(e);
+      return;
+    }
+    if (e.type === 'mousedown' && t - lastTapAt < 300) {
+      if (t <= swallowUpUntil && nearSwallowPt(pt)) blockEvent(e);
+      return;
+    }
+    if (e.type === 'touchstart' || e.type === 'pointerdown') lastTapAt = t;
     if (handleLayoutPoint(runtime, pt)) {
-      swallowUpUntil = t + 500;
+      swallowUpUntil = t + 380;
+      swallowPt = pt;
       blockEvent(e);
     }
   }

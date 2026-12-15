@@ -206,7 +206,16 @@
   sprite.drawGL = function (glw) {
     const entry = get(this);
     if (!entry) return drawGL.call(this, glw);
-    if (!entry.texture) entry.texture = glw.loadTexture(entry.source || entry.img, false, this.runtime.linearSampling, this.curFrame.pixelformat);
+    if (!entry.texture) {
+      try {
+        entry.texture = glw.loadTexture(entry.source || entry.img, false, this.runtime.linearSampling, this.curFrame.pixelformat);
+      } catch (err) {
+        entry.failed = true;
+        console.warn('Mod sprite WebGL upload failed, using base texture:', err);
+        return drawGL.call(this, glw);
+      }
+      if (!entry.texture) return drawGL.call(this, glw);
+    }
     const old = this.curWebGLTexture;
     this.curWebGLTexture = entry.texture;
     try { return drawGL.call(this, glw); }
@@ -317,6 +326,7 @@
 
   function applySelection(nextId, profile) {
     const changed = selected !== nextId || activeProfile?.type !== profile?.type ||
+      activeProfile?.source !== profile?.source ||
       activeProfile?.hue !== profile?.hue || activeProfile?.sat !== profile?.sat ||
       activeProfile?.bright !== profile?.bright || activeProfile?.contrast !== profile?.contrast ||
       activeProfile?.speed !== profile?.speed || activeProfile?.jump !== profile?.jump ||

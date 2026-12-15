@@ -210,6 +210,8 @@
   function pushGhost(sprite, color) {
     if (!sprite || !sprite.curFrame) return;
     const t = now();
+    // Do not capture sprite.curWebGLTexture here — fan-skins.js restores the unmodded handle after drawGL,
+    // so storing curFrame only lets fan-skins.js supply the live modded texture when ghosts render.
     ghosts.push({
       x: sprite.x,
       y: sprite.y,
@@ -218,7 +220,6 @@
       angle: sprite.angle || 0,
       opacity: sprite.opacity ?? 1,
       curFrame: sprite.curFrame,
-      curWebGLTexture: sprite.curWebGLTexture,
       born: t,
       color
     });
@@ -362,7 +363,6 @@
         angle: sprite.angle || 0,
         opacity: 0.42 - i * 0.10,
         curFrame: sprite.curFrame,
-        curWebGLTexture: sprite.curWebGLTexture,
         born: t - i * 40,
         color: info.moveset.trailColor
       });
@@ -390,7 +390,7 @@
           if (p1 === this) {
             drawingGhosts = true;
             const ox = this.x, oy = this.y, ow = this.width, oh = this.height;
-            const oa = this.opacity, ofr = this.curFrame, otex = this.curWebGLTexture;
+            const oa = this.opacity, ofr = this.curFrame;
             const t = now();
             try {
               for (const g of ghosts) {
@@ -399,12 +399,11 @@
                 this.x = g.x; this.y = g.y; this.width = g.width; this.height = g.height;
                 this.opacity = Math.max(0.06, (1 - age) * 0.42);
                 this.curFrame = g.curFrame;
-                if (g.curWebGLTexture) this.curWebGLTexture = g.curWebGLTexture;
                 origDrawGL.call(this, glw);
               }
             } finally {
               this.x = ox; this.y = oy; this.width = ow; this.height = oh;
-              this.opacity = oa; this.curFrame = ofr; this.curWebGLTexture = otex;
+              this.opacity = oa; this.curFrame = ofr;
               drawingGhosts = false;
             }
           }

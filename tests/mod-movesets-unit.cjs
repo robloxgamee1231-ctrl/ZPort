@@ -97,7 +97,8 @@ assert.equal(api.triggerDash(), true);
 assert.equal(hitbox.x, startX + 175);
 assert.equal(p1Sprite.x, startX + 175);
 assert.ok(api.getGhosts().length >= 3);
-// Drawing P1 renders ghost afterimages behind the player and restores opacity/pos
+// Drawing P1 renders ghost afterimages behind the player, does NOT store stale curWebGLTexture, and restores opacity/pos
+assert.ok(api.getGhosts().every(g => !('curWebGLTexture' in g)));
 drawnAlpha.length = 0;
 Sprite.prototype.Instance.prototype.drawGL.call(p1Sprite, {});
 assert.ok(drawnAlpha.length >= 2);

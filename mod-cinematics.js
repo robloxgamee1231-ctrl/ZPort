@@ -311,6 +311,7 @@
   let lastNativeIntro = 0;
   let lastNativeUlt = 0;
   let lastNativeWin = 0;
+  let lastNativeFinish = 0;
   let chargingKi = false;
   let ultReadyAt = 0;
   let introReadyAt = 0;
@@ -419,12 +420,18 @@
   function toFxPoint(runtime, inst, fallbackX, fallbackY) {
     if (inst && inst.layer && typeof inst.layer.layerToCanvas === 'function' && runtime?.canvas?.getBoundingClientRect) {
       const rect = runtime.canvas.getBoundingClientRect();
-      const cx = inst.layer.layerToCanvas(inst.x, inst.y, true);
-      const cy = inst.layer.layerToCanvas(inst.x, inst.y, false);
+      let cx = inst.layer.layerToCanvas(inst.x, inst.y, true);
+      let cy = inst.layer.layerToCanvas(inst.x, inst.y, false);
       if (rect.width > 0 && rect.height > 0 && Number.isFinite(cx) && Number.isFinite(cy)) {
+        // Guard HiDPI backing-store coordinates vs CSS pixels across HD/UHD DPR modes.
+        const probe0 = inst.layer.layerToCanvas(0, 290, true);
+        const probe1 = inst.layer.layerToCanvas(542, 290, true);
+        const isBacking = Number.isFinite(probe1 - probe0) && Math.abs(probe1 - probe0) > rect.width * 0.6 && runtime.canvas.width > 0;
+        const w = isBacking ? runtime.canvas.width : rect.width;
+        const h = isBacking ? runtime.canvas.height : rect.height;
         return {
-          x: Math.max(20, Math.min(FX_W - 20, Math.round((cx / rect.width) * FX_W))),
-          y: Math.max(24, Math.min(FX_H - 18, Math.round((cy / rect.height) * FX_H)))
+          x: Math.max(20, Math.min(FX_W - 20, Math.round((cx / w) * FX_W))),
+          y: Math.max(24, Math.min(FX_H - 18, Math.round((cy / h) * FX_H)))
         };
       }
     }
@@ -440,8 +447,10 @@
 
   function restoreTimescale(runtime) {
     if (savedTimescale !== null && runtime) {
-      runtime.timescale = savedTimescale;
+      runtime.timescale = savedTimescale >= 0.9 ? savedTimescale : 1;
       savedTimescale = null;
+    } else if (runtime && typeof runtime.timescale === 'number' && runtime.timescale < 0.9 && !state) {
+      runtime.timescale = 1;
     }
   }
 
@@ -507,8 +516,8 @@
     loadPortrait(info.id);
     if (kind === 'ultimate') {
       ultReadyAt = t + ULT_CD_MS;
-      if (runtime) {
-        if (savedTimescale === null && typeof runtime.timescale === 'number') savedTimescale = runtime.timescale;
+      if (runtime && !runtime.isloading) {
+        if (savedTimescale === null && typeof runtime.timescale === 'number' && runtime.timescale >= 0.9) savedTimescale = runtime.timescale;
         runtime.timescale = 0.22;
         const ultFlag = getGlobalObj(runtime, 'UltimateDoJogador');
         if (ultFlag) ultFlag.data = 1;
@@ -913,13 +922,17 @@
       return;
     }
 
-    // Auto-play fighter's unique Start Animation whenever entering Cena De Luta!
-    if (lastLayout !== BATTLE_LAYOUT || lastModId !== info.id) {
+    const { player } = getFighters(runtime);
+    // Wait until the actual player fighter exists in Cena De Luta before firing the Start Intro
+    // so the aura, lightning, and portrait anchor directly onto the spawned character.
+    if (player && (lastLayout !== BATTLE_LAYOUT || lastModId !== info.id)) {
+      if (lastModId && lastModId !== info.id) clearCutsceneCache();
       lastLayout = layout;
       lastModId = info.id;
       lastNativeIntro = 0;
       lastNativeUlt = 0;
       lastNativeWin = 0;
+      lastNativeFinish = 0;
       startSequence('intro', { force: true });
     }
 
@@ -927,15 +940,18 @@
     const nIntro = Number(getGlobalObj(runtime, 'INTRO_DOS_PERSONAGENS')?.data || 0);
     const nUlt = Number(getGlobalObj(runtime, 'UltimateDoJogador')?.data || 0);
     const nWin = Number(getGlobalObj(runtime, 'INTRO_DE_VITORIA_DOS_PERSONAGENS')?.data || 0);
+    const nFinish = (Number(getGlobalObj(runtime, 'INICIAR_DRAMATIC_FINISH')?.data || 0) === 1 ||
+      Number(getGlobalObj(runtime, 'INICIAR_DESTRUCT_FINISH')?.data || 0) === 1) ? 1 : 0;
     if (nIntro === 1 && lastNativeIntro !== 1 && (!state || state.kind !== 'intro')) startSequence('intro', { force: true });
     if (nUlt === 1 && lastNativeUlt !== 1 && (!state || state.kind !== 'ultimate')) startSequence('ultimate');
     if (nWin === 1 && lastNativeWin !== 1 && (!state || state.kind !== 'victory')) startSequence('victory', { force: true });
+    if (nFinish === 1 && lastNativeFinish !== 1 && (!state || state.kind !== 'victory')) startSequence('victory', { force: true });
     lastNativeIntro = nIntro;
     lastNativeUlt = nUlt;
     lastNativeWin = nWin;
+    lastNativeFinish = nFinish;
 
     // Detect active Ki charging animation or Spacebar hold
-    const { player } = getFighters(runtime);
     const animName = String(player?.cur_animation?.name || '');
     const isCharging = chargingKi || /CarregamentoDeKi|CarregandoKi/i.test(animName);
 
@@ -1030,9 +1046,10 @@
     if (!matchesCutsceneAnim(info.id, animName)) return null;
     const frame = instance.curFrame;
     const srcImg = frame?.texture_img;
-    if (!frame || !srcImg || !(srcImg.naturalWidth || srcImg.width)) return null;
+    if (!frame || !srcImg || srcImg.complete === false || !(srcImg.naturalWidth || srcImg.width)) return null;
     const key = `${info.id}|${frame.texture_file}`;
     let entry = t267Cache.get(key);
+    if (entry?.failed) return null;
     if (!entry) {
       if (typeof document === 'undefined' || !document.createElement) return null;
       const canvas = document.createElement('canvas');
@@ -1044,16 +1061,19 @@
         if ('filter' in ctx) ctx.filter = filter;
         ctx.drawImage(srcImg, 0, 0, canvas.width, canvas.height);
       } catch (_) {
+        canvas.width = 0;
+        canvas.height = 0;
         return null;
       }
-      if (t267Cache.size >= 4) {
+      // Keep peak offscreen RGBA footprint modest (2 x 2048x2048 max = ~32 MB instead of ~64 MB).
+      if (t267Cache.size >= 2) {
         const oldestKey = t267Cache.keys().next().value;
         const old = t267Cache.get(oldestKey);
         if (old?.texture && instance.runtime?.glwrap) instance.runtime.glwrap.deleteTexture(old.texture);
         if (old?.canvas) { old.canvas.width = 0; old.canvas.height = 0; }
         t267Cache.delete(oldestKey);
       }
-      entry = { canvas, texture: null };
+      entry = { canvas, texture: null, failed: false };
       t267Cache.set(key, entry);
     }
     return entry;
@@ -1066,7 +1086,16 @@
     spriteProto.drawGL = function (glw) {
       const entry = getRecoloredT267(this);
       if (!entry) return origDrawGL.call(this, glw);
-      if (!entry.texture) entry.texture = glw.loadTexture(entry.canvas, false, this.runtime.linearSampling, this.curFrame.pixelformat);
+      if (!entry.texture) {
+        try {
+          entry.texture = glw.loadTexture(entry.canvas, false, this.runtime.linearSampling, this.curFrame.pixelformat);
+        } catch (err) {
+          entry.failed = true;
+          console.warn('Cutscene t267 WebGL upload failed, using base texture:', err);
+          return origDrawGL.call(this, glw);
+        }
+        if (!entry.texture) return origDrawGL.call(this, glw);
+      }
       const oldTex = this.curWebGLTexture;
       this.curWebGLTexture = entry.texture;
       try { return origDrawGL.call(this, glw); }

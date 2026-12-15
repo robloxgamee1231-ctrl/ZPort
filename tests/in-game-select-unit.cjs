@@ -78,7 +78,13 @@ const presets = {
 const store = new Map();
 const createdTags = [];
 const pillEl = { hidden: true, style: {}, textContent: '', setAttribute() {} };
+const parentSelectEl = { value: 'original' };
+let parentHelpId = '';
 const window = {
+  parent: {
+    document: { getElementById: id => id === 'fan-skin' ? parentSelectEl : null },
+    ZLUpdateModHelp: id => { parentHelpId = id; }
+  },
   cr: { plugins_: { Sprite } },
   cr_getC2Runtime: () => runtime,
   localStorage: { getItem: k => store.get(k) || null, setItem: (k, v) => store.set(k, v) },
@@ -157,10 +163,43 @@ assert.equal(api.handlePoint(871, 513), true);
 assert.equal(api.getPage(), null);
 assert.deepEqual(slots.map(s => s.cur_frame), page0);
 assert.equal(pageCtrl.instance_vars[1], 0);
+assert.equal(parentSelectEl.value, 'shadow-trunks'); // synced with Character Select pick!
+assert.equal(parentHelpId, 'shadow-trunks');
 
-// 6) Clicking a normal fighter on Page 0 resets preset back to original
+// 6) Clicking a normal opponent/native fighter AFTER picking a mod in-game PRESERVES the mod!
+assert.equal(api.handlePoint(xs[0], 510), false);
+assert.equal(selected, 'shadow-trunks');
+
+// 6b) Re-asserts picked mod's base Jogador ID if Construct 2's t230 reset event clears Jogador to 0
+runtime.all_global_vars[0].data = 0;
+api.refresh();
+assert.equal(runtime.all_global_vars[0].data, 20);
+
+// 6c) Explicitly switching #fan-skin back to 'original' releases our lock cleanly
+selected = 'original';
+api.refresh();
+runtime.all_global_vars[0].data = 0;
+api.refresh();
+assert.equal(runtime.all_global_vars[0].data, 0);
+
+// 6d) Sidebar-picked mod stays active when clicking its matching base fighter tile (Gogeta 2 / Vegito 3 for Gogito, Frieza 35 for Black Frieza)
+selected = 'gogito';
+slots[0].cur_frame = 2; // Gogeta Blue
+assert.equal(api.handlePoint(xs[0], 510), false);
+assert.equal(selected, 'gogito');
+slots[0].cur_frame = 3; // Vegito Blue
+assert.equal(api.handlePoint(xs[0], 510), false);
+assert.equal(selected, 'gogito');
+selected = 'black-frieza';
+slots[0].cur_frame = 35; // Frieza
+assert.equal(api.handlePoint(xs[0], 510), false);
+assert.equal(selected, 'black-frieza');
+// Clicking an UNRELATED fighter while Jogador === 0 and no in-game mod lock clears back to 'original'
+slots[0].cur_frame = 1; // Goku UI (does not match Black Frieza)
 assert.equal(api.handlePoint(xs[0], 510), false);
 assert.equal(selected, 'original');
+assert.equal(parentSelectEl.value, 'original');
+slots[0].cur_frame = 0;
 
 // 7) Entering Page 5 fills the 2 original empty slots (6 & 7) with Gogito (46) & Lol (47)
 const p5 = [34, 33, 39, 37, 35, 41, 41, 41];
@@ -190,7 +229,8 @@ assert.equal(pageCtrl.instance_vars[1], 5);
 assert.equal(slots[0].cur_frame, 34);
 assert.equal(slots[6].cur_frame, 46);
 
-// 11) Matching pointerup / mouseup / click after clicking a modded slot are swallowed cleanly!
+// 11) Matching pointerup / mouseup / click near the intercepted arrow are swallowed,
+//     while a quick click on Start (77, 515) is NOT swallowed!
 let blocked = 0;
 const makeEvt = (type, clientX, clientY) => ({
   type, clientX, clientY,
@@ -203,6 +243,21 @@ api.onPointerEvent(makeEvt('pointerup', 871, 513));
 api.onPointerEvent(makeEvt('mouseup', 871, 513));
 api.onPointerEvent(makeEvt('click', 871, 513));
 assert.equal(blocked, 4);
+api.onPointerEvent(makeEvt('click', 77, 515)); // Start button far away must pass through!
+assert.equal(blocked, 4);
+
+// 11b) DPR backing-store auto-detection works accurately at 2x resolution
+runtime.canvas.width = 2168;
+runtime.canvas.height = 1160;
+runtime.running_layout.layers[1].layerToCanvas = (lx) => lx * 2;
+runtime.running_layout.layers[1].canvasToLayer = (cx, cy, isX) => (isX ? cx : cy) / 2;
+api.onPointerEvent(makeEvt('pointerdown', 215, 513)); // Left arrow -> back to Page 5
+assert.equal(api.getPage(), null);
+runtime.canvas.width = 1084;
+runtime.canvas.height = 580;
+runtime.running_layout.layers[1].layerToCanvas = undefined;
+runtime.running_layout.layers[1].canvasToLayer = (cx, cy, isX) => isX ? cx : cy;
+api.handlePoint(871, 513); // Page 5 -> MODS 1/2
 
 // 12) Keyboard navigation on MODS 1/2 picks a fighter via ArrowRight + Enter
 api.handleKey('ArrowRight'); // moves slot 0 -> 1 (Lol)
@@ -210,4 +265,4 @@ api.handleKey('Enter');
 assert.equal(selected, 'lol');
 assert.equal(runtime.all_global_vars[0].data, 3);
 
-console.log('Native t240 Character Select integration, frames 46..60, click/tap lifecycle swallow, JogadorSelecionado, ready button, keyboard paging, preview/cursor sync, Gogito A/B swap, and Jogador clamp checks passed');
+console.log('Native t240 Character Select integration, mod preservation on CPU/base clicks, parent dropdown sync, t230 Jogador lock, DPR hit-testing, position-aware tap swallow, frames 46..60, keyboard paging, preview/cursor sync, Gogito A/B swap, and Jogador clamp checks passed');
