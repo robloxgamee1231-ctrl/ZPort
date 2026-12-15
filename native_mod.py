@@ -420,12 +420,37 @@ def _patch_main_menu_logo_and_inspect(project: list, root: Path) -> tuple[dict, 
         return {'patched': False, 'reason': 'menu-layout-not-found'}, {'instances': []}
 
     logo_re = re.compile(r'(logo|titulo|title|zlegends|nome_?jogo|name_?game|menu_.*logo)', re.I)
-    credit_re = re.compile(r'^(v?\d+\.\d+|beta|vers|geneildo|z\s*legends|credit|port|feito|criad)', re.I)
-    skip_re = re.compile(r'(fundo|bg|background|back_|wall|stage|cenario|button|btn|botao|jogar|play|opco|config|loja|shop|torneio|tourn|sair|exit|icon|seta|arrow)', re.I)
+    credit_re = re.compile(r'^(v?\d+\.\d+|alpha|beta|vers|geneildo|z\s*legends|modded\s*legends|credit|port|feito|criad)', re.I)
+    skip_re = re.compile(r'(fundo|bg|background|back_|wall|stage|cenario|sair|exit|icon|seta|arrow)', re.I)
+
+    def _resolve_inst_anim_frame(tobj, raw_props):
+        """Construct 2 Sprite instance props[5] are [initial_frame(int), anim_name(str), ...]
+        (sometimes [anim_name(str), initial_frame(int), ...]). Resolve the exact animation list & frame index."""
+        anims = tobj[7] if isinstance(tobj, list) and len(tobj) >= 8 and isinstance(tobj[7], list) else []
+        anim_name = None
+        frame_idx = 0
+        if isinstance(raw_props, list):
+            for p in raw_props:
+                if isinstance(p, str) and anim_name is None:
+                    anim_name = p
+                elif isinstance(p, int) and not isinstance(p, bool) and p >= 0:
+                    frame_idx = p
+                    break
+        target_anim = None
+        if anim_name:
+            target_anim = next((a for a in anims if isinstance(a, list) and a and a[0] == anim_name), None)
+        if target_anim is None and anims:
+            target_anim = anims[0]
+            anim_name = target_anim[0] if isinstance(target_anim, list) and target_anim else ''
+        frames = target_anim[7] if isinstance(target_anim, list) and len(target_anim) >= 8 and isinstance(target_anim[7], list) else []
+        clamped_idx = frame_idx if 0 <= frame_idx < len(frames) else 0
+        fr = frames[clamped_idx] if frames else None
+        return anim_name, clamped_idx, fr, anims
 
     inspected = []
     logo_candidates = []
     patched_credits = 0
+    t229_summary = []
 
     for layer in menu_lay[6]:
         if not isinstance(layer, list) or len(layer) < 15 or not isinstance(layer[14], list):
@@ -445,89 +470,145 @@ def _patch_main_menu_logo_and_inspect(project: list, root: Path) -> tuple[dict, 
             w = round(float(pos[3]), 1) if len(pos) > 3 and isinstance(pos[3], (int, float)) else 0.0
             h = round(float(pos[4]), 1) if len(pos) > 4 and isinstance(pos[4], (int, float)) else 0.0
 
-            anims = tobj[7] if isinstance(tobj, list) and len(tobj) >= 8 and isinstance(tobj[7], list) else []
+            anim_name, frame_idx, fr0, anims = _resolve_inst_anim_frame(tobj, inst[5])
             first_sheet = ''
             frame_rect = None
-            total_frames = 0
-            if anims and isinstance(anims[0], list) and len(anims[0]) >= 8 and isinstance(anims[0][7], list) and anims[0][7]:
-                total_frames = sum(len(a[7]) for a in anims if isinstance(a, list) and len(a) >= 8 and isinstance(a[7], list))
-                fr0 = anims[0][7][0]
-                if isinstance(fr0, list) and len(fr0) >= 6:
-                    first_sheet = str(fr0[0])
-                    frame_rect = [int(fr0[2]), int(fr0[3]), int(fr0[4]), int(fr0[5])]
+            total_frames = sum(len(a[7]) for a in anims if isinstance(a, list) and len(a) >= 8 and isinstance(a[7], list))
+            if isinstance(fr0, list) and len(fr0) >= 6:
+                first_sheet = str(fr0[0])
+                frame_rect = [int(fr0[2]), int(fr0[3]), int(fr0[4]), int(fr0[5])]
+
+            if tname == 't229' and not t229_summary:
+                for a in anims:
+                    if isinstance(a, list) and len(a) >= 8 and isinstance(a[7], list):
+                        t229_summary.append({
+                            'anim': a[0],
+                            'frames': len(a[7]),
+                            'rects': [[str(f[0]), int(f[2]), int(f[3]), int(f[4]), int(f[5])] for f in a[7][:16] if isinstance(f, list) and len(f) >= 6],
+                        })
 
             str_props = [p for p in inst[5] if isinstance(p, str)] if isinstance(inst[5], list) else []
-            # Patch Menu Inicial credit text in-place
             if isinstance(inst[5], list):
                 for pi, val in enumerate(inst[5]):
                     if isinstance(val, str) and credit_re.match(val.strip()) and 'ndx' not in val.lower() and not val.lower().startswith('default'):
-                        inst[5][pi] = f'{val.strip()} · Modded Legends 3 · Made and ported by ndx'
+                        if re.search(r'(geneildo|alpha|modded\s*legends)', val, re.I):
+                            inst[5][pi] = 'Modded Legends 3 · Made and ported by ndx (Base v2.7.8 by Geneildo Santos)'
+                        else:
+                            inst[5][pi] = f'{val.strip()} · Modded Legends 3 · Made and ported by ndx'
                         patched_credits += 1
                         break
 
             entry = {
                 'layer': layer_name, 'type': tname, 'x': x, 'y': y, 'w': w, 'h': h,
+                'anim': anim_name, 'frame_idx': frame_idx, 'raw_props': inst[5][:6] if isinstance(inst[5], list) else [],
                 'sheet': first_sheet, 'frame_rect': frame_rect, 'total_frames': total_frames,
                 'strings': str_props[:4],
             }
             inspected.append(entry)
 
+            # Match real Menu Inicial logo sprite:
+            # Priority 0: explicit logo-named sheet
+            # Priority 1: top banner on MI_Menu Principal (y < 185, w >= 360, h >= 120, matching exact aspect ratio!)
             if first_sheet.endswith('.png') and frame_rect and not skip_re.search(first_sheet):
+                fw, fh = frame_rect[2], frame_rect[3]
+                inst_ratio = w / max(1.0, h)
+                frame_ratio = fw / max(1.0, fh)
                 is_named_logo = bool(logo_re.search(first_sheet))
-                is_top_banner = (y < 320 and w >= 180 and h >= 50 and w < 960 and h < 380 and (w / max(1.0, h)) >= 1.3 and total_frames <= 6)
-                if is_named_logo or is_top_banner:
-                    logo_candidates.append((0 if is_named_logo else 1, -w, to_obj := tobj, entry))
+                is_exact_t229_logo = (
+                    layer_name == 'MI_Menu Principal'
+                    and y < 185 and w >= 360 and h >= 120 and w < 900 and h < 340
+                    and 1.6 <= inst_ratio <= 3.6
+                    and 0.70 <= (frame_ratio / max(0.01, inst_ratio)) <= 1.35
+                )
+                is_top_banner = (y < 320 and w >= 180 and h >= 50 and w < 960 and h < 380 and inst_ratio >= 1.3 and total_frames <= 6)
+                if is_named_logo:
+                    logo_candidates.append((0, -w, tobj, entry, frame_idx))
+                elif is_exact_t229_logo:
+                    logo_candidates.append((1, -w, tobj, entry, frame_idx))
+                elif is_top_banner:
+                    logo_candidates.append((2, -w, tobj, entry, frame_idx))
 
     patched_targets = []
     if logo_path.is_file() and logo_candidates:
         with Image.open(logo_path) as lim:
             ml3_logo = lim.convert('RGBA')
         logo_candidates.sort(key=lambda item: (item[0], item[1]))
-        # Overwrite the top-scoring real Menu Inicial logo sprite(s) directly inside staging/images/*.png!
+        best_prio = logo_candidates[0][0]
         seen_rects = set()
-        for prio, _, tobj, entry in logo_candidates:
-            # Prefer explicit logo-named sprites; if none exist, overwrite only the single top-scoring banner.
-            if prio == 1 and any(c[0] == 0 for c in logo_candidates):
+        for prio, _, tobj, entry, target_fidx in logo_candidates:
+            if prio > best_prio:
                 continue
-            if prio == 1 and patched_targets:
+            if prio >= 1 and patched_targets:
                 break
+            inst_ratio = entry['w'] / max(1.0, entry['h'])
+            # Collect target frame(s): for explicit logo sprites, patch all frames;
+            # for multi-frame UI atlases (like t229 hud_botoes_sprite-sheet0.png), patch ONLY the exact
+            # logo frame index across all MenuInicial_Botoes_* language animations!
+            target_frames = []
             for anim in (tobj[7] if isinstance(tobj[7], list) else []):
                 if not isinstance(anim, list) or len(anim) < 8 or not isinstance(anim[7], list):
                     continue
-                for fr in anim[7]:
-                    if not isinstance(fr, list) or len(fr) < 6:
-                        continue
-                    rel = str(fr[0])
-                    ox, oy, fw, fh = int(fr[2]), int(fr[3]), int(fr[4]), int(fr[5])
-                    sig = (rel, ox, oy, fw, fh)
-                    if sig in seen_rects or fw <= 16 or fh <= 16:
-                        continue
-                    target_file = root / rel
-                    if not target_file.is_file():
-                        continue
-                    with Image.open(target_file) as sh_im:
-                        sheet_rgba = sh_im.convert('RGBA')
-                        # Fit Modded Legends 3 logo crisply inside the exact frame rect (zero UV distortion!).
-                        sc = min((fw - 2) / ml3_logo.width, (fh - 2) / ml3_logo.height)
-                        nw = max(1, int(round(ml3_logo.width * sc)))
-                        nh = max(1, int(round(ml3_logo.height * sc)))
-                        resized = ml3_logo.resize((nw, nh), Image.LANCZOS)
-                        # Clear old logo pixels strictly inside this frame rect, leaving neighbors untouched!
-                        clear_box = Image.new('RGBA', (fw, fh), (0, 0, 0, 0))
-                        sheet_rgba.paste(clear_box, (ox, oy))
-                        px = ox + (fw - nw) // 2
-                        py = oy + (fh - nh) // 2
-                        sheet_rgba.alpha_composite(resized, (px, py))
-                        sheet_rgba.save(target_file, optimize=True)
-                    fr[1] = target_file.stat().st_size
-                    seen_rects.add(sig)
-                    patched_targets.append({'type': entry['type'], 'sheet': rel, 'rect': [ox, oy, fw, fh], 'priority': prio})
+                aname = str(anim[0]) if anim else ''
+                if prio == 0:
+                    target_frames.extend((aname, fi, fr) for fi, fr in enumerate(anim[7]))
+                elif 'menuinicial' in aname.lower() and 'menus' not in aname.lower() and target_fidx < len(anim[7]):
+                    target_frames.append((aname, target_fidx, anim[7][target_fidx]))
+                elif prio >= 1 and aname == entry['anim'] and target_fidx < len(anim[7]):
+                    target_frames.append((aname, target_fidx, anim[7][target_fidx]))
+
+            for aname, fi, fr in target_frames:
+                if not isinstance(fr, list) or len(fr) < 6:
+                    continue
+                rel = str(fr[0])
+                ox, oy, fw, fh = int(fr[2]), int(fr[3]), int(fr[4]), int(fr[5])
+                fr_ratio = fw / max(1.0, fh)
+                if prio >= 1 and not (0.70 <= (fr_ratio / max(0.01, inst_ratio)) <= 1.35):
+                    continue
+                sig = (rel, ox, oy, fw, fh)
+                if sig in seen_rects or fw <= 16 or fh <= 16:
+                    continue
+                target_file = root / rel
+                if not target_file.is_file():
+                    continue
+                with Image.open(target_file) as sh_im:
+                    sheet_rgba = sh_im.convert('RGBA')
+                    old_crop = sheet_rgba.crop((ox, oy, ox + fw, oy + fh))
+                    old_bbox = list(old_crop.getbbox()) if old_crop.getbbox() else None
+                    # Fit Modded Legends 3 logo crisply inside the exact frame rect (zero UV distortion!).
+                    sc = min((fw - 2) / ml3_logo.width, (fh - 2) / ml3_logo.height)
+                    nw = max(1, int(round(ml3_logo.width * sc)))
+                    nh = max(1, int(round(ml3_logo.height * sc)))
+                    resized = ml3_logo.resize((nw, nh), Image.LANCZOS)
+                    clear_box = Image.new('RGBA', (fw, fh), (0, 0, 0, 0))
+                    sheet_rgba.paste(clear_box, (ox, oy))
+                    px = ox + (fw - nw) // 2
+                    py = oy + (fh - nh) // 2
+                    sheet_rgba.alpha_composite(resized, (px, py))
+                    sheet_rgba.save(target_file, optimize=True)
+                fr[1] = target_file.stat().st_size
+                seen_rects.add(sig)
+                patched_targets.append({
+                    'type': entry['type'], 'anim': aname, 'frame_idx': fi,
+                    'sheet': rel, 'rect': [ox, oy, fw, fh], 'old_bbox': old_bbox, 'priority': prio,
+                })
+
+    # Keep a quick summary of any Menu Inicial event references to t229 & unlock strings across data.js
+    t229_events = []
+    sheets = project[6] if len(project) > 6 and isinstance(project[6], list) else []
+    for ev in sheets:
+        if isinstance(ev, list) and ev and ev[0] == 'eMenu Inicial':
+            txt = json.dumps(ev)
+            t229_events = sorted(set(re.findall(r'MenuInicial_[A-Za-z0-9_]+', txt)))
+    unlock_refs = sorted(set(re.findall(r'[A-Za-z0-9_]*Desbloquead[A-Za-z0-9_]*', json.dumps(sheets), re.I)))[:40]
 
     menu_report = {
         'layout': 'Menu Inicial',
         'instance_count': len(inspected),
         'logo_candidates': [c[3] for c in logo_candidates[:8]],
         'patched_targets': patched_targets,
+        't229_events': t229_events,
+        't229_anims': t229_summary,
+        'unlock_refs': unlock_refs,
         'instances': inspected,
     }
     (root / 'menu-inspect.json').write_text(json.dumps(menu_report, indent=2) + '\n', encoding='utf-8')
@@ -555,11 +636,9 @@ def _patch_c2runtime(root: Path) -> dict:
             quote = old_str[0]
             src = src.replace(old_str, f'{quote}Modded Legends 3{quote}')
             replacements += cnt
-    # Also ensure Construct 2 project-name document.title assignment stays "Modded Legends 3"
-    title_hook = 'document.title="Modded Legends 3";'
     marker = '/*ML3_PATCHED*/'
-    if marker not in src and 'cr.getProjectName' in src:
-        src = src + f'\n{marker}if(typeof document!=="undefined"){{{title_hook}}}\n'
+    if marker not in src:
+        src = src + f'\n{marker}if(typeof document!=="undefined"){{document.title="Modded Legends 3";}}\n'
         replacements += 1
     if replacements:
         rt_path.write_text(src, encoding='utf-8')
