@@ -464,20 +464,24 @@
         }
       }
     }
-    // Pass 1: crisp dark navy outline + soft cyan/gold halo
+    // Pass 1: crisp dark navy outline + soft drop shadow so text stays ultra-legible over white bursts
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
         if (glyphMask[y * W + x]) continue;
         let near = false;
+        let shadow = false;
         for (let dy = -1; dy <= 1 && !near; dy++) {
           for (let dx = -1; dx <= 1 && !near; dx++) {
             const nx = x + dx, ny = y + dy;
             if (nx >= 0 && nx < W && ny >= 0 && ny < H && glyphMask[ny * W + nx]) near = true;
           }
         }
-        if (near) {
+        if (!near && x > 0 && y > 1 && (glyphMask[(y - 2) * W + (x - 1)] || glyphMask[(y - 1) * W + (x - 1)])) {
+          shadow = true;
+        }
+        if (near || shadow) {
           const i = (y * W + x) * 4;
-          d[i] = 10; d[i + 1] = 16; d[i + 2] = 38; d[i + 3] = 245;
+          d[i] = 6; d[i + 1] = 10; d[i + 2] = 28; d[i + 3] = near ? 250 : 165;
         }
       }
     }

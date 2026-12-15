@@ -45,21 +45,26 @@
 
 (async () => {
   const status = document.getElementById('status');
+  const statusText = document.getElementById('status-text');
+  const loadFill = document.getElementById('zl-load-fill');
   const startMs = Date.now();
   let setupFailed = false;
   let loadError = '';
   let loadFinished = false;
 
-  const setStatus = text => {
-    if (status) {
-      status.hidden = false;
-      status.textContent = text;
+  const setStatus = (text, pct) => {
+    if (status) status.hidden = false;
+    if (statusText) statusText.textContent = text;
+    else if (status) status.textContent = text;
+    if (loadFill && Number.isFinite(pct)) {
+      loadFill.style.width = `${Math.max(6, Math.min(100, Math.round(pct)))}%`;
     }
   };
   const reportLoadError = msg => {
     if (loadFinished || !msg) return;
     loadError = String(msg).slice(0, 220);
-    setStatus(`Load error: ${loadError} — try hard-refreshing (Ctrl+Shift+R).`);
+    if (status && status.classList) status.classList.add('is-error');
+    setStatus(`Load error: ${loadError} — try hard-refreshing (Ctrl+Shift+R).`, 100);
     console.error('Game load error:', msg);
   };
   window.ZLReportLoadError = reportLoadError;
@@ -122,9 +127,9 @@
     if (loadError) return;
     if (runtime && runtime.isloading && Number.isFinite(runtime.progress) && runtime.progress > 0) {
       const pct = Math.min(99, Math.round(runtime.progress * 100));
-      setStatus(`Loading game… ${pct}% · Made and ported by ndx`);
+      setStatus(`Loading game… ${pct}% · Made and ported by ndx`, pct);
     } else if (Date.now() - startMs > 25000) {
-      setStatus('Still loading game data (59 MB)… please wait or hard-refresh (Ctrl+Shift+R).');
+      setStatus('Still loading game data (59 MB)… please wait or hard-refresh (Ctrl+Shift+R).', 18);
     }
   }, 500);
 })();
