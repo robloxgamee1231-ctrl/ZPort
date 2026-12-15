@@ -16,6 +16,13 @@ on:
       - 'fan-skins.js'
       - 'mod-movesets.js'
       - 'mod-cinematics.js'
+      - 'mod-audio-engine.js'
+      - 'mod-stage-fx.js'
+      - 'mod-vfx-engine.js'
+      - 'mod-ai-engine.js'
+      - 'mod-combo-system.js'
+      - 'mod-replay.js'
+      - 'mod-hud.js'
       - 'in-game-select.js'
       - 'resolution.js'
       - 'assets/**'
@@ -50,6 +57,14 @@ jobs:
           node tests/fan-skins-unit.cjs
           node tests/mod-movesets-unit.cjs
           node tests/mod-cinematics-unit.cjs
+          node tests/mod-audio-engine-unit.cjs
+          node tests/mod-stage-fx-unit.cjs
+          node tests/mod-vfx-engine-unit.cjs
+          node tests/mod-ai-engine-unit.cjs
+          node tests/mod-combo-system-unit.cjs
+          node tests/mod-replay-unit.cjs
+          node tests/mod-hud-unit.cjs
+          node tests/full-integration-unit.cjs
           node tests/in-game-select-unit.cjs
           node tests/resolution-unit.cjs
       - name: Download verified source and build game

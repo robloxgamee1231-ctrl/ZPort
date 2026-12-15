@@ -334,6 +334,12 @@
     }
     const { sprite } = getPlayerObjects(runtime);
     if (sprite) pushGhost(sprite, info.moveset.trailAlt || info.moveset.trailColor);
+    const fxProfile = window.ZLModVFX?.FIGHTER_FX?.[info.id];
+    if (fxProfile) {
+      window.ZLModVFX.emitOverdrive(150, 200, fxProfile, !!info.moveset.swapFusion);
+    } else {
+      window.ZLModAudio?.play?.(info.moveset.swapFusion ? 'fusionSwap' : 'overdrive', { modId: info.id });
+    }
     window.ZLModCinematics?.triggerBurst?.();
     tick();
     runtime.redraw = true;
@@ -373,6 +379,30 @@
     sprite.x = targetX;
     hitbox.set_bbox_changed?.();
     sprite.set_bbox_changed?.();
+    const fxProfile = window.ZLModVFX?.FIGHTER_FX?.[info.id];
+    if (fxProfile) {
+      const toFx = inst => {
+        if (inst?.layer?.layerToCanvas && runtime?.canvas?.getBoundingClientRect) {
+          const r = runtime.canvas.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) {
+            const p0 = inst.layer.layerToCanvas(0, 290, true);
+            const p1 = inst.layer.layerToCanvas(542, 290, true);
+            const backing = Number.isFinite(p1 - p0) && Math.abs(p1 - p0) > r.width * 0.6 && runtime.canvas.width > 0;
+            const w = backing ? runtime.canvas.width : r.width;
+            const h = backing ? runtime.canvas.height : r.height;
+            const cx = inst.layer.layerToCanvas(inst.x, inst.y, true);
+            const cy = inst.layer.layerToCanvas(inst.x, inst.y, false);
+            if (Number.isFinite(cx) && Number.isFinite(cy)) return { x: Math.round((cx / w) * 542), y: Math.round((cy / h) * 290) };
+          }
+        }
+        return null;
+      };
+      const endPt = toFx(hitbox) || { x: Math.round(dir > 0 ? 220 : 120), y: 205 };
+      const startPt = { x: Math.max(16, Math.min(526, Math.round(endPt.x - dir * 70))), y: endPt.y };
+      window.ZLModVFX.emitVanish(startPt.x, startPt.y, endPt.x, endPt.y, fxProfile);
+    } else {
+      window.ZLModAudio?.play?.('vanish', { modId: info.id });
+    }
     runtime.redraw = true;
     return true;
   }
