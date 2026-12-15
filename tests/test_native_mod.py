@@ -351,6 +351,27 @@ console.log('LOADER_BEHAVIOR_OK');
         self.assertTrue(res_str['patched'])
         self.assertEqual(proj_str[6][0][1][0][3], '0')
 
+    def test_build_chains_excludes_air_crouch_miss_variants_with_underscores(self):
+        metas = [
+            ('Special_Kamehameha_Chao_Pt1', 4, 10.0),
+            ('Special_Kamehameha_Aereo_Pt1', 4, 10.0),
+            ('Special_Kamehameha_Aereo_Pt2', 4, 10.0),
+            ('Special_ReverseKamehameha_Baixo_Pt1', 4, 10.0),
+            ('Special_ReverseKamehameha_Frente', 4, 10.0),
+            ('Ultimate_DragonFistExplosion_VAR1_Aereo_Pt1', 4, 10.0),
+            ('Ultimate_DragonFistExplosion_VAR1_Chao_Pt1', 4, 10.0),
+            ('Ultimate_DragonFistExplosion_VAR1_Chao_Pt2', 4, 10.0),
+            ('Special_Rush_Errou_Pt1', 3, 10.0),
+            ('Special_Rush_Pt1', 3, 10.0),
+        ]
+        chains = native_mod._build_chains(metas, 'special')
+        part_names = [p[0] for c in chains for p in c['parts']]
+        for bad in ('_Aereo_', '_Baixo_', '_Errou_'):
+            self.assertFalse(any(bad in n for n in part_names), f'Found leaked variant {bad} in {part_names}')
+        self.assertIn('Special_Kamehameha_Chao_Pt1', part_names)
+        self.assertIn('Ultimate_DragonFistExplosion_VAR1_Chao_Pt1', part_names)
+        self.assertIn('Ultimate_DragonFistExplosion_VAR1_Chao_Pt2', part_names)
+
 
 if __name__ == '__main__':
     unittest.main()

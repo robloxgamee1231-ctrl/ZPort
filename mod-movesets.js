@@ -410,15 +410,19 @@
 
     const ms = buildMovesetFromProfile(profile);
     const p1 = findPlayerInst(runtime, profile);
+    const curAnim = String(p1?.cur_animation?.name || '');
+    if (/^(Dano|Hit|Knock|Defeat|Intro|Win|Victory|Derrotado)/i.test(curAnim)) return false;
     const arch = ms.passive;
 
     if (key === 'E') {
       if (p1 && ms.realChains.sig1) startAnimChain(runtime, p1, ms.realChains.sig1, profile);
       nudgePlayerForward(runtime, profile, arch.id === 'slash' ? 62 : 44);
+      window.ZLFanSkins?.triggerSignatureFx?.('E', 460);
       applyGlobalScale(runtime, 'Kamehameha_Dano', ms.beamDmg * 1.15);
       applyGlobalScale(runtime, 'Kamehameha_Empurrar', ms.beamPush * 1.12);
     } else if (key === 'R') {
       if (p1 && ms.realChains.sig2) startAnimChain(runtime, p1, ms.realChains.sig2, profile);
+      window.ZLFanSkins?.triggerSignatureFx?.('R', 540);
       if (arch.id === 'timeskip') {
         nudgePlayerForward(runtime, profile, 88);
         pulseTimescale(runtime, 0.28, 170);
@@ -438,6 +442,7 @@
       applyGlobalScale(runtime, 'EsferaDeKiGigante_Dano', ms.sphereDmg * 1.18);
     } else if (key === 'T') {
       if (p1 && ms.realChains.ult) startAnimChain(runtime, p1, ms.realChains.ult, profile);
+      window.ZLFanSkins?.triggerSignatureFx?.('T', 780);
       applyGlobalScale(runtime, 'Kamehameha_Dano', ms.beamDmg * ms.ultimateMult);
       applyGlobalScale(runtime, 'EsferaDeKiGigante_Dano', ms.sphereDmg * ms.ultimateMult);
       pulseTimescale(runtime, 0.35, 130);

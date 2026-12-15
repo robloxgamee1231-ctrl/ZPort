@@ -157,6 +157,14 @@ runtime.all_global_vars.push({ name: 'BLOQUEAR_CONTROLES', data: 1 });
 assert.equal(sandbox.ZLModMovesets.handleKey('KeyR'), false);
 runtime.all_global_vars.pop();
 
+// 5c2) Hurt/hitstun/intro/win animations block [E]/[R]/[T]
+const prevAnim = p1Inst.cur_animation;
+p1Inst.cur_animation = { name: 'Dano_Forte', speed: 10 };
+assert.equal(sandbox.ZLModMovesets.handleKey('KeyR'), false, 'Hurt anim must block signature triggers');
+p1Inst.cur_animation = { name: 'Intro_Pt1', speed: 10 };
+assert.equal(sandbox.ZLModMovesets.handleKey('KeyE'), false, 'Intro anim must block signature triggers');
+p1Inst.cur_animation = prevAnim;
+
 // 5d) Switching back to original cleanly restores mutated behavior speeds & anim speeds!
 const savedMax = beh.maxspeed;
 const savedAnimSpd = anim.speed;

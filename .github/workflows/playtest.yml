@@ -71,6 +71,11 @@ jobs:
               any_found = False
               for idx, fn in enumerate(files):
                   p = out / fn
+                  # Fallback from missing intro frame to idle frame for showcase tile
+                  if not p.is_file() and fn == 'gogito_fusion_intro.png':
+                      alt = out / 'gogito_fusion_idle.png'
+                      if alt.is_file():
+                          p, fn = alt, 'gogito_fusion_idle.png'
                   gx, gy = (idx % 2) * 480, (idx // 2) * 270
                   if p.is_file():
                       any_found = True
@@ -83,13 +88,20 @@ jobs:
               if not any_found:
                   continue
               jp = out / f'{sname}.jpg'
-              # Fit cleanly inside GitHub's 65536-char comment limit (<= 45 KB binary => <= 60 KB base64)
-              for q in (66, 56, 46, 38):
-                  canvas.save(jp, format='JPEG', quality=q, optimize=True)
-                  if jp.stat().st_size <= 44000:
+              # Guarantee <= 43 KB binary (<= 58 KB base64) so GitHub comment always accepts every sheet!
+              saved = False
+              for size in ((960, 540), (800, 450), (688, 387)):
+                  img_try = canvas if size == (960, 540) else canvas.resize(size, Image.Resampling.LANCZOS)
+                  for q in (64, 54, 46, 38, 30):
+                      img_try.save(jp, format='JPEG', quality=q, optimize=True)
+                      if jp.stat().st_size <= 43000:
+                          saved = True
+                          print(f'PLAYTEST_JPEG_READY:{sname}:{jp.stat().st_size}:size={size}:q={q}')
+                          break
+                  if saved:
                       break
-              b64 = base64.b64encode(jp.read_bytes()).decode('ascii')
-              print(f'PLAYTEST_JPEG_READY:{sname}:{jp.stat().st_size}:b64len={len(b64)}')
+              if not saved:
+                  print(f'PLAYTEST_JPEG_OVERSIZE:{sname}:{jp.stat().st_size}')
           PY
       - name: Post report & compact contact sheets to Issue 54
         env:
@@ -135,6 +147,11 @@ jobs:
                           'actions': m.get('actions'),
                           'afterRevert': m.get('afterRevert'),
                           'skinTextures': len((m.get('skinStatus') or {}).get('textures') or []),
+                          'bakedTextures': (m.get('skinStatus') or {}).get('bakedTextures'),
+                          'bakedReady': (m.get('skinStatus') or {}).get('bakedReady'),
+                          'bakedKeys': (m.get('skinStatus') or {}).get('bakedKeys'),
+                          'auraReady': (m.get('skinStatus') or {}).get('auraReady'),
+                          'cutsceneSheet': (m.get('skinStatus') or {}).get('cutsceneSheet'),
                           'skinSelected': (m.get('skinStatus') or {}).get('selected'),
                       }
                       for m in rep.get('matches', [])
@@ -153,6 +170,8 @@ jobs:
               if len(body) <= 64500:
                   post_comment(body)
                   print(f'Posted {name}.jpg ({jp.stat().st_size} bytes) to issue #54')
+              else:
+                  post_comment(f'PLAYTEST_IMG_SKIPPED:{name}:{jp.stat().st_size}:b64len={len(body)}')
           PY
       - uses: actions/upload-artifact@v4
         if: always()

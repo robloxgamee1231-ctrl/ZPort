@@ -374,7 +374,7 @@ async function main() {
           await sleep(holdMs);
           const z = await snapState();
           await page.keyboard.up(key);
-          info.movements.push({ key, dx: Math.round((z.x - a.x) * 10) / 10, dy: Math.round((z.y - a.y) * 10) / 10, animAfter: z.anim, ts: z.timescale });
+          info.movements.push({ key, x0: a.x, x1: z.x, dx: Math.round((z.x - a.x) * 10) / 10, dy: Math.round((z.y - a.y) * 10) / 10, animAfter: z.anim, ts: z.timescale });
           await sleep(350);
         }
 
@@ -394,7 +394,7 @@ async function main() {
             const st = await snapState();
             if (st.anim) seen.add(st.anim);
             for (const f of st.fx) fxSeen.add(path.basename(f.file));
-            if (opts.captureActionKey === key && n === 3) {
+            if (opts.captureActionKey === key && n === 2) {
               await snapPng(`${label}_${key}`);
             }
           }

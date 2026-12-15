@@ -18,7 +18,7 @@
   const SELECT_LAYOUT = 'Nova Selecao De Personagens';
   const MAX_SHEET_CACHE = 48;
   const MAX_CUTIN_CACHE = 24;
-  const FX_FILE_RE = /(aura|energia|carreg|kamehameha|galick|finalflash|bigbang|esfera|explos|impact|slash|espada|blade|raio|lightn|effect|efeito|brilho|kiblast|godpunisher|genkidama|makankosappo|giganticray|giganticbreaker|giganticchaser|lavaball|eletricattack|telekinesis|rajadarapida|absorcion|timeskip|ikeepimproving|thunder|sparking|specialball|ultimateataque|quebravento|vegetaego_effects|gokuui_effects|gokuui_special|gogetablue_special|gokublackrose_special|zamasueffects|jiren_efeitos|bills_effects|moro73_|superbaby2_objetos|janemba_objetos|trunksobjetos|hitto_special)/i;
+  const FX_FILE_RE = /(aura|energia|carreg|kamehameha|galick|finalflash|bigbang|esfera|explos|impact|slash|espada|blade|raio|lightn|effect|efeito|efeitodeimpacto|hit_forte|hit_extremamente_forte|brilho|kiblast|godpunisher|genkidama|makankosappo|giganticray|giganticbreaker|giganticchaser|lavaball|eletricattack|telekinesis|rajadarapida|absorcion|timeskip|ikeepimproving|thunder|sparking|specialball|ultimateataque|quebravento|vegetaego_effects|gokuui_effects|gokuui_special|gogetablue_special|gokublackrose_special|zamasueffects|jiren_efeitos|bills_effects|moro73_|superbaby2_objetos|janemba_objetos|trunksobjetos|hitto_special)/i;
   const FX_SKIP_RE = /(_jogador-|_inimigo-|hud_|personagem_select_|cutscenes_|cenarioselected_|cenarios_|controlscommands_|poeira|impactoderochas|starteffectdust|chaodestruido)/i;
 
   const LEGACY_ALIASES = {
@@ -108,11 +108,13 @@
   const cutinCache = new Map();
   const facesetCache = new Map();
   const auraCache = new Map();
+  const sigBurstCache = new Map();
   const fxOwners = new WeakMap();
   const savedBehaviors = [];
   const savedTexts = new WeakMap();
   let lastAuraTick = 0;
   let activeCutsceneSheet = '';
+  let sigFxState = null; // { slot, start, duration, profileId }
 
   const sprite = cr.plugins_.Sprite.prototype.Instance.prototype;
   const drawGL = sprite.drawGL;
@@ -467,57 +469,168 @@
     return false;
   }
 
+  function getSigBurstEntry(profile, slot) {
+    const key = `${profile.id}:${slot}`;
+    if (sigBurstCache.has(key)) return sigBurstCache.get(key);
+    if (typeof document === 'undefined' || !document.createElement) return null;
+    const W = 96, H = 96;
+    const a1 = Array.isArray(profile.aura1) ? profile.aura1 : [110, 242, 255];
+    const a2 = Array.isArray(profile.aura2) ? profile.aura2 : [255, 214, 72];
+    const isUlt = slot === 'T';
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = W; canvas.height = H;
+      const ctx = canvas.getContext('2d');
+      if (!ctx || typeof ctx.createRadialGradient !== 'function' || typeof ctx.fillRect !== 'function') return null;
+      const cx = W * 0.5, cy = H * 0.5;
+      // Core radiant energy flare
+      const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, W * 0.48);
+      grad.addColorStop(0.0, 'rgba(255,255,255,0.95)');
+      grad.addColorStop(0.24, `rgba(${a2[0]},${a2[1]},${a2[2]},0.85)`);
+      grad.addColorStop(0.55, `rgba(${a1[0]},${a1[1]},${a1[2]},0.48)`);
+      grad.addColorStop(0.76, `rgba(${a1[0]},${a1[1]},${a1[2]},0.16)`);
+      grad.addColorStop(1.0, 'rgba(0,0,0,0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W, H);
+      // Crisp cel-shaded expanding shockwave ring(s)
+      if (typeof ctx.beginPath === 'function' && typeof ctx.arc === 'function' && typeof ctx.stroke === 'function') {
+        ctx.strokeStyle = isUlt ? `rgba(255,255,255,0.92)` : `rgba(${a2[0]},${a2[1]},${a2[2]},0.90)`;
+        ctx.lineWidth = isUlt ? 4.5 : 3.2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, W * 0.36, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = `rgba(${a1[0]},${a1[1]},${a1[2]},0.86)`;
+        ctx.lineWidth = isUlt ? 3.0 : 2.0;
+        ctx.beginPath();
+        ctx.arc(cx, cy, W * 0.43, 0, Math.PI * 2);
+        ctx.stroke();
+        // Radial anime energy spikes (more dramatic on Ultimate [T])
+        const spikes = isUlt ? 16 : 10;
+        for (let i = 0; i < spikes; i++) {
+          const ang = (i / spikes) * Math.PI * 2 + (slot === 'R' ? 0.31 : 0);
+          const r0 = W * (i % 2 === 0 ? 0.14 : 0.22);
+          const r1 = W * (i % 2 === 0 ? 0.49 : 0.41);
+          ctx.strokeStyle = i % 2 === 0 ? 'rgba(255,255,255,0.88)' : `rgba(${a2[0]},${a2[1]},${a2[2]},0.78)`;
+          ctx.lineWidth = i % 2 === 0 ? 2.4 : 1.5;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(ang) * r0, cy + Math.sin(ang) * r0);
+          ctx.lineTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1);
+          ctx.stroke();
+        }
+      }
+      const entry = { source: canvas, texture: null, failed: false };
+      if (sigBurstCache.size >= 24) {
+        const firstKey = sigBurstCache.keys().next().value;
+        sigBurstCache.delete(firstKey);
+      }
+      sigBurstCache.set(key, entry);
+      return entry;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function triggerSignatureFx(slot, durationMs) {
+    if (!activeProfile || !activeProfile.formIdx) return false;
+    const dur = Math.max(220, Math.min(1400, Number(durationMs) || (slot === 'T' ? 780 : 480)));
+    sigFxState = { slot: String(slot || 'E').toUpperCase(), start: Date.now(), duration: dur, profileId: activeProfile.id };
+    const rt = window.cr_getC2Runtime?.();
+    if (rt) rt.redraw = true;
+    return true;
+  }
+
   function drawAuraBehindGL(instance, glw, profile) {
     if (!glw || typeof glw.quad !== 'function' || typeof glw.setTexture !== 'function' || typeof glw.setOpacity !== 'function') return;
     const q = instance?.bquad;
     if (!q || !Number.isFinite(q.tlx) || !Number.isFinite(q.brx)) return;
-    const frames = getAuraFrames(profile);
-    if (!frames || !frames.length) return;
     const now = Date.now();
-    const frameIdx = Math.floor(now / 78) % frames.length;
-    const rec = frames[frameIdx];
-    if (rec.failed) return;
-    if (!rec.texture) {
-      try {
-        rec.texture = glw.loadTexture(rec.source, false, false, 0);
-      } catch (_) {
-        rec.failed = true;
-        return;
-      }
-      if (!rec.texture) return;
-    }
     const cx = (q.tlx + q.trx + q.brx + q.blx) * 0.25;
     const cy = (q.tly + q.try_ + q.bry + q.bly) * 0.25;
     const spanW = Math.max(Math.abs(q.trx - q.tlx), Math.abs(q.brx - q.blx), Math.abs(instance.width || 0));
     const spanH = Math.max(Math.abs(q.bly - q.tly), Math.abs(q.bry - q.try_), Math.abs(instance.height || 0));
     if (!(spanW > 4 && spanH > 4)) return;
-    const pulse = 1 + 0.05 * Math.sin(now * 0.014);
-    const hw = spanW * 0.84 * pulse;
-    const hh = spanH * 0.79 * pulse;
-    const yLift = spanH * 0.10;
-    const alpha = Math.min(0.54, (instance.opacity ?? 1) * (0.38 + 0.12 * Math.sin(now * 0.018)));
-    try {
-      glw.setTexture(rec.texture);
-      glw.setOpacity(alpha);
-      glw.quad(cx - hw, cy - hh - yLift, cx + hw, cy - hh - yLift, cx + hw, cy + hh - yLift, cx - hw, cy + hh - yLift);
-      glw.setOpacity(instance.opacity ?? 1);
-    } catch (_) {}
+    const frames = getAuraFrames(profile);
+    if (frames && frames.length) {
+      const rec = frames[Math.floor(now / 78) % frames.length];
+      if (!rec.failed) {
+        if (!rec.texture) {
+          try { rec.texture = glw.loadTexture(rec.source, false, false, 0); } catch (_) { rec.failed = true; }
+        }
+        if (rec.texture) {
+          const pulse = 1 + 0.05 * Math.sin(now * 0.014);
+          const hw = spanW * 0.84 * pulse;
+          const hh = spanH * 0.79 * pulse;
+          const yLift = spanH * 0.10;
+          const alpha = Math.min(0.54, (instance.opacity ?? 1) * (0.38 + 0.12 * Math.sin(now * 0.018)));
+          try {
+            glw.setTexture(rec.texture);
+            glw.setOpacity(alpha);
+            glw.quad(cx - hw, cy - hh - yLift, cx + hw, cy - hh - yLift, cx + hw, cy + hh - yLift, cx - hw, cy + hh - yLift);
+            glw.setOpacity(instance.opacity ?? 1);
+          } catch (_) {}
+        }
+      }
+    }
+    // Signature [E]/[R]/[T] expanding shockwave burst flare behind player
+    if (sigFxState && sigFxState.profileId === profile.id) {
+      const age = now - sigFxState.start;
+      if (age >= 0 && age < sigFxState.duration) {
+        const burst = getSigBurstEntry(profile, sigFxState.slot);
+        if (burst && !burst.failed) {
+          if (!burst.texture) {
+            try { burst.texture = glw.loadTexture(burst.source, false, true, 0); } catch (_) { burst.failed = true; }
+          }
+          if (burst.texture) {
+            const t = age / sigFxState.duration;
+            const scale = (sigFxState.slot === 'T' ? 1.55 : 1.10) + t * (sigFxState.slot === 'T' ? 2.15 : 1.40);
+            const r = Math.max(spanW, spanH) * 0.65 * scale;
+            const ba = Math.min(0.92, (1 - t) * (1 - t) * 1.15);
+            try {
+              glw.setTexture(burst.texture);
+              glw.setOpacity(ba);
+              glw.quad(cx - r, cy - r, cx + r, cy - r, cx + r, cy + r, cx - r, cy + r);
+              glw.setOpacity(instance.opacity ?? 1);
+            } catch (_) {}
+          }
+        }
+      } else if (age >= sigFxState.duration) {
+        sigFxState = null;
+      }
+    }
   }
 
   function drawAuraBehind2D(instance, ctx, profile) {
     if (!ctx || typeof ctx.drawImage !== 'function' || typeof instance.x !== 'number') return;
-    const frames = getAuraFrames(profile);
-    if (!frames || !frames.length) return;
     const now = Date.now();
-    const rec = frames[Math.floor(now / 78) % frames.length];
-    const w = Math.abs(instance.width || 64) * 1.66;
-    const h = Math.abs(instance.height || 80) * 1.56;
+    const frames = getAuraFrames(profile);
     const oldAlpha = ctx.globalAlpha;
-    try {
-      ctx.globalAlpha = (oldAlpha ?? 1) * 0.42;
-      ctx.drawImage(rec.source, instance.x - w * 0.5, instance.y - h * 0.62, w, h);
-    } catch (_) {}
-    finally { ctx.globalAlpha = oldAlpha; }
+    if (frames && frames.length) {
+      const rec = frames[Math.floor(now / 78) % frames.length];
+      const w = Math.abs(instance.width || 64) * 1.66;
+      const h = Math.abs(instance.height || 80) * 1.56;
+      try {
+        ctx.globalAlpha = (oldAlpha ?? 1) * 0.42;
+        ctx.drawImage(rec.source, instance.x - w * 0.5, instance.y - h * 0.62, w, h);
+      } catch (_) {}
+      finally { ctx.globalAlpha = oldAlpha; }
+    }
+    if (sigFxState && sigFxState.profileId === profile.id) {
+      const age = now - sigFxState.start;
+      if (age >= 0 && age < sigFxState.duration) {
+        const burst = getSigBurstEntry(profile, sigFxState.slot);
+        if (burst?.source) {
+          const t = age / sigFxState.duration;
+          const r = Math.max(Math.abs(instance.width || 64), Math.abs(instance.height || 80)) * (1.2 + t * 1.6);
+          try {
+            ctx.globalAlpha = (oldAlpha ?? 1) * Math.min(0.85, (1 - t) * 1.1);
+            ctx.drawImage(burst.source, instance.x - r, instance.y - r * 1.05, r * 2, r * 2);
+          } catch (_) {}
+          finally { ctx.globalAlpha = oldAlpha; }
+        }
+      } else if (age >= sigFxState.duration) {
+        sigFxState = null;
+      }
+    }
   }
 
   function getBakedSheetEntry(instance, texFile, formKey) {
@@ -903,6 +1016,10 @@
 
   sprite.drawGL = function (glw) {
     if (glLost || !glw || !this?.curFrame || !this?.runtime) return drawGL.call(this, glw);
+    // Always draw aura + signature burst for modded fighters, even on nativeBaked sheets or while loading!
+    if (activeProfile && isAuraEligible(this, activeProfile)) {
+      drawAuraBehindGL(this, glw, activeProfile);
+    }
     const entry = resolveEntry(this);
     if (!entry) return drawGL.call(this, glw);
     if (entry.borrowFrame) {
@@ -923,9 +1040,6 @@
         return drawGL.call(this, glw);
       }
     }
-    if (activeProfile && isAuraEligible(this, activeProfile)) {
-      drawAuraBehindGL(this, glw, activeProfile);
-    }
     const oldTex = this.curWebGLTexture;
     const oldFrame = this.curFrame;
     this.curWebGLTexture = entry.texture;
@@ -939,6 +1053,9 @@
 
   sprite.draw = function (ctx) {
     if (!ctx || !this?.curFrame || !this?.runtime) return draw2d.call(this, ctx);
+    if (activeProfile && isAuraEligible(this, activeProfile)) {
+      drawAuraBehind2D(this, ctx, activeProfile);
+    }
     const entry = resolveEntry(this);
     if (!entry) return draw2d.call(this, ctx);
     if (entry.borrowFrame) {
@@ -946,9 +1063,6 @@
       this.curFrame = entry.borrowFrame;
       try { return draw2d.call(this, ctx); }
       finally { this.curFrame = oldFrame; }
-    }
-    if (activeProfile && isAuraEligible(this, activeProfile)) {
-      drawAuraBehind2D(this, ctx, activeProfile);
     }
     if (entry.standalone) {
       const oldFrame = this.curFrame;
@@ -1039,12 +1153,17 @@
       return;
     }
     const now = Date.now();
-    const inIntro = Number(getVar('INTRO_DOS_PERSONAGENS')?.data || 0) === 1;
+    const introVar = getVar('INTRO_DOS_PERSONAGENS');
+    const inIntro = Number(introVar?.data || 0) === 1;
     const inWin = Number(getVar('INTRO_DE_VITORIA_DOS_PERSONAGENS')?.data || 0) === 1;
     const lock = getVar('BLOQUEAR_CONTROLES');
-    if (lock && lock.data === 1 && !inIntro && !inWin) {
+    if (lock && lock.data === 1 && !inWin) {
       if (!blockedSince) blockedSince = now;
-      else if (now - blockedSince > 5500) { lock.data = 0; blockedSince = 0; }
+      else if ((!inIntro && now - blockedSince > 5500) || (inIntro && now - blockedSince > 12000)) {
+        lock.data = 0;
+        if (inIntro && introVar) introVar.data = 0;
+        blockedSince = 0;
+      }
     } else {
       blockedSince = 0;
     }
@@ -1126,14 +1245,21 @@
     },
     matchesCutsceneAnim(animName) { return matchesCutsceneAnim(activeProfile, animName); },
     getEffectiveProfile() { return activeProfile; },
+    triggerSignatureFx,
     clearTextures,
     runWatchdog,
     status() {
+      const bakedReady = [...bakedTexCache.values()].filter(e => e && e.ready).length;
       return {
         selected,
         profile: activeProfile,
         effectiveProfile: activeProfile,
         textures: [...sheetCache.entries()].map(([name, e]) => ({ name, ready: e.ready, uploaded: !!e.texture, failed: e.failed })),
+        bakedTextures: bakedTexCache.size,
+        bakedReady,
+        bakedKeys: [...bakedTexCache.keys()].slice(0, 12),
+        auraReady: auraCache.size > 0,
+        cutsceneSheet: activeCutsceneSheet,
         cutinTextures: cutinCache.size,
         facesetTextures: facesetCache.size,
         glLost,
@@ -1166,6 +1292,7 @@
     for (const entry of bakedTexCache.values()) entry.texture = null;
     for (const entry of cutinCache.values()) entry.texture = null;
     for (const entry of facesetCache.values()) entry.texture = null;
+    for (const entry of sigBurstCache.values()) entry.texture = null;
     for (const frames of auraCache.values()) {
       for (const f of frames) f.texture = null;
     }
