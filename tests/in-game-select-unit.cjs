@@ -10,14 +10,12 @@ const slots = Array.from({ length: 8 }, (_, i) => ({
   bbox: { left: 250 + i * 70, right: 310 + i * 70, top: 470, bottom: 550 },
   update_bbox() {},
 }));
-const readyInst = { visible: false, opacity: 0 };
 const runtime = {
   running_layout: { name: 'Nova Selecao De Personagens' },
   all_global_vars: [{ name: 'Jogador', data: 0 }],
   redraw: false,
   types_by_index: [
     { name: 't240', instances: slots },
-    { name: 't239', instances: [readyInst] },
     { name: 't236', instances: [{ x: 200, visible: false, opacity: 0 }] },
   ],
 };
@@ -55,24 +53,38 @@ sandbox.window = sandbox;
 
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'in-game-select.js'), 'utf8'), sandbox, { filename: 'in-game-select.js' });
 
-// 1) Clicking fighter slot #2 (cur_frame = 2, Gogeta Blue) opens Form Picker!
-assert.equal(sandbox.ZLInGameSelect.handlePoint(slots[1].x, slots[1].y), true);
+// 1) Verify all 6 previously wrong t236 previewAnim names now match data.js exactly!
+const A = sandbox.ZLInGameSelect.ANIM_BY_FIGHTER_ID;
+assert.equal(A[8], 'Tienshinhan');
+assert.equal(A[14], 'BardockSsj');
+assert.equal(A[16], 'BrolyDBS');
+assert.equal(A[21], 'Zamasu');
+assert.equal(A[34], 'VegetaUltraEgo');
+assert.equal(A[39], 'GohanMistico');
+
+// 2) Native C2 click changes Jogador -> syncTick() auto-opens Form Picker cleanly!
+runtime.all_global_vars[0].data = 2;
+sandbox.ZLInGameSelect.refresh();
 assert.equal(sandbox.ZLInGameSelect.isPickerOpen(), true);
-assert.equal(runtime.all_global_vars[0].data, 2);
 
-// 2) Pressing Digit3 picks Form 2 (idx=2) cleanly & reveals ready button!
-assert.equal(sandbox.ZLInGameSelect.handleKey('Digit3'), true);
-assert.equal(sandbox.ZLInGameSelect.isPickerOpen(), false);
-assert.deepEqual(selectedCalls[0], [2, 2]);
-assert.equal(readyInst.visible, true);
-
-// 3) Clicking a DIFFERENT fighter while Jogador==2 lets C2 pick P2/CPU (returns false, leaves P1 intact!)
-assert.equal(sandbox.ZLInGameSelect.handlePoint(slots[4].x, slots[4].y), false);
-
-// 4) Pressing KeyF re-opens the Form Picker for Jogador==2 anytime!
-assert.equal(sandbox.ZLInGameSelect.handleKey('KeyF'), true);
-assert.equal(sandbox.ZLInGameSelect.isPickerOpen(), true);
+// 3) Pressing Escape closes and marks dismissed (does NOT loop-reopen for same Jogador!)
 assert.equal(sandbox.ZLInGameSelect.handleKey('Escape'), true);
 assert.equal(sandbox.ZLInGameSelect.isPickerOpen(), false);
+sandbox.ZLInGameSelect.refresh();
+assert.equal(sandbox.ZLInGameSelect.isPickerOpen(), false);
+
+// 4) Switching Jogador to fighter #15 opens Form Picker again automatically!
+runtime.all_global_vars[0].data = 15;
+sandbox.ZLInGameSelect.refresh();
+assert.equal(sandbox.ZLInGameSelect.isPickerOpen(), true);
+
+// 5) Pressing Digit3 equips Form 2 (idx=2) cleanly!
+assert.equal(sandbox.ZLInGameSelect.handleKey('Digit3'), true);
+assert.equal(sandbox.ZLInGameSelect.isPickerOpen(), false);
+assert.deepEqual(selectedCalls[0], [15, 2]);
+
+// 6) Pressing KeyF re-opens Form Picker anytime!
+assert.equal(sandbox.ZLInGameSelect.handleKey('KeyF'), true);
+assert.equal(sandbox.ZLInGameSelect.isPickerOpen(), true);
 
 console.log('in-game-select-unit.cjs PASSED');

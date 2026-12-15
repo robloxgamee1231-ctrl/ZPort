@@ -234,20 +234,73 @@
   }
 
   const stageModeSel = document.getElementById('stage-mode');
+  const cpuDiffSel = document.getElementById('cpu-diff');
+  const gameSpeedSel = document.getElementById('game-speed');
+  const infKiBox = document.getElementById('infinite-ki');
+  const cpuGuardBox = document.getElementById('cpu-guard');
+  function modApi() { try { return frame.contentWindow?.ZLGameMod; } catch (_) { return null; } }
+
   function applyStageMode() {
     const mode = stageModeSel?.value || 'normal';
-    try { frame.contentWindow?.ZLGameMod?.setStageMode?.(mode); } catch (_) {}
+    modApi()?.setStageMode?.(mode);
     try { localStorage.setItem('ZLegendsStageMode', mode); } catch (_) {}
+  }
+  function applyModeSettings() {
+    const api = modApi();
+    if (cpuDiffSel) api?.setDifficulty?.(Number(cpuDiffSel.value || 2));
+    if (gameSpeedSel) api?.setGameSpeed?.(Number(gameSpeedSel.value || 1));
+    if (infKiBox) api?.setInfiniteKi?.(infKiBox.checked);
+    if (cpuGuardBox) api?.setCpuGuard?.(cpuGuardBox.checked);
+    try {
+      const team = localStorage.getItem('ZLegendsTeam');
+      if (team) {
+        const [p, e] = team.split('v').map(Number);
+        if (p >= 1 && e >= 1) api?.setTeamSize?.(p, e);
+      }
+    } catch (_) {}
   }
   if (stageModeSel) {
     try { stageModeSel.value = localStorage.getItem('ZLegendsStageMode') || 'normal'; } catch (_) {}
     stageModeSel.addEventListener('change', applyStageMode);
+  }
+  if (cpuDiffSel) {
+    try { cpuDiffSel.value = localStorage.getItem('ZLegendsDiff') || '2'; } catch (_) {}
+    cpuDiffSel.addEventListener('change', applyModeSettings);
+  }
+  if (gameSpeedSel) {
+    try { gameSpeedSel.value = localStorage.getItem('ZLegendsSpeed') || '1'; } catch (_) {}
+    gameSpeedSel.addEventListener('change', applyModeSettings);
+  }
+  if (infKiBox) {
+    try { infKiBox.checked = localStorage.getItem('ZLegendsInfKi') === '1'; } catch (_) {}
+    infKiBox.addEventListener('change', applyModeSettings);
+  }
+  if (cpuGuardBox) {
+    try { cpuGuardBox.checked = localStorage.getItem('ZLegendsCpuGuard') === '1'; } catch (_) {}
+    cpuGuardBox.addEventListener('change', applyModeSettings);
+  }
+  for (const btn of document.querySelectorAll('[data-layout]')) {
+    btn.addEventListener('click', () => {
+      const target = btn.getAttribute('data-layout');
+      if (target) modApi()?.goToLayout?.(target);
+      frame.contentWindow?.focus?.();
+    });
+  }
+  for (const btn of document.querySelectorAll('[data-team]')) {
+    btn.addEventListener('click', () => {
+      const raw = btn.getAttribute('data-team') || '1,1';
+      const [p, e] = raw.split(',').map(Number);
+      modApi()?.setTeamSize?.(p, e);
+      modApi()?.goToLayout?.('Nova Selecao De Personagens');
+      frame.contentWindow?.focus?.();
+    });
   }
 
   function applyFanSkin() {
     populateBaseFighters();
     populateAllModsDropdown();
     applyStageMode();
+    applyModeSettings();
     const val = fanSkin.value || 'original';
     const custom = customFighters.find(f => f.id === val) || null;
     if (custom) skinApi()?.setProfile(custom);

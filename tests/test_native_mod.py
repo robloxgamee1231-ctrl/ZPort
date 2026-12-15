@@ -39,12 +39,14 @@ def _make_fake_data_js() -> dict:
         'VARIAVEIS',
         [
             [1, 'SelecionarIdioma', 0, 0],
-            [1, 'Kamehameha_Dano', 0, 10],
-            [1, 'Kamehameha_Empurrar', 0, 100],
-            [1, 'EsferaDeKiGigante_Dano', 0, 20],
+            [1, 'QUANTIDADE_DE_MOEDAS', 0, 0],
+            [1, 'PONTOS_DE_LUTA', 0, 0],
+            [1, 'Kamehameha_Dano', 0, 0],
         ],
     ]]
-    return {'project': [0, 0, 0, types, 0, 0, sheets]}
+    types.append(['t236', 9, 0, 0, 0, 0, 0, [['GokuUi', 0, False, 1, 0, False, 0, []], ['Tienshinhan', 0, False, 1, 0, False, 0, []]]])
+    layouts = [['Menu Inicial'], ['Nova Selecao De Personagens'], ['Torneio'], ['Loja'], ['Hud Config']]
+    return {'project': [0, 0, 0, types, 0, layouts, sheets]}
 
 
 class NativeModTest(unittest.TestCase):
@@ -57,7 +59,10 @@ class NativeModTest(unittest.TestCase):
             report = native_mod.apply_native_mods(root)
             self.assertTrue(report['english_default']['patched'])
             self.assertEqual(report['english_default']['new'], 1)
-            self.assertEqual(report['overdrive_globals']['tuned_count'], 3)
+            self.assertEqual(report['overdrive_globals']['tuned_count'], 2)
+            self.assertEqual(report['preview_anim_count'], 2)
+            self.assertIn('Torneio', report['layouts'])
+            self.assertIn('Loja', report['layouts'])
             self.assertEqual(report['native_select']['t240_frames'], 46)
             self.assertEqual(report['native_select']['roster_fighters'], 45)
             self.assertEqual(report['native_select']['roster_forms'], 135)
@@ -69,7 +74,8 @@ class NativeModTest(unittest.TestCase):
             vars_list = patched['project'][6][0][1]
             by_name = {v[1]: v[3] for v in vars_list}
             self.assertEqual(by_name['SelecionarIdioma'], 1)
-            self.assertGreater(by_name['Kamehameha_Dano'], 10)
+            self.assertEqual(by_name['QUANTIDADE_DE_MOEDAS'], 999999)
+            self.assertEqual(by_name['PONTOS_DE_LUTA'], 9999)
 
             manifest = json.loads((root / 'mod-moves.json').read_text(encoding='utf-8'))
             self.assertIn('GokuUi_Ultimate', manifest['fighters']['t55']['cutscenes'])

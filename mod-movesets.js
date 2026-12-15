@@ -1,7 +1,7 @@
 /* Real-move custom moveset & Ultimate overdrive engine for ALL 45 Z Legends 3 fighters x 3 forms (135 forms).
-   Scales real Construct 2 combat globals (Kamehameha_Dano, Kamehameha_Empurrar, EsferaDeKiGigante_Dano),
-   animation frame-data speed, physics/dash/air-float/combo-scaling, and triggers the custom Ultimate
-   cut-in flash whenever the player launches a real Ultimate, Beam, or Dramatic Finish. */
+   Finds the REAL active P1 sprite instance inside family t403, scales combat globals, movement/dash/air-float
+   physics, and animation frame-data speed cleanly, and triggers the custom Ultimate cut-in flash on any
+   real Ultimate, Beam, or Dramatic Finish animation. */
 (() => {
   'use strict';
 
@@ -78,7 +78,7 @@
     const vars = runtime?.all_global_vars;
     if (!Array.isArray(vars) || !Number.isFinite(mult)) return;
     const target = vars.find(v => v && v.name === name);
-    if (!target || typeof target.data !== 'number' || !Number.isFinite(target.data)) return;
+    if (!target || typeof target.data !== 'number' || !Number.isFinite(target.data) || target.data <= 0) return;
     if (!savedGlobals.has(name)) savedGlobals.set(name, target.data);
     target.data = savedGlobals.get(name) * mult;
   }
@@ -100,6 +100,13 @@
     return target ? Number(target.data || 0) : 0;
   }
 
+  function findPlayerInst(runtime, profile) {
+    if (window.ZLFanSkins?.findPlayerInst) return window.ZLFanSkins.findPlayerInst(runtime, profile);
+    const fam = runtime?.types_by_index?.find(t => t && t.name === 't403');
+    if (!fam || !Array.isArray(fam.instances)) return null;
+    return fam.instances.find(inst => inst?.type?.name && profile.types?.includes(inst.type.name)) || fam.instances[0] || null;
+  }
+
   function tick() {
     const runtime = window.cr_getC2Runtime?.();
     if (!runtime || runtime.running_layout?.name !== BATTLE_LAYOUT) {
@@ -115,7 +122,7 @@
       if (savedGlobals.size) restoreGlobals(runtime);
       return;
     }
-    const spriteInst = runtime.types_by_index?.find(t => t.name === 't403')?.instances?.[0];
+    const spriteInst = findPlayerInst(runtime, profile);
     if (!spriteInst || !profile.types?.includes(spriteInst.type?.name)) return;
 
     const ms = buildMovesetFromProfile(profile);
@@ -129,14 +136,12 @@
     const inClash = getGlobalNum(runtime, 'DISPUTA_DE_SOCOS') > 0;
     const combo = Math.min(ms.comboCap, Math.max(0, hits * 0.02));
 
-    // Fire custom Ultimate Cut-In Flash when entering ANY real Ultimate animation!
     if (inUlt && !lastWasUlt && profile.formIdx > 0 && window.ZLGameMod?.triggerUltimate) {
       window.ZLGameMod.triggerUltimate(profile);
     }
     lastWasUlt = inUlt;
     lastAnimName = animName;
 
-    // 1) Real movement / dash / air-float physics scaling
     const hitbox = runtime.types_by_index?.find(t => t.name === 't384')?.instances?.[0];
     const behaviors = hitbox?.behavior_insts;
     if (Array.isArray(behaviors)) {
@@ -162,13 +167,11 @@
       }
     }
 
-    // 2) Real beam / giant sphere / Ultimate damage & pushback globals
     const ultBoost = inUlt ? ms.ultimateMult : 1;
     applyGlobalScale(runtime, 'Kamehameha_Dano', ms.beamDmg * ultBoost * (1 + combo));
     applyGlobalScale(runtime, 'Kamehameha_Empurrar', ms.beamPush);
     applyGlobalScale(runtime, 'EsferaDeKiGigante_Dano', ms.sphereDmg * ultBoost * (1 + combo));
 
-    // 3) Real animation frame-data speed
     if (anim && typeof anim.speed === 'number' && Number.isFinite(anim.speed) && anim.speed > 0) {
       if (!savedAnims.has(anim)) savedAnims.set(anim, anim.speed);
       const cls = ms.animProfile[category] || 1;
