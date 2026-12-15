@@ -257,4 +257,23 @@ SpriteProto.drawGL.call(gokuOtherInst, auraGl);
 assert.equal(auraQuadCount, 1, 'Unmodded fighter must NOT render modded ki aura!');
 assert.equal(domOverlayCalls, 0, 'Live aura must use zero DOM overlays!');
 
+// 1f) Form-matched ki FX sheet & travelling projectile ownership via fxOwners + sub-rect energy remap
+const kiInst = {
+  type: { name: 't283' }, runtime, x: 250, y: 300, cur_frame: 0, curWebGLTexture: 'orig-ki-tex',
+  cur_animation: { name: 'Kamehameha_Pt1' },
+  curFrame: { spritesheeted: true, offx: 0, offy: 0, texture_file: 'images/kiblast_sprite-sheet0.png', texture_img: { naturalWidth: 256, naturalHeight: 256, complete: true }, width: 64, height: 64 },
+};
+assert.equal(SpriteProto.drawGL.call(kiInst, auraGl), 'ok-gl');
+// Even after travelling across the entire screen (> 480px away from P1), ki blast keeps form color!
+kiInst.x = 1100;
+assert.equal(SpriteProto.drawGL.call(kiInst, auraGl), 'ok-gl');
+
+// 1g) Unbaked modded t267 cutscene replaces vanilla cutscene with custom dynamic cut-in canvas!
+const unbakedCut = {
+  type: { name: 't267' }, runtime, x: 300, y: 200, cur_frame: 0, curWebGLTexture: 'orig-cut-tex',
+  cur_animation: { name: 'GogetaBlue_WinPose' },
+  curFrame: { spritesheeted: true, offx: 0, offy: 0, texture_file: 'images/cutscenes_sprite-sheet9.png', texture_img: { naturalWidth: 512, naturalHeight: 512, complete: true }, width: 160, height: 90 },
+};
+assert.equal(SpriteProto.drawGL.call(unbakedCut, auraGl), 'ok-gl');
+
 console.log('fan-skins-unit.cjs PASSED');

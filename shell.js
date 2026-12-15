@@ -222,11 +222,13 @@
           const bits = [];
           if (preset.ultName) bits.push(`ULT: ${preset.ultName}`);
           if (preset.id === 'f2-m1' || preset.id === 'f3-m2') bits.push('Native Gogeta + Vegito Intro');
-          else if (preset.id === 'f45-m1' || preset.id === 'f4-m2') bits.push('Native SSJ5 Transform Cutscene');
-          else if (preset.id === 'f1-m1' || preset.id === 'f3-m1' || preset.id === 'f15-m1' || preset.id === 'f35-m1') bits.push('Anime Start Cutscene');
-          else if (preset.id === 'f2-m2' || preset.id === 'f3-m3') bits.push('Split-Hair Start Cutscene');
+          else if (preset.id === 'f2-m4' || preset.id === 'f4-m4') bits.push('Custom SSJ5 GOGITO Cutscene');
+          else if (preset.id === 'f45-m1' || preset.id === 'f45-m4') bits.push('Original SSJ5 Goku GT Anime Cutscene');
+          else if (preset.id === 'f4-m2' || preset.id === 'f1-m4' || preset.id === 'f3-m4') bits.push('Custom SSJ5 Cutscene');
+          else if (['f1-m1', 'f3-m1', 'f11-m1', 'f15-m1', 'f17-m1', 'f18-m1', 'f19-m1', 'f26-m1', 'f34-m1', 'f35-m1', 'f36-m1', 'f40-m1'].includes(preset.id)) bits.push('Custom Anime Cutscenes');
+          else if (preset.id === 'f2-m2' || preset.id === 'f3-m3') bits.push('Custom Split-Hair Cutscenes');
           else if (customProfile) bits.push('Custom Filter Profile');
-          else if (preset.archetype) bits.push(preset.archetype);
+          else bits.push('Custom Cut-In · Ki Matched');
           mpUlt.textContent = bits.join(' · ');
         }
       }
@@ -243,7 +245,7 @@
     syncThemeAndQuickPicks(id, preset, customProfile);
     if (!modHelp) return;
     if (!preset) {
-      modHelp.textContent = 'All 45 fighters are original vanilla. Pick ONE modded character above — or press F / Tab / 2–4 on a fighter in Character Select — to equip ONLY that fighter (all others stay original!).';
+      modHelp.textContent = 'All 45 fighters are original vanilla. Pick ONE modded character above — or press F / Tab / 1–7 on a fighter in Character Select — to equip ONLY that fighter (all others stay original!).';
       return;
     }
     const parts = [];

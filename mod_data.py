@@ -649,11 +649,60 @@ for _pm_key, _pm_zones in HAIR_TRIM_OVERRIDES.items():
             PALETTE_MODES[_pm_key]['split_right'] = _pm_zones['split_right']
 
 
+# Extra modded skins specifically for Goku, Vegeta, Gogeta, and Vegito (occupy formIdx 4..6 & atlas slots 181+).
+# Existing f{fid}-m{1,2,3} IDs and atlas slots 46..180 stay 100% unchanged for backward compatibility.
+EXTRA_FORMS_BY_ID: dict[int, list[tuple]] = {
+    1: [  # Goku Ultra Instinct
+        ('SSJ5 Omni Goku', 'Infinite Primal Instinct', 'silver-god', 1.44, 1.22, 1.54, 1.78, (242, 248, 255), (255, 206, 78), '#eef6ff', 'lightning'),
+        ('UI Hakai Goku', 'Erasure Dragon Fist', 'ue-purple', 1.42, 1.20, 1.52, 1.76, (210, 88, 255), (234, 244, 255), '#ce6eff', 'lightning'),
+    ],
+    2: [  # Gogeta Blue
+        ('SSJ5 GOGITO', 'Primal Split Stardust', 'gogito-fusion', 1.46, 1.22, 1.58, 1.82, (112, 246, 255), (255, 224, 92), '#7cf6ff', 'halo'),
+        ('GOGITO Rosé', 'Crimson Soul Breaker', 'rose-crimson', 1.44, 1.20, 1.54, 1.78, (255, 92, 168), (255, 212, 82), '#ff68b4', 'lightning'),
+        ('Kaioken ×100 Gogeta', 'God Punisher ×100', 'kaioken-red', 1.46, 1.22, 1.56, 1.80, (255, 58, 52), (88, 232, 255), '#ff4640', 'lightning'),
+    ],
+    3: [  # Vegito Blue
+        ('SSJ5 Vegito', 'Primal Spirit Excalibur', 'silver-god', 1.46, 1.22, 1.58, 1.82, (240, 248, 255), (255, 212, 82), '#eef8ff', 'halo'),
+        ('Black Vegito Rosé', 'Time-Breaker Potara Blade', 'masked-rose', 1.44, 1.20, 1.54, 1.78, (255, 76, 152), (192, 72, 255), '#ff52a0', 'lightning'),
+        ('Kaioken ×100 Vegito', 'Crimson Final Kamehameha', 'kaioken-red', 1.46, 1.22, 1.56, 1.80, (255, 56, 48), (255, 198, 72), '#ff423a', 'lightning'),
+    ],
+    4: [  # Gogeta SSJ4
+        ('GOGITO SSJ4', '100x Split Big Bang', 'gogito-fusion', 1.44, 1.22, 1.56, 1.80, (100, 240, 255), (255, 214, 72), '#6ef2ff', 'halo'),
+        ('MUI Ego SSJ4 Gogeta', 'Destroyer Silver Breaker', 'mui-ego', 1.46, 1.22, 1.58, 1.82, (236, 244, 255), (202, 72, 255), '#e49cff', 'lightning'),
+    ],
+    17: [  # Goku Base
+        ('SSJ5 Base Goku', 'Silver Kaioken Dragon', 'silver-god', 1.42, 1.20, 1.52, 1.76, (240, 248, 255), (255, 206, 76), '#edf7ff', 'sparks'),
+    ],
+    18: [  # Goku SSJ
+        ('MUI SSJ Goku', 'Awakened Silver Kamehameha', 'silver-god', 1.42, 1.20, 1.52, 1.76, (236, 246, 255), (108, 206, 255), '#e6f5ff', 'lightning'),
+    ],
+    19: [  # Goku Black Rosé
+        ('GOGITO Black', 'Zero Mortal Split Scythe', 'mui-ego', 1.44, 1.20, 1.56, 1.80, (240, 246, 255), (222, 74, 198), '#f092e4', 'lightning'),
+    ],
+    26: [  # Vegeta SSJ
+        ('SSJ5 Vegeta', 'Royal Silver Final Flash', 'silver-god', 1.42, 1.20, 1.54, 1.78, (238, 246, 255), (204, 92, 255), '#eaefff', 'lightning'),
+    ],
+    34: [  # Vegeta Ultra Ego
+        ('MUI Ego Vegeta', 'Dual Royal God Flash', 'mui-ego', 1.44, 1.20, 1.58, 1.82, (236, 244, 255), (208, 76, 255), '#e4a2ff', 'lightning'),
+    ],
+    36: [  # Goku Blue
+        ('GOGITO Blue Goku', 'Fusion God Kamehameha', 'gogito-fusion', 1.44, 1.20, 1.56, 1.80, (96, 242, 255), (255, 218, 78), '#6ef2ff', 'halo'),
+    ],
+    40: [  # Vegeta Base
+        ('SSJ4 Limit Vegeta', 'Crimson Royal Final Shine', 'ssj4-crimson', 1.40, 1.18, 1.52, 1.76, (255, 62, 52), (255, 206, 72), '#ff463c', 'lightning'),
+    ],
+    45: [  # Goku GT
+        ('Omni SSJ5 Goku GT', 'Celestial Primal Fist', 'omni-ui', 1.46, 1.22, 1.58, 1.82, (255, 248, 206), (112, 226, 255), '#fff5c8', 'halo'),
+    ],
+}
+
+
 def build_roster_dict() -> dict:
     fighters = []
     for fid, tname, prefix, label, cs_prefs, archetype, f1, f2, f3 in RAW_FIGHTERS:
+        all_specs = [f1, f2, f3, *EXTRA_FORMS_BY_ID.get(fid, [])]
         forms = []
-        for idx, ft in enumerate((f1, f2, f3), start=1):
+        for idx, ft in enumerate(all_specs, start=1):
             fname, ult_name, pmode, spd, jmp, bdmg, umult, a1, a2, accent, fx = ft
             forms.append({
                 'id': f'f{fid}-m{idx}',

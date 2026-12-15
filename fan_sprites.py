@@ -857,13 +857,33 @@ def remap_sheet_image(
     return Image.fromarray(out, mode='RGBA')
 
 
-MAX_ALT_SHEETS_MB = 320.0
-MAX_CUTSCENE_BAKE_MB = 140.0
-SPOTLIGHT_CUTSCENE_FORMS = ('f2-m1', 'f3-m2', 'f45-m1', 'f1-m1', 'f2-m2', 'f3-m1', 'f3-m3', 'f4-m2', 'f15-m1', 'f35-m1')
+MAX_ALT_SHEETS_MB = 360.0
+MAX_CUTSCENE_BAKE_MB = 210.0
+SPOTLIGHT_CUTSCENE_FORMS = (
+    'f2-m1', 'f2-m4', 'f3-m2', 'f45-m1', 'f45-m4',
+    'f1-m1', 'f1-m4', 'f2-m2', 'f3-m1', 'f3-m3', 'f3-m4',
+    'f4-m2', 'f4-m4', 'f15-m1', 'f35-m1',
+    'f11-m1', 'f17-m1', 'f18-m1', 'f19-m1', 'f26-m1', 'f34-m1', 'f36-m1', 'f40-m1',
+)
 
 
-def _load_custom_portrait(fid: int, form_idx: int) -> Image.Image | None:
-    p = Path(__file__).resolve().parent / 'assets' / 'mod-art' / 'portraits' / f'{fid}-{form_idx}.png'
+def _load_custom_portrait(fid: int, form_idx: int, root: Path | None = None) -> Image.Image | None:
+    base = Path(__file__).resolve().parent / 'assets' / 'mod-art' / 'portraits' / f'{fid}-{form_idx}.png'
+    candidates = [base]
+    if root is not None:
+        candidates.append(root / 'mod-portraits' / f'{fid}-{form_idx}.png')
+    for p in candidates:
+        if p.is_file():
+            try:
+                with Image.open(p) as im:
+                    return im.convert('RGBA')
+            except Exception:
+                continue
+    return None
+
+
+def _load_custom_cutscene_art(filename: str) -> Image.Image | None:
+    p = Path(__file__).resolve().parent / 'assets' / 'mod-art' / 'cutscenes' / filename
     if not p.is_file():
         return None
     try:
@@ -871,6 +891,44 @@ def _load_custom_portrait(fid: int, form_idx: int) -> Image.Image | None:
             return im.convert('RGBA')
     except Exception:
         return None
+
+
+def _render_splash_cutscene_frame(
+    fw: int,
+    fh: int,
+    splash: Image.Image,
+    c1: tuple[int, int, int],
+    c2: tuple[int, int, int],
+    progress: float,
+    flash_start: float = 0.0,
+) -> Image.Image:
+    """Animate a crisp 160x90 pixel-art cutscene splash with smooth push-in zoom, subtle
+    horizontal energy pan, radial speedlines, and dramatic opening flash."""
+    zoom = 1.0 + 0.14 * max(0.0, min(1.0, progress))
+    sw = max(fw, int(round(fw * zoom)))
+    sh = max(fh, int(round(fh * zoom)))
+    scaled = splash.resize((sw, sh), Image.Resampling.NEAREST)
+    ox = int(round((sw - fw) * (0.5 + 0.08 * math.sin(progress * math.pi * 2.0))))
+    oy = int(round((sh - fh) * 0.42))
+    ox = max(0, min(sw - fw, ox))
+    oy = max(0, min(sh - fh, oy))
+    canvas = scaled.crop((ox, oy, ox + fw, oy + fh)).convert('RGBA')
+    # Subtle animated rim lightning arcs kept strictly along outer borders (never across faces!)
+    ov = Image.new('RGBA', (fw, fh), (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov, 'RGBA')
+    for i in range(4):
+        ang = (i / 4.0) * math.pi * 2.0 + progress * 3.8
+        x0 = fw * 0.5 + math.cos(ang) * fw * 0.44
+        y0 = fh * 0.5 + math.sin(ang) * fh * 0.42
+        x1 = fw * 0.5 + math.cos(ang + 0.18) * fw * 0.62
+        y1 = fh * 0.5 + math.sin(ang + 0.18) * fh * 0.62
+        col = (*c1, 145) if i % 2 == 0 else (*c2, 135)
+        d.line((x0, y0, x1, y1), fill=col, width=max(1, fh // 70))
+    canvas.alpha_composite(ov, (0, 0))
+    if flash_start > 0.0 and progress < flash_start:
+        t = 1.0 - (progress / flash_start)
+        canvas.alpha_composite(Image.new('RGBA', (fw, fh), (255, 255, 255, int(round(190 * t)))), (0, 0))
+    return canvas
 
 
 def _draw_anime_speedlines(canvas: Image.Image, c1: tuple[int, int, int], c2: tuple[int, int, int], progress: float, radial: bool = False) -> None:
@@ -1804,14 +1862,55 @@ def _render_ssj5_cutscene_frame(
     base_im: Image.Image,
     ssj5_im: Image.Image,
 ) -> Image.Image:
-    """Render a crisp widescreen SSJ5 Goku GT spawn transformation cutscene frame directly
-    into images/ml3-p1/f45-m1/cutscenes_sprite-sheet5.png (zero overlays, zero hue shift!)."""
+    """Render an original multi-shot SSJ5 Goku GT anime transformation cutscene directly into
+    images/ml3-p1/f45-m1/cutscenes_sprite-sheet5.png using real pixel-art charge + SSJ5 splash art
+    (fallback: flowing pixel-art silver SSJ5 mane + lightning arcs)."""
+    low = stage.lower()
+    charge_art = _load_custom_cutscene_art('ssj5_gokugt_charge.png')
+    splash_art = _load_custom_cutscene_art('ssj5_gokugt_splash.png')
+    if charge_art is not None and ('pt1' in low or 'pt2' in low):
+        canvas = _render_splash_cutscene_frame(
+            fw, fh, charge_art, (238, 248, 255), (255, 206, 78),
+            progress, flash_start=(0.25 if 'pt1' in low else 0.35),
+        )
+        if 'pt2' in low:
+            ov = Image.new('RGBA', (fw, fh), (0, 0, 0, 0))
+            d = ImageDraw.Draw(ov, 'RGBA')
+            cx = fw * 0.5
+            for mult, alpha, col in (
+                (0.28, 36, (132, 204, 255)),
+                (0.18, 56, (214, 236, 255)),
+                (0.09, 88, (255, 255, 255)),
+            ):
+                pw = max(3, int(round(fw * (mult + 0.06 * progress))))
+                d.rectangle((cx - pw, 0, cx + pw, fh), fill=(*col, alpha))
+            # Jagged silver + golden lightning bolts flanking the transforming hero
+            for side in (-1, 1):
+                pts = []
+                for step in range(7):
+                    ty = int(round((step / 6.0) * fh))
+                    jx = int(round(cx + side * (fw * 0.14 + math.sin(progress * 12 + step * 2.1 + side) * fw * 0.07)))
+                    pts.append((jx, ty))
+                bolt_col = (255, 224, 108, 220) if side > 0 else (238, 248, 255, 225)
+                d.line(pts, fill=bolt_col, width=max(1, fh // 56))
+            canvas.alpha_composite(ov, (0, 0))
+        return canvas
+    if splash_art is not None and 'pt1' not in low and 'pt2' not in low:
+        if progress < 0.28 and charge_art is not None:
+            t = progress / 0.28
+            canvas = _render_splash_cutscene_frame(fw, fh, charge_art, (242, 248, 255), (255, 212, 82), 0.7 + 0.3 * t)
+            canvas.alpha_composite(Image.new('RGBA', (fw, fh), (255, 255, 255, int(round(220 * t)))), (0, 0))
+            return canvas
+        reveal_p = max(0.0, (progress - 0.28) / 0.72) if charge_art is not None else progress
+        return _render_splash_cutscene_frame(
+            fw, fh, splash_art, (238, 248, 255), (255, 208, 84), reveal_p, flash_start=0.22,
+        )
+
     canvas = Image.new('RGBA', (fw, fh), (10, 14, 28, 255))
     if fw < 8 or fh < 8:
         return canvas
     d = ImageDraw.Draw(canvas, 'RGBA')
     cx, cy = fw * 0.5, fh * 0.56
-    low = stage.lower()
 
     # Dramatic primal storm backdrop (deep slate-navy rising toward silver-gold aura glow)
     glow_amt = 0.25 if 'pt1' in low else (0.72 if 'pt2' in low else (0.95 - 0.35 * progress))
@@ -2019,11 +2118,22 @@ def _bake_ssj5_gokugt_intro_and_cutscenes(
 
 _SPOTLIGHT_START_SPEC: dict[str, dict] = {
     'f1-m1': {
-        'anim_prefixes': ('GokuUi_', 'GokuMUI_'),
+        'anim_prefixes': ('GokuUi', 'GokuMUI'),
         'portrait': (1, 1),
         'c1': (218, 240, 255),
         'c2': (138, 198, 255),
         'mode': 'portrait',
+    },
+    'f1-m4': {
+        'anim_prefixes': ('GokuUi', 'GokuMUI'),
+        'portrait': (1, 4),
+        'c1': (242, 248, 255),
+        'c2': (255, 206, 78),
+        'mode': 'ssj5',
+        'hero_sheet_prefix': 'gokuui_',
+        'hero_type': 't55',
+        'base_hair': 'silver',
+        'palette_mode': 'silver-god',
     },
     'f2-m2': {
         'anim_prefixes': ('GogetaBlue_',),
@@ -2036,15 +2146,23 @@ _SPOTLIGHT_START_SPEC: dict[str, dict] = {
         'base_hair': 'blue',
         'palette_mode': 'mui-ego',
     },
+    'f2-m4': {
+        'anim_prefixes': ('GogetaBlue_',),
+        'portrait': (2, 4),
+        'c1': (112, 246, 255),
+        'c2': (255, 224, 92),
+        'mode': 'splash',
+        'splash': 'ssj5_gogito_splash.png',
+    },
     'f3-m1': {
-        'anim_prefixes': ('VegettoBlue_Intro', 'VegettoBlue_'),
+        'anim_prefixes': ('VegettoBlue_',),
         'portrait': (3, 1),
         'c1': (196, 84, 255),
         'c2': (255, 118, 214),
         'mode': 'portrait',
     },
     'f3-m3': {
-        'anim_prefixes': ('VegettoBlue_Intro', 'VegettoBlue_'),
+        'anim_prefixes': ('VegettoBlue_',),
         'portrait': None,
         'c1': (224, 240, 255),
         'c2': (184, 88, 255),
@@ -2054,8 +2172,19 @@ _SPOTLIGHT_START_SPEC: dict[str, dict] = {
         'base_hair': 'blue',
         'palette_mode': 'mui-ego',
     },
+    'f3-m4': {
+        'anim_prefixes': ('VegettoBlue_',),
+        'portrait': (3, 4),
+        'c1': (240, 248, 255),
+        'c2': (255, 212, 82),
+        'mode': 'ssj5',
+        'hero_sheet_prefix': 'vegettossjblue_',
+        'hero_type': 't57',
+        'base_hair': 'blue',
+        'palette_mode': 'silver-god',
+    },
     'f4-m2': {
-        'anim_prefixes': ('GogetaSsj4_Intro', 'GogetaSsj4_'),
+        'anim_prefixes': ('GogetaSsj4_',),
         'portrait': None,
         'c1': (230, 242, 255),
         'c2': (255, 206, 86),
@@ -2065,11 +2194,61 @@ _SPOTLIGHT_START_SPEC: dict[str, dict] = {
         'base_hair': 'red',
         'palette_mode': 'silver-god',
     },
+    'f4-m4': {
+        'anim_prefixes': ('GogetaSsj4_',),
+        'portrait': (4, 4),
+        'c1': (100, 240, 255),
+        'c2': (255, 214, 72),
+        'mode': 'splash',
+        'splash': 'ssj5_gogito_splash.png',
+    },
+    'f11-m1': {
+        'anim_prefixes': ('GokuBase_',),
+        'portrait': (11, 1),
+        'c1': (255, 198, 72),
+        'c2': (255, 84, 52),
+        'mode': 'portrait',
+    },
     'f15-m1': {
         'anim_prefixes': ('GohanBeast_', 'GohanMistico_'),
         'portrait': (15, 1),
         'c1': (235, 242, 255),
         'c2': (255, 58, 92),
+        'mode': 'portrait',
+    },
+    'f17-m1': {
+        'anim_prefixes': ('GokuBase_',),
+        'portrait': (17, 1),
+        'c1': (255, 76, 62),
+        'c2': (255, 212, 82),
+        'mode': 'portrait',
+    },
+    'f18-m1': {
+        'anim_prefixes': ('GokuSsj_',),
+        'portrait': (18, 1),
+        'c1': (255, 224, 92),
+        'c2': (255, 142, 48),
+        'mode': 'portrait',
+    },
+    'f19-m1': {
+        'anim_prefixes': ('GokuBlack_',),
+        'portrait': (19, 1),
+        'c1': (255, 92, 168),
+        'c2': (198, 78, 255),
+        'mode': 'portrait',
+    },
+    'f26-m1': {
+        'anim_prefixes': ('VegetaSsj_',),
+        'portrait': (26, 1),
+        'c1': (255, 218, 78),
+        'c2': (108, 198, 255),
+        'mode': 'portrait',
+    },
+    'f34-m1': {
+        'anim_prefixes': ('VegetaEgo_', 'VegetaEgo'),
+        'portrait': (34, 1),
+        'c1': (206, 82, 255),
+        'c2': (255, 108, 198),
         'mode': 'portrait',
     },
     'f35-m1': {
@@ -2078,6 +2257,37 @@ _SPOTLIGHT_START_SPEC: dict[str, dict] = {
         'c1': (156, 72, 232),
         'c2': (255, 212, 82),
         'mode': 'portrait',
+    },
+    'f36-m1': {
+        'anim_prefixes': ('GokuBlue_',),
+        'portrait': (36, 1),
+        'c1': (86, 218, 255),
+        'c2': (255, 76, 108),
+        'mode': 'portrait',
+    },
+    'f40-m1': {
+        'anim_prefixes': ('VegetaSagaSaiyan_', 'VegetaBase_'),
+        'portrait': (40, 1),
+        'c1': (218, 102, 255),
+        'c2': (255, 198, 76),
+        'mode': 'portrait',
+    },
+    'f45-m1': {
+        'anim_prefixes': ('GokuGt_Vitoria', 'GokuGT_DragonFist'),
+        'portrait': (45, 1),
+        'c1': (238, 248, 255),
+        'c2': (255, 208, 84),
+        'mode': 'splash',
+        'splash': 'ssj5_gokugt_splash.png',
+    },
+    'f45-m4': {
+        'anim_prefixes': ('GokuGT_', 'GokuGt_'),
+        'portrait': (45, 4),
+        'c1': (255, 248, 206),
+        'c2': (112, 226, 255),
+        'mode': 'ssj5_splash',
+        'splash': 'ssj5_gokugt_splash.png',
+        'charge': 'ssj5_gokugt_charge.png',
     },
 }
 
@@ -2128,15 +2338,15 @@ def _render_hero_start_cutscene_frame(
 
 
 def _is_start_cutscene_anim(name: str, prefixes: tuple[str, ...]) -> bool:
-    if not any(name.startswith(pf) for pf in prefixes):
-        return False
-    low = name.lower()
-    if any(skip in low for skip in ('ult', 'super', 'kame', 'beam', 'bigbang', 'finalflash', 'galick', 'special', 'rush', 'combo', 'attack', 'hit')):
-        return False
-    return (
-        any(tag in low for tag in ('intro', '_pt', '_final', '_start', 'transform'))
-        or bool(re.search(r'(pt\d|final)$', low))
-    )
+    """Replace ALL t267 cutscenes belonging to a spotlight modded fighter — Intro,
+    Victory, WinPose, Dramatic, Special, Ultimate, bare GokuUi / VegetaEgo_Intro, etc."""
+    for pf in prefixes:
+        if pf.endswith('_'):
+            if name.startswith(pf):
+                return True
+        elif name == pf or name.startswith(pf + '_'):
+            return True
+    return False
 
 
 def _bake_spotlight_start_cutscenes(
@@ -2180,9 +2390,15 @@ def _bake_spotlight_start_cutscenes(
         matched.sort(key=lambda a: _gogito_intro_sort_key(a[0]))
         portrait_im = None
         hero_im = None
-        if spec['mode'] == 'portrait' and spec.get('portrait'):
-            portrait_im = _load_custom_portrait(spec['portrait'][0], spec['portrait'][1])
-        elif spec['mode'] in ('hero', 'ssj5'):
+        splash_im = None
+        charge_im = None
+        if spec['mode'] in ('splash', 'ssj5_splash') and spec.get('splash'):
+            splash_im = _load_custom_cutscene_art(spec['splash'])
+            if spec.get('charge'):
+                charge_im = _load_custom_cutscene_art(spec['charge'])
+        if spec.get('portrait'):
+            portrait_im = _load_custom_portrait(spec['portrait'][0], spec['portrait'][1], root=root)
+        if spec['mode'] in ('hero', 'ssj5'):
             picked, _ = _pick_source_sprites(
                 root, types_arr, spec['hero_type'], (r'^Idle$', r'^Parado$', r'^Stand$', r'^Default$'),
                 spec['hero_sheet_prefix'], scale_map, max_count=1,
@@ -2195,7 +2411,7 @@ def _bake_spotlight_start_cutscenes(
                     base_hair=spec['base_hair'],
                     frame_rects=[(0, 0, raw_hero.width, raw_hero.height)],
                 )
-        if portrait_im is None and hero_im is None:
+        if portrait_im is None and hero_im is None and splash_im is None:
             continue
         opened: dict[Path, Image.Image] = {}
         done_rects: set[tuple[str, int, int, int, int]] = set()
@@ -2231,14 +2447,24 @@ def _bake_spotlight_start_cutscenes(
                     continue
                 cw, ch = min(sw, sheet_im.width - sx), min(sh, sheet_im.height - sy)
                 progress = idx / max(1, n - 1) if n > 1 else 1.0
-                if portrait_im is not None:
-                    cell = _render_anime_portrait_cutscene_frame(
-                        cw, ch, portrait_im, spec['c1'], spec['c2'], progress, stage=aname,
+                if spec['mode'] == 'ssj5_splash' and splash_im is not None:
+                    low_a = aname.lower()
+                    src_art = charge_im if (charge_im is not None and ('pt1' in low_a or 'pt2' in low_a)) else splash_im
+                    cell = _render_splash_cutscene_frame(
+                        cw, ch, src_art, spec['c1'], spec['c2'], progress, flash_start=(0.24 if 'pt1' in low_a or 'final' in low_a else 0.0),
                     )
-                else:
+                elif splash_im is not None:
+                    cell = _render_splash_cutscene_frame(
+                        cw, ch, splash_im, spec['c1'], spec['c2'], progress, flash_start=0.18,
+                    )
+                elif hero_im is not None:
                     cell = _render_hero_start_cutscene_frame(
                         cw, ch, hero_im, spec['c1'], spec['c2'], progress, stage=aname,
                         with_ssj5_mane=(spec['mode'] == 'ssj5'),
+                    )
+                else:
+                    cell = _render_anime_portrait_cutscene_frame(
+                        cw, ch, portrait_im, spec['c1'], spec['c2'], progress, stage=aname,
                     )
                 sheet_im.paste(cell, (sx, sy))
                 done_rects.add(raw_key)
@@ -2322,9 +2548,10 @@ def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tu
             counts[fighter['type']] = len(fighter['forms'])
 
         patched_atlas.save(atlas_path, optimize=True)
+        total_forms = int(roster.get('formCount', len(placed_frames)))
         print(
             f"Patched images/personagem_select_sprite-sheet0.png: "
-            f"slots 1..45 kept 100% original vanilla, slots 46..180=all 135 DBZ mods "
+            f"slots 1..45 kept 100% original vanilla, slots 46..{45 + len(placed_frames)}=all {total_forms} DBZ mods "
             f"(custom_art={custom_used}, exact_rects={len(rects)}, total_placed={len(placed_frames)}).",
             flush=True,
         )
@@ -2364,7 +2591,7 @@ def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tu
                     entry: dict[str, str] = {'0': orig_rel}
                     mod1_kb = orig_kb
 
-                    for alt_idx in (1, 2, 3):
+                    for alt_idx in sorted(forms_by_idx.keys()):
                         fm = forms_by_idx.get(alt_idx)
                         if not fm or (alt_idx > 1 and extra_bytes >= budget_bytes):
                             continue
@@ -2393,8 +2620,8 @@ def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tu
                     })
 
         print(
-            f"Pre-baked 45x3 per-fighter spritesheets into images/ml3-p1/: "
-            f"{alt_count} sheets ({extra_bytes / (1024 * 1024):.1f} MB) — ALL original game sheets kept vanilla!",
+            f"Pre-baked per-fighter spritesheets into images/ml3-p1/: "
+            f"{alt_count} sheets ({extra_bytes / (1024 * 1024):.1f} MB) across {roster.get('formCount', 135)} forms — ALL original game sheets kept vanilla!",
             flush=True,
         )
 

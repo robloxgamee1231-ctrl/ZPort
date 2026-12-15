@@ -16,9 +16,10 @@
 
   const BATTLE_LAYOUT = 'Cena De Luta';
   const SELECT_LAYOUT = 'Nova Selecao De Personagens';
-  const MAX_SHEET_CACHE = 96;
+  const MAX_SHEET_CACHE = 48;
   const MAX_CUTIN_CACHE = 24;
-  const FX_FILE_RE = /(aura|energia|carreg|kamehameha|galick|finalflash|bigbang|esfera|explos|impact|slash|espada|blade|raio|lightn|effect|brilho)/i;
+  const FX_FILE_RE = /(aura|energia|carreg|kamehameha|galick|finalflash|bigbang|esfera|explos|impact|slash|espada|blade|raio|lightn|effect|efeito|brilho|kiblast|godpunisher|genkidama|makankosappo|giganticray|giganticbreaker|giganticchaser|lavaball|eletricattack|telekinesis|rajadarapida|absorcion|timeskip|ikeepimproving|thunder|sparking|specialball|ultimateataque|quebravento|vegetaego_effects|gokuui_effects|gokuui_special|gogetablue_special|gokublackrose_special|zamasueffects|jiren_efeitos|bills_effects|moro73_|superbaby2_objetos|janemba_objetos|trunksobjetos|hitto_special)/i;
+  const FX_SKIP_RE = /(_jogador-|_inimigo-|hud_|personagem_select_|cutscenes_|cenarioselected_|cenarios_|controlscommands_|poeira|impactoderochas|starteffectdust|chaodestruido)/i;
 
   const LEGACY_ALIASES = {
     lol: 'f3-m1', ndx: 'f2-m1', gogito: 'f2-m1',
@@ -101,15 +102,17 @@
   let glLost = false;
   let blockedSince = 0;
 
-  const MAX_BAKED_CACHE = 18;
+  const MAX_BAKED_CACHE = 12;
   const sheetCache = new Map();
   const bakedTexCache = new Map();
   const cutinCache = new Map();
   const facesetCache = new Map();
   const auraCache = new Map();
+  const fxOwners = new WeakMap();
   const savedBehaviors = [];
   const savedTexts = new WeakMap();
   let lastAuraTick = 0;
+  let activeCutsceneSheet = '';
 
   const sprite = cr.plugins_.Sprite.prototype.Instance.prototype;
   const drawGL = sprite.drawGL;
@@ -303,6 +306,7 @@
 
   function clearTextures() {
     const runtime = window.cr_getC2Runtime?.();
+    activeCutsceneSheet = '';
     clearMap(sheetCache, runtime?.glwrap);
     clearMap(bakedTexCache, runtime?.glwrap);
     clearMap(cutinCache, runtime?.glwrap);
@@ -528,6 +532,7 @@
   function evictBakedExceptProtected(glwrap) {
     if (bakedTexCache.size < MAX_BAKED_CACHE) return;
     const protectedSet = new Set((activeProfile && introCutsceneSheetsMap[activeProfile.id]) || []);
+    if (activeCutsceneSheet) protectedSet.add(activeCutsceneSheet);
     for (const [k, v] of bakedTexCache.entries()) {
       if (bakedTexCache.size < MAX_BAKED_CACHE) break;
       if (protectedSet.has(k)) continue;
@@ -566,7 +571,7 @@
   }
 
   function preloadBakedSheets(profile) {
-    if (!profile || profile.source !== 'pixel-fx' || !(profile.formIdx >= 1 && profile.formIdx <= 3)) return;
+    if (!profile || profile.source !== 'pixel-fx' || !(profile.formIdx >= 1 && profile.formIdx <= 9)) return;
     if (typeof Image !== 'function') return;
     const glwrap = window.cr_getC2Runtime?.()?.glwrap;
     const fk = String(profile.formIdx);
@@ -578,7 +583,7 @@
       if (!targetRel || targetRel === origRel) continue;
       queueBakedTex(targetRel, glwrap);
     }
-    // Preload ONLY the exact 1-2 intro cutscene sheets (never all 9x 2048x2048 cutscene sheets at once!).
+    // Preload ONLY the exact 1-3 intro cutscene sheets (never all 15x 2048x2048 cutscene sheets at once!).
     const introSheets = introCutsceneSheetsMap[profile.id];
     if (Array.isArray(introSheets)) {
       for (const targetRel of introSheets.slice(0, 3)) {
@@ -592,18 +597,39 @@
     if (instance._zlModOwner && instance._zlModOwner === profile.id) return true;
     const texFile = instance?.curFrame?.texture_file || '';
     const animName = instance?.cur_animation?.name || '';
+    if (FX_SKIP_RE.test(texFile)) return false;
     if (!FX_FILE_RE.test(texFile) && !FX_FILE_RE.test(animName)) return false;
-    if (/_inimigo-/i.test(texFile) || /hud_/i.test(texFile)) return false;
+    const jogVar = instance.runtime.all_global_vars?.find(v => v && v.name === 'Jogador');
+    if (jogVar && Number(jogVar.data || 0) > 0 && Number(jogVar.data) !== profile.fighterId) return false;
+    // Keep projectiles/beams colored across the ENTIRE screen once spawned by P1!
+    if (fxOwners.get(instance) === profile.id) return true;
+    const lowFile = texFile.toLowerCase();
+    if (profile.prefixes?.some(p => {
+      const stem = String(p).toLowerCase().replace(/_$/, '');
+      return stem && lowFile.includes('/' + stem) && /(effect|efeito|objetos|kiblast|godpunisher|ultimate)/i.test(lowFile);
+    })) {
+      fxOwners.set(instance, profile.id);
+      return true;
+    }
     const p1 = findPlayerInst(instance.runtime, profile);
-    // Only tint aura/FX when P1 is ACTUALLY fighting as the equipped modded fighter!
     if (!p1 || !matchesType(profile, p1.type?.name)) return false;
     if (typeof instance.x !== 'number' || typeof p1.x !== 'number') return false;
-    return Math.abs(instance.x - p1.x) <= 260 && Math.abs((instance.y || 0) - (p1.y || 0)) <= 260;
+    const range = /_jogador_sprite|kamehameha|bigbang|kiblast/i.test(lowFile) ? 480 : 380;
+    if (Math.abs(instance.x - p1.x) <= range && Math.abs((instance.y || 0) - (p1.y || 0)) <= 320) {
+      fxOwners.set(instance, profile.id);
+      return true;
+    }
+    return false;
   }
 
   function transformFrameRect(img, profile, sx, sy, sw, sh, isCutscene, isEnergy) {
-    if (isEnergy && window.ZLPixelFX?.transformEnergyImage && (profile.aura1 || profile.aura2)) {
-      return window.ZLPixelFX.transformEnergyImage(img, profile.aura1, profile.aura2);
+    if (isEnergy && window.ZLPixelFX && (profile.aura1 || profile.aura2)) {
+      if (sw > 0 && sh > 0 && window.ZLPixelFX.transformEnergySubRect) {
+        return window.ZLPixelFX.transformEnergySubRect(img, profile.aura1, profile.aura2, sx, sy, sw, sh);
+      }
+      if (window.ZLPixelFX.transformEnergyImage) {
+        return window.ZLPixelFX.transformEnergyImage(img, profile.aura1, profile.aura2);
+      }
     }
     const pal = profile.paletteMode ? paletteMap[profile.paletteMode] : null;
     if (profile.source === 'pixel-fx' && pal && window.ZLPixelFX) {
@@ -642,8 +668,8 @@
     }
     if (!isBattleFighter && !isPlayerFx && !isSelectPreview) return null;
 
-    // Load the pre-baked full-res PNG from images/ml3-p1/f{fid}-m{1,2,3}/ (zero CPU lag, zero hue overlay!).
-    if ((isBattleFighter || isSelectPreview) && profile.source === 'pixel-fx' && profile.formIdx >= 1 && profile.formIdx <= 3) {
+    // Load the pre-baked full-res PNG from images/ml3-p1/f{fid}-m{1..9}/ (zero CPU lag, zero hue overlay!).
+    if ((isBattleFighter || isSelectPreview) && profile.source === 'pixel-fx' && profile.formIdx >= 1 && profile.formIdx <= 9) {
       const fk = String(profile.formIdx);
       const baked = getBakedSheetEntry(instance, frame.texture_file, fk);
       if (baked?.nativeBaked) return null;
@@ -654,15 +680,21 @@
     const srcImg = frame.texture_img;
     if (!srcImg || srcImg.complete === false || !(srcImg.naturalWidth || srcImg.width)) return null;
 
-    const useSubRect = !isPlayerFx && frame.width > 0 && frame.height > 0 && frame.width <= 512 && frame.height <= 512;
+    // Sub-rect crop BOTH fighter sprites AND ki/beam FX so we NEVER stall/crash remapping 2048x2048!
+    const maxDim = isPlayerFx ? 1024 : 512;
+    const useSubRect = frame.width > 0 && frame.height > 0 && frame.width <= maxDim && frame.height <= maxDim;
     const imgScale = (typeof window !== 'undefined' && window.c2ImageScale && window.c2ImageScale[frame.texture_file]) || 1;
     const sx = useSubRect ? Math.round((frame.offx || 0) * imgScale) : 0;
     const sy = useSubRect ? Math.round((frame.offy || 0) * imgScale) : 0;
     const sw = useSubRect ? Math.max(1, Math.round(frame.width * imgScale)) : 0;
     const sh = useSubRect ? Math.max(1, Math.round(frame.height * imgScale)) : 0;
+    // Hard safety guard: never run CPU pixel loop on huge un-subrected sheets (> 1024x1024).
+    if (!useSubRect && isPlayerFx && ((srcImg.naturalWidth || srcImg.width) > 1024 || (srcImg.naturalHeight || srcImg.height) > 1024)) {
+      return null;
+    }
 
     const key = useSubRect
-      ? `${profile.id}:${frame.texture_file}:${sx},${sy},${sw},${sh}`
+      ? `${isPlayerFx ? 'fx:' : ''}${profile.id}:${frame.texture_file}:${sx},${sy},${sw},${sh}`
       : `${isPlayerFx ? 'fx:' : ''}${profile.id}:${frame.texture_file}`;
     let entry = sheetCache.get(key);
     if (entry?.ready) return entry;
@@ -671,7 +703,7 @@
     evictOldest(sheetCache, MAX_SHEET_CACHE, instance?.runtime?.glwrap);
     const out = transformFrameRect(srcImg, profile, sx, sy, sw, sh, isPlayerFx, isPlayerFx);
     if (!out) {
-      sheetCache.set(key, { ready: false, failed: false, retryAt: Date.now() + 300 });
+      sheetCache.set(key, { ready: false, failed: false, retryAt: Date.now() + 800 });
       return null;
     }
     entry = {
@@ -682,6 +714,96 @@
     };
     sheetCache.set(key, entry);
     return entry;
+  }
+
+  function ensurePortraitLoaded(profile, runtime) {
+    let entry = facesetCache.get(profile.id);
+    if (entry?.failed) return null;
+    if (!entry && typeof Image === 'function') {
+      const img = new Image();
+      const url = cacheBust(`mod-portraits/${profile.fighterId}-${profile.formIdx}.png`);
+      entry = { img, source: img, ready: false, texture: null, failed: false, standalone: true, url };
+      facesetCache.set(profile.id, entry);
+      img.onload = () => {
+        if (activeProfile !== profile || entry.failed) return;
+        entry.ready = true;
+        if (runtime) runtime.redraw = true;
+      };
+      img.onerror = () => { entry.failed = true; };
+      img.src = url;
+    }
+    return entry?.ready ? entry : null;
+  }
+
+  function buildDynamicCutsceneEntry(profile, animName, runtime) {
+    const key = `${profile.id}:${String(animName || 'cut').toLowerCase()}`;
+    const existing = cutinCache.get(key);
+    if (existing?.ready) return existing;
+    const pEnt = ensurePortraitLoaded(profile, runtime);
+    if (!pEnt?.source || typeof document === 'undefined' || !document.createElement) return null;
+    const W = 160, H = 90;
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = W; canvas.height = H;
+      const ctx = canvas.getContext('2d');
+      if (!ctx || typeof ctx.fillRect !== 'function' || typeof ctx.drawImage !== 'function') return null;
+      const c1 = Array.isArray(profile.aura1) ? profile.aura1 : [110, 242, 255];
+      const c2 = Array.isArray(profile.aura2) ? profile.aura2 : [255, 214, 72];
+      // Deep split anime sky backdrop
+      const grad = typeof ctx.createLinearGradient === 'function' ? ctx.createLinearGradient(0, 0, W, 0) : null;
+      if (grad) {
+        grad.addColorStop(0, `rgb(${Math.round(c1[0] * 0.24 + 10)},${Math.round(c1[1] * 0.24 + 12)},${Math.round(c1[2] * 0.28 + 20)})`);
+        grad.addColorStop(1, `rgb(${Math.round(c2[0] * 0.24 + 10)},${Math.round(c2[1] * 0.24 + 12)},${Math.round(c2[2] * 0.28 + 20)})`);
+        ctx.fillStyle = grad;
+      } else {
+        ctx.fillStyle = '#0e1424';
+      }
+      ctx.fillRect(0, 0, W, H);
+      // Radial anime speedlines
+      if (typeof ctx.beginPath === 'function' && typeof ctx.moveTo === 'function' && typeof ctx.lineTo === 'function' && typeof ctx.stroke === 'function') {
+        ctx.lineWidth = 1.6;
+        for (let i = 0; i < 16; i++) {
+          const ang = (i / 16) * Math.PI * 2;
+          ctx.strokeStyle = i % 2 === 0 ? `rgba(${c1[0]},${c1[1]},${c1[2]},0.55)` : `rgba(${c2[0]},${c2[1]},${c2[2]},0.50)`;
+          ctx.beginPath();
+          ctx.moveTo(W * 0.5 + Math.cos(ang) * 28, H * 0.5 + Math.sin(ang) * 28);
+          ctx.lineTo(W * 0.5 + Math.cos(ang) * 110, H * 0.5 + Math.sin(ang) * 110);
+          ctx.stroke();
+        }
+      }
+      // Crisp diagonal anime portrait cut-in panel
+      const ph = Math.round(H * 1.10);
+      const pw = Math.round(ph * (40 / 56));
+      const px = Math.round((W - pw) * 0.5);
+      const py = Math.round((H - ph) * 0.5);
+      const slant = 9;
+      if (typeof ctx.save === 'function' && typeof ctx.clip === 'function' && typeof ctx.restore === 'function') {
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(px + slant, 0); ctx.lineTo(px + pw, 0);
+        ctx.lineTo(px + pw - slant, H); ctx.lineTo(px, H);
+        ctx.closePath();
+        ctx.fillStyle = '#0d1020';
+        ctx.fill();
+        ctx.clip();
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(pEnt.source, px, py, pw, ph);
+        ctx.restore();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = `rgb(${c1[0]},${c1[1]},${c1[2]})`;
+        ctx.beginPath(); ctx.moveTo(px + slant, 0); ctx.lineTo(px, H); ctx.stroke();
+        ctx.strokeStyle = `rgb(${c2[0]},${c2[1]},${c2[2]})`;
+        ctx.beginPath(); ctx.moveTo(px + pw, 0); ctx.lineTo(px + pw - slant, H); ctx.stroke();
+      } else {
+        ctx.drawImage(pEnt.source, px, py, pw, ph);
+      }
+      evictOldest(cutinCache, MAX_CUTIN_CACHE, runtime?.glwrap);
+      const ent = { img: pEnt.source, source: canvas, ready: true, texture: null, failed: false, standalone: true, width: W, height: H };
+      cutinCache.set(key, ent);
+      return ent;
+    } catch (_) {
+      return null;
+    }
   }
 
   function getModdedCutsceneEntry(instance) {
@@ -696,12 +818,14 @@
     if (!matchesCutsceneAnim(profile, animName)) return null;
     const bakedCut = bakedCutscenesMap[profile.id]?.[frame.texture_file];
     if (bakedCut) {
+      activeCutsceneSheet = bakedCut;
       const bent = queueBakedTex(bakedCut, instance?.runtime?.glwrap);
       if (bent?.ready) return bent;
+      if (bent?.failed) return buildDynamicCutsceneEntry(profile, animName, instance.runtime);
       return null;
     }
-    // Zero live hue/palette overlay on t267 cutscenes — only serve pre-baked source PNGs.
-    return null;
+    // Replace original vanilla cutscene with a crisp custom anime slash cut-in for ANY modded fighter!
+    return buildDynamicCutsceneEntry(profile, animName, instance.runtime);
   }
 
   function getBorrowedAtlasPortrait(instance) {
@@ -964,7 +1088,7 @@
     setForm(fighterId, formIdx) {
       const fid = Number(fighterId);
       const idx = Number(formIdx);
-      if (!(fid >= 1 && fid <= 45) || !(idx >= 1 && idx <= 3)) {
+      if (!(fid >= 1 && fid <= 45) || !(idx >= 1 && idx <= 9)) {
         return applySelection('original', null);
       }
       const key = `f${fid}-m${idx}`;
@@ -1022,6 +1146,7 @@
   canvasEl?.addEventListener?.('webglcontextlost', () => {
     glLost = true;
     for (const entry of sheetCache.values()) entry.texture = null;
+    for (const entry of bakedTexCache.values()) entry.texture = null;
     for (const entry of cutinCache.values()) entry.texture = null;
     for (const entry of facesetCache.values()) entry.texture = null;
     for (const frames of auraCache.values()) {

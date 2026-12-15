@@ -274,25 +274,27 @@ details.creator summary::-webkit-details-marker{display:none}
 <button type="button" id="panel-toggle" class="panel-toggle" aria-expanded="true" aria-controls="controls-panel">Hide panel</button>
 <aside id="controls-panel" aria-label="PC controls">
 <header class="aside-head">
-  <div class="brand-row"><span class="brand">Z LEGENDS 3</span><span class="live-pill">45×3 MODS</span></div>
+  <div class="brand-row"><span class="brand">Z LEGENDS 3</span><span class="live-pill">153 MODS</span></div>
   <h1>Arcade Deck</h1>
   <div class="credits">Made &amp; ported by ndx</div>
-  <p>Click the arena to focus. Pick any form below or press <strong>F / Tab</strong> in Character Select.</p>
+  <p>Click the arena to focus. Pick any form below or press <strong>F / Tab</strong> (or <strong>1–7</strong>) in Character Select.</p>
 </header>
 
 <section class="section section-featured"><h2>Featured &amp; Character Mods</h2>
 <div class="quick-picks" id="quick-picks">
+  <button type="button" class="qp-btn" data-quick="f2-m4" style="--qp-c1:#7cf6ff;--qp-c2:#ffe05c"><span class="qp-dot"></span>SSJ5 GOGITO</button>
+  <button type="button" class="qp-btn" data-quick="f45-m1" style="--qp-c1:#eef8ff;--qp-c2:#ffd054"><span class="qp-dot"></span>SSJ5 Goku GT</button>
   <button type="button" class="qp-btn" data-quick="f2-m1" style="--qp-c1:#6ef2ff;--qp-c2:#ffd84c"><span class="qp-dot"></span>GOGITO Fusion</button>
+  <button type="button" class="qp-btn" data-quick="f3-m2" style="--qp-c1:#ffd84c;--qp-c2:#6ef2ff"><span class="qp-dot"></span>GOGITO Potara</button>
   <button type="button" class="qp-btn" data-quick="f2-m2" style="--qp-c1:#eaf4ff;--qp-c2:#c444ff"><span class="qp-dot"></span>MUI Ego Gogeta</button>
-  <button type="button" class="qp-btn" data-quick="f3-m3" style="--qp-c1:#eaf4ff;--qp-c2:#c444ff"><span class="qp-dot"></span>MUI Ego Vegito</button>
-  <button type="button" class="qp-btn" data-quick="f3-m1" style="--qp-c1:#c06bff;--qp-c2:#ffd458"><span class="qp-dot"></span>UE Vegito</button>
+  <button type="button" class="qp-btn" data-quick="f3-m4" style="--qp-c1:#eef8ff;--qp-c2:#ffd452"><span class="qp-dot"></span>SSJ5 Vegito</button>
   <button type="button" class="qp-btn" data-quick="f1-m1" style="--qp-c1:#eef8ff;--qp-c2:#60baff"><span class="qp-dot"></span>True MUI Goku</button>
   <button type="button" class="qp-btn" data-quick="original" style="--qp-c1:#7ca1c8;--qp-c2:#47617f"><span class="qp-dot"></span>Vanilla (45)</button>
 </div>
-<label for="fan-skin" class="status">All 45 fighters × 3 modded forms (others stay vanilla)</label>
+<label for="fan-skin" class="status">All 45 fighters — 153 modded forms (extra Goku, Vegeta, Gogeta &amp; Vegito)</label>
 <select id="fan-skin">
 <option value="original">None (all 45 original vanilla)</option>
-<optgroup id="all-mods-group" label="45 DBZ Fighters × 3 Modded Forms"></optgroup>
+<optgroup id="all-mods-group" label="45 DBZ Fighters · 153 Modded Forms"></optgroup>
 <optgroup id="custom-fighters-group" label="Your custom fighters"></optgroup>
 </select>
 <div id="mod-preview" class="mod-preview" hidden>
@@ -300,7 +302,7 @@ details.creator summary::-webkit-details-marker{display:none}
   <div class="mp-row"><span id="mp-name" class="mp-name"></span><span id="mp-base" class="mp-base"></span></div>
   <div id="mp-ult" class="mp-ult"></div>
 </div>
-<p id="mod-help" class="skinhelp">All 45 fighters start 100% original vanilla. Pick ONE modded form above — or press F / Tab / 2–4 (or re-click a fighter) in Character Select — to turn ONLY that fighter modded (full spritesheet, portrait, HUD, cutscene, nameplate &amp; E/R/T moveset).</p>
+<p id="mod-help" class="skinhelp">All 45 fighters start 100% original vanilla. Pick ONE modded form above — or press F / Tab / 1–7 (or re-click a fighter) in Character Select — to turn ONLY that fighter modded (matching ki color, custom cutscenes, spritesheet, portrait, HUD &amp; E/R/T moveset).</p>
 <div class="field"><label for="stage-mode" class="status">Stage atmosphere lighting</label>
 <select id="stage-mode"><option value="normal">Standard Z Legends 3</option><option value="hyper">Hyper Vivid (Overdrive)</option><option value="tournament">Golden Tournament</option><option value="void">Dark Void Arena</option></select></div>
 <div id="moveset-card" class="moveset-card" hidden></div>

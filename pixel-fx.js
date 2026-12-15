@@ -307,8 +307,10 @@
       if (a < 10) continue;
       const r = data[i], g = data[i + 1], b = data[i + 2];
       const lum = (r * 77 + g * 150 + b * 29) >> 8;
-      // Rich high-energy emissive curve preserves blinding white cores & saturated outer flames
-      const eLum = Math.min(255, (lum * 316) >> 8);
+      // Rich high-energy emissive curve preserves blinding white cores & saturated outer form flames
+      const mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+      const peak = (lum * 3 + mx) >> 2;
+      const eLum = Math.min(255, Math.max(0, (peak * 292) >> 8));
       data[i] = lut.r[eLum];
       data[i + 1] = lut.g[eLum];
       data[i + 2] = lut.b[eLum];
@@ -362,5 +364,7 @@
     },
     transformEnergyImage: (img, aura1, aura2) =>
       buildCanvasCopy(img, null, { energy: true, aura1, aura2 }),
+    transformEnergySubRect: (img, aura1, aura2, sx, sy, sw, sh) =>
+      buildCanvasCopy(img, null, { energy: true, aura1, aura2, sx, sy, sw, sh }),
   };
 })();
