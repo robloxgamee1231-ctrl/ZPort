@@ -2,94 +2,174 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 
+const frames = Array.from({ length: 61 }, (_, i) => ({ frameIdx: i }));
+const page0 = [0, 6, 7, 36, 1, 45, 5, 40];
+const xs = [294.1, 365.1, 436.1, 507.1, 578.1, 648.1, 719.1, 790.1];
+const slots = xs.map((x, i) => ({
+  type: { name: 't240' },
+  x,
+  y: 510,
+  width: 68.9,
+  visible: true,
+  cur_frame: page0[i],
+  curFrame: frames[page0[i]],
+  cur_animation: { name: 'Default', frames },
+  set_bbox_changed() {}
+}));
+const selectorBox = { x: 294.5, y: 509.6, width: 62.4, set_bbox_changed() {} };
+const pageCtrl = { width: 622.2, instance_vars: [0, 0] };
+const p1Preview = { x: 235, cur_animation: { name: 'GokuUi' }, cur_frame: 0, curFrame: null };
+const p2Preview = { x: 848, cur_animation: { name: 'Piccolo' }, cur_frame: 0, curFrame: null };
+const t236Anims = ['GokuUi', 'GogetaBlue', 'VegettoBlue', 'Freeza', 'Cooler', 'BrolyZ', 'GohanBeast', 'GokuSsj', 'GokuBlackRose', 'MiraiTrunks', 'Jiren', 'GokuGT']
+  .map(name => ({ name, frames: [{ anim: name }] }));
+
+const drawnFrames = [];
+function Sprite() {}
+Sprite.prototype.Instance = function () {};
+Sprite.prototype.Instance.prototype.drawGL = function () { drawnFrames.push(this.curFrame.frameIdx); };
+Sprite.prototype.Instance.prototype.draw = function () { drawnFrames.push(this.curFrame.frameIdx); };
+
 const runtime = {
-  running_layout: { name: 'Menu Inicial' },
-  all_global_vars: [{ name: 'Jogador', data: 1 }]
+  running_layout: { name: 'Nova Selecao De Personagens' },
+  all_global_vars: [{ name: 'Jogador', data: 1 }],
+  redraw: false,
+  types_by_index: [
+    { name: 't240', instances: slots },
+    { name: 't231', instances: [selectorBox] },
+    { name: 't230', instances: [pageCtrl] },
+    { name: 't236', instances: [p1Preview, p2Preview], animations: t236Anims }
+  ]
 };
-const store = new Map([['ZLegendsCustomFighters', JSON.stringify([
-  { id: 'custom-hero', name: 'Arc Hero', type: 't89', badge: '#00ffd0', hue: 120, sat: 140, bright: 100, speed: 1.2, jump: 1.1 }
-])]]);
+for (const s of slots) s.runtime = runtime;
+
 let selected = 'original';
-const applied = [];
+const presets = {
+  gogito: { id: 'gogito', name: 'GOGITO', fighterId: 2, speed: 1.4, jump: 1.18, badge: '#6ef2ff' },
+  lol: { id: 'lol', name: 'Lol', fighterId: 3, speed: 1, jump: 1 },
+  ndx: { id: 'ndx', name: 'Ndx', fighterId: 2, speed: 1, jump: 1 },
+  'ue-vegito': { id: 'ue-vegito', name: 'Ultra Ego Vegito', fighterId: 3, speed: 1.18, jump: 1.08 },
+  'ue-gogeta': { id: 'ue-gogeta', name: 'Ultra Ego Gogeta', fighterId: 2, speed: 1.22, jump: 1.1 },
+  'black-frieza': { id: 'black-frieza', name: 'Black Frieza', fighterId: 35, speed: 1.28, jump: 1.14 },
+  'golden-cooler': { id: 'golden-cooler', name: 'Golden Cooler', fighterId: 41, speed: 1.16, jump: 1.06 },
+  'shadow-ui-goku': { id: 'shadow-ui-goku', name: 'Shadow UI Goku', fighterId: 1, speed: 1.32, jump: 1.16 },
+  'ssj5-goku': { id: 'ssj5-goku', name: 'SSJ5 Goku', fighterId: 45, speed: 1.24, jump: 1.12 },
+  'broly-ssj4-berserk': { id: 'broly-ssj4-berserk', name: 'Broly Berserk', fighterId: 9, speed: 1.14, jump: 1.1 },
+  'xeno-goku-black': { id: 'xeno-goku-black', name: 'Xeno Goku Black', fighterId: 19, speed: 1.26, jump: 1.12 },
+  'gohan-beast-max': { id: 'gohan-beast-max', name: 'Gohan Beast Max', fighterId: 15, speed: 1.25, jump: 1.14 },
+  'kaioken-100': { id: 'kaioken-100', name: 'Kaioken ×100 Goku', fighterId: 18, speed: 1.35, jump: 1.16 },
+  'void-jiren': { id: 'void-jiren', name: 'Void Jiren', fighterId: 22, speed: 1.18, jump: 1.12 },
+  'shadow-trunks': { id: 'shadow-trunks', name: 'Shadow Trunks', fighterId: 20, speed: 1.28, jump: 1.14 }
+};
+const store = new Map();
+const createdTags = [];
+const pillEl = { hidden: true, style: {}, textContent: '', setAttribute() {} };
 const window = {
+  cr: { plugins_: { Sprite } },
   cr_getC2Runtime: () => runtime,
   localStorage: { getItem: k => store.get(k) || null, setItem: (k, v) => store.set(k, v) },
   ZLFanSkins: {
-    BASE_FIGHTERS: [
-      { type: 't56', fighterId: 2, label: 'Gogeta Blue' },
-      { type: 't57', fighterId: 3, label: 'Vegito Blue' },
-      { type: 't89', fighterId: 35, label: 'Frieza' }
-    ],
-    PRESETS: {
-      gogito: { id: 'gogito', name: 'GOGITO', fighterId: 2 },
-      lol: { id: 'lol', name: 'Lol', fighterId: 3 },
-      'black-frieza': { id: 'black-frieza', name: 'Black Frieza', fighterId: 35 }
-    },
-    set(id) { selected = id; applied.push(['set', id]); },
-    setProfile(p) { selected = p.id; applied.push(['profile', p.id]); },
+    PRESETS: presets,
+    set(id) { selected = id; },
     status: () => ({ selected })
-  }
+  },
+  addEventListener() {}
 };
 
-function makeEl(tag) {
-  const kids = [];
-  return {
-    tag,
-    style: {},
-    dataset: {},
-    hidden: false,
-    textContent: '',
-    children: kids,
-    get firstChild() { return kids[0] || null; },
-    appendChild(c) { kids.push(c); return c; },
-    removeChild(c) { const i = kids.indexOf(c); if (i >= 0) kids.splice(i, 1); },
-    addEventListener() {},
-    setAttribute() {}
-  };
-}
-const body = makeEl('body');
 vm.runInNewContext(fs.readFileSync('in-game-select.js', 'utf8'), {
   window,
-  document: { body, createElement: makeEl },
-  Map,
-  Object,
-  Array,
-  JSON,
-  console
+  cr: window.cr,
+  document: {
+    body: { appendChild() {} },
+    createElement: tag => { createdTags.push(tag); return pillEl; },
+    getElementById: () => null
+  },
+  Map, Object, Array, Math, Number, Date, console
 });
 
-// Hidden outside Character Select
-window.ZLInGameSelect.refresh();
-assert.equal(body.children.length, 0);
+const api = window.ZLInGameSelect;
+// Zero DOM buttons/bars/images created!
+api.refresh();
+assert.equal(createdTags.includes('button'), false);
+assert.equal(createdTags.includes('img'), false);
 
-// Appears inside Nova Selecao De Personagens with real pixel portraits + custom fighter
-runtime.running_layout.name = 'Nova Selecao De Personagens';
-window.ZLInGameSelect.refresh();
-const bar = body.children[0];
-assert.equal(bar.hidden, false);
-const entries = window.ZLInGameSelect.entries();
-assert.equal(entries.length, 5); // original + gogito + lol + black-frieza + custom-hero
-assert.equal(entries.find(e => e.id === 'gogito').portrait, 'mod-portraits/gogito.png');
+// 1) Page 0 -> click native Left '<' arrow (215, 513) -> enters MODS 1/2 (frames 46..53)
+assert.equal(api.handlePoint(215, 513), true);
+assert.equal(api.getPage(), 6);
+assert.deepEqual(slots.map(s => s.cur_frame), [46, 47, 48, 49, 50, 51, 52, 53]);
+assert.equal(slots.every(s => s.visible), true);
 
-// Selecting Gogito equips it and sets Jogador to 2 (Gogeta Blue); clicking again toggles to 3 (Vegito Blue)
-assert.equal(window.ZLInGameSelect.select('gogito'), true);
+// drawGL hook draws real native frame 46 for slot 0 and restores safely
+drawnFrames.length = 0;
+Sprite.prototype.Instance.prototype.drawGL.call(slots[0], {});
+assert.equal(drawnFrames[0], 46);
+
+// 2) Click slot 0 (GOGITO) -> equips gogito, sets Jogador=2, updates P1 preview & selector box
+assert.equal(api.handlePoint(xs[0], 510), true);
 assert.equal(selected, 'gogito');
 assert.equal(runtime.all_global_vars[0].data, 2);
-assert.equal(window.ZLInGameSelect.select('gogito'), true);
+assert.equal(p1Preview.cur_animation.name, 'GogetaBlue');
+assert.equal(p2Preview.cur_animation.name, 'Piccolo'); // P2 preview untouched
+assert.equal(selectorBox.x, xs[0]);
+
+// Click GOGITO again -> swaps to Vegito Blue (3)
+assert.equal(api.handlePoint(xs[0], 510), true);
 assert.equal(runtime.all_global_vars[0].data, 3);
+assert.equal(p1Preview.cur_animation.name, 'VegettoBlue');
 
-// Selecting Black Frieza sets Jogador to 35
-assert.equal(window.ZLInGameSelect.select('black-frieza'), true);
+// 3) Click slot 5 (Black Frieza) -> equips black-frieza, Jogador=35, preview Freeza
+assert.equal(api.handlePoint(xs[5], 510), true);
+assert.equal(selected, 'black-frieza');
+assert.equal(runtime.all_global_vars[0].data, 35);
+assert.equal(p1Preview.cur_animation.name, 'Freeza');
+
+// 4) Right '>' arrow (871, 513) -> MODS 2/2 (frames 54..60, slot 7 hidden)
+assert.equal(api.handlePoint(871, 513), true);
+assert.equal(api.getPage(), 7);
+assert.deepEqual(slots.slice(0, 7).map(s => s.cur_frame), [54, 55, 56, 57, 58, 59, 60]);
+assert.equal(slots[7].visible, false);
+
+// Click slot 6 (Shadow Trunks) -> Jogador=20, preview MiraiTrunks
+assert.equal(api.handlePoint(xs[6], 510), true);
+assert.equal(selected, 'shadow-trunks');
+assert.equal(runtime.all_global_vars[0].data, 20);
+assert.equal(p1Preview.cur_animation.name, 'MiraiTrunks');
+
+// 5) Right '>' arrow -> wraps back cleanly to native Page 0
+assert.equal(api.handlePoint(871, 513), true);
+assert.equal(api.getPage(), null);
+assert.deepEqual(slots.map(s => s.cur_frame), page0);
+assert.equal(pageCtrl.instance_vars[1], 0);
+
+// 6) Clicking a normal fighter on Page 0 resets preset back to original
+assert.equal(api.handlePoint(xs[0], 510), false);
+assert.equal(selected, 'original');
+
+// 7) Entering Page 5 fills the 2 original empty slots (6 & 7) with Gogito (46) & Lol (47)
+const p5 = [34, 33, 39, 37, 35, 41, 41, 41];
+slots.forEach((s, i) => { s.cur_frame = p5[i]; s.visible = i < 6; });
+api.refresh();
+assert.equal(slots[6].visible, true);
+assert.equal(slots[6].cur_frame, 46);
+assert.equal(slots[7].visible, true);
+assert.equal(slots[7].cur_frame, 47);
+
+// 8) Clicking slot 6 on Page 5 picks Gogito directly!
+assert.equal(api.handlePoint(xs[6], 510), true);
+assert.equal(selected, 'gogito');
+assert.equal(runtime.all_global_vars[0].data, 2);
+
+// 9) Jogador safety clamp prevents entering battle with raw frame index 46..60
+runtime.all_global_vars[0].data = 51; // Black Frieza frame
+api.refresh();
 assert.equal(runtime.all_global_vars[0].data, 35);
 
-// Selecting user custom fighter applies setProfile and sets base fighterId (Frieza 35)
-assert.equal(window.ZLInGameSelect.select('custom-hero'), true);
-assert.equal(selected, 'custom-hero');
-assert.equal(runtime.all_global_vars[0].data, 35);
+// 10) Left arrow from MODS 1/2 returns cleanly to native Page 5
+api.handlePoint(871, 513); // Page 5 -> MODS 1/2
+assert.equal(api.getPage(), 6);
+assert.equal(api.handlePoint(215, 513), true);
+assert.equal(api.getPage(), null);
+assert.equal(pageCtrl.instance_vars[1], 5);
+assert.equal(slots[0].cur_frame, 34);
+assert.equal(slots[6].cur_frame, 46);
 
-// Hidden again when leaving Character Select
-runtime.running_layout.name = 'Cena De Luta';
-window.ZLInGameSelect.refresh();
-assert.equal(bar.hidden, true);
-
-console.log('In-game character select bar, real pixel portraits, Gogito A/B swap, Jogador ID sync, and custom fighter checks passed');
+console.log('Native t240 Character Select integration, frames 46..60, Page 5 empty slots, arrow paging, preview/cursor sync, Gogito A/B swap, and Jogador clamp checks passed');

@@ -103,7 +103,43 @@ def main():
             from optimize import optimize
             optimize(staging)
         from fan_sprites import build_fan_sprites
-        mod_sheet_counts = build_fan_sprites(staging)
+        mod_sheet_counts, placed_select_frames = build_fan_sprites(staging)
+        # Register frames 46..60 natively inside Construct 2's Character Select sprite (t240) in data.js.
+        native_select_info = {'added_frames': 0, 'atlas_bytes': 0, 't240_anims': {}}
+        if placed_select_frames:
+            import copy
+            atlas_path = staging / 'images' / 'personagem_select_sprite-sheet0.png'
+            atlas_bytes = atlas_path.stat().st_size
+            data_path = staging / 'data.js'
+            raw_obj = json.loads(data_path.read_text(encoding='utf-8-sig'))
+            types_arr = raw_obj['project'][3]
+            t240 = next((t for t in types_arr if isinstance(t, list) and t and t[0] == 't240'), None)
+            if t240 is None or len(t240) < 8 or not isinstance(t240[7], list):
+                raise ValueError('Could not locate native Character Select sprite t240 in data.js')
+            for anim in t240[7]:
+                if not isinstance(anim, list) or len(anim) < 8 or not isinstance(anim[7], list):
+                    continue
+                frames = anim[7]
+                if len(frames) != 46 or frames[45][0] != 'images/personagem_select_sprite-sheet0.png':
+                    raise ValueError(f'Unexpected t240 animation schema in {anim[0]!r}: len={len(frames)}')
+                for fr in frames:
+                    if isinstance(fr, list) and len(fr) >= 6 and fr[0] == 'images/personagem_select_sprite-sheet0.png':
+                        fr[1] = atlas_bytes
+                template = frames[45]
+                for entry in placed_select_frames:
+                    nf = copy.deepcopy(template)
+                    nf[1] = atlas_bytes
+                    nf[2] = entry['x']
+                    nf[3] = entry['y']
+                    nf[4] = entry['w']
+                    nf[5] = entry['h']
+                    frames.append(nf)
+                native_select_info['t240_anims'][anim[0]] = len(frames)
+            data_path.write_text(json.dumps(raw_obj, separators=(',', ':'), ensure_ascii=False), encoding='utf-8')
+            del raw_obj
+            native_select_info['added_frames'] = len(placed_select_frames)
+            native_select_info['atlas_bytes'] = atlas_bytes
+            print(f'Registered {len(placed_select_frames)} native frames across {len(native_select_info["t240_anims"])} t240 animations in data.js.', flush=True)
         for name in ('data.js', 'c2runtime.js', 'jquery-3.4.1.min.js'):
             source_path = staging / name
             with source_path.open('rb') as source, (staging / (name + '.gz')).open('wb') as output:
@@ -158,6 +194,7 @@ def main():
             'fan_sprites': fan_count,
             'mod_sheets': mod_sheet_counts,
             'mod_portraits': portrait_count,
+            'native_select': native_select_info,
             'english_audio': {'replaced_count': len(en_replaced), 'replaced': en_replaced, 'skipped': en_skipped},
             'png_count': len(png_stats),
             'fighters': bucket(lambda n: n.startswith('images/') and ('_inimigo-' in n or '_jogador-' in n)),
