@@ -31,9 +31,14 @@
   function resolveActiveProfile(runtime) {
     const skins = window.ZLFanSkins;
     if (!skins) return null;
-    if (typeof skins.getEffectiveProfile === 'function') return skins.getEffectiveProfile(runtime);
     const st = skins.status?.();
-    return st?.effectiveProfile || st?.profile || null;
+    const prof = st?.profile || null;
+    if (!prof || prof.id === 'original' || !prof.formIdx) return null;
+    if (runtime) {
+      const jog = getGlobalNum(runtime, 'Jogador');
+      if (jog > 0 && prof.fighterId && jog !== prof.fighterId) return null;
+    }
+    return prof;
   }
 
   const cooldowns = { E: 0, R: 0, T: 0 };

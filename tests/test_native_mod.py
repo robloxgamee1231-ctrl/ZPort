@@ -126,21 +126,16 @@ class NativeModTest(unittest.TestCase):
             self.assertNotIn('"Z Legends 3"', rt_src)
             self.assertTrue((root / 'menu-inspect.json').is_file())
 
-    def test_t229_free_battle_preserved_and_p1_inimigo_repointed_only_for_player1(self):
+    def test_t229_free_battle_preserved_and_original_fighters_stay_untouched(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             img_dir = root / 'images'
-            (img_dir / 'ml3-p1' / 'f1-m1').mkdir(parents=True)
+            img_dir.mkdir(parents=True)
             atlas = Image.new('RGBA', (1024, 512), (0, 0, 0, 0))
             d = ImageDraw.Draw(atlas)
             # Frame 0 (FREE BATTLE button, green) — MUST remain 100% untouched!
             d.rectangle([1, 1, 286, 126], fill=(0, 200, 0, 255))
             atlas.save(img_dir / 'hud_botoes_sprite-sheet0.png')
-            (img_dir / 'ml3-p1' / 'f1-m1' / 'gokuui_inimigo-sheet0.png').write_bytes(b'MOD123456')
-            (root / 'mod-roster.json').write_text(json.dumps({
-                'bakedStats': {'overwritten_files': []},
-                'p1RepointMap': {'t55': {'images/gokuui_inimigo-sheet0.png': 'images/ml3-p1/f1-m1/gokuui_inimigo-sheet0.png'}},
-            }), encoding='utf-8')
 
             t229 = ['t229', 9, 0, 0, 0, 0, 0, [
                 ['MenuInicial_Botoes_Ingles', 0, False, 1, 0, False, 0, [
@@ -161,22 +156,22 @@ class NativeModTest(unittest.TestCase):
             report = native_mod.apply_native_mods(root, placed_frames=[])
             self.assertTrue(report['menu_logo']['patched'])
             self.assertTrue(report['menu_logo']['free_battle_preserved'])
-            self.assertEqual(report['sheet_size_sync']['p1_frames_repointed'], 1)
+            self.assertTrue(report['sheet_size_sync']['original_fighters_untouched'])
 
             with Image.open(img_dir / 'hud_botoes_sprite-sheet0.png') as after:
-                # FREE BATTLE button MUST stay 100% original green!
                 self.assertEqual(after.getpixel((50, 40)), (0, 200, 0, 255))
 
             out = json.loads((root / 'data.js').read_text(encoding='utf-8'))
-            # CPU t0 stays on vanilla inimigo sheet; Player 1 t55 repoints to modded ml3-p1 sheet!
+            # BOTH CPU t0 AND default P1 t55 stay on original vanilla sheets (no global bleed!)
             self.assertEqual(out['project'][3][1][7][0][7][0][0], 'images/gokuui_inimigo-sheet0.png')
-            self.assertEqual(out['project'][3][2][7][0][7][0][0], 'images/ml3-p1/f1-m1/gokuui_inimigo-sheet0.png')
-            self.assertEqual(out['project'][3][2][7][0][7][0][1], 9)
-            # Dedicated t_ml3_logo sprite appended cleanly to MI_Menu Principal
+            self.assertEqual(out['project'][3][2][7][0][7][0][0], 'images/gokuui_inimigo-sheet0.png')
+            # Dedicated t_ml3_logo sprite appended cleanly to MI_Menu Principal with centered (0.5, 0.5) hotspot
             self.assertEqual(out['project'][3][-1][0], 't_ml3_logo')
             menu_insts = out['project'][5][0][6][0][14]
             self.assertEqual(len(menu_insts), 2)
             self.assertEqual(menu_insts[-1][1], 3)
+            self.assertEqual(menu_insts[-1][0][8], 0.5)
+            self.assertEqual(menu_insts[-1][0][9], 0.5)
 
 
 if __name__ == '__main__':

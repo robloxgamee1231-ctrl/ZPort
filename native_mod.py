@@ -581,53 +581,24 @@ def _patch_c2runtime(root: Path) -> dict:
 
 
 def _sync_modified_sheet_sizes(types_arr: list, root: Path) -> dict:
-    """Repoint Player 1 fighter objects (t55..t99 ONLY — CPU t0..t44 stays 100% vanilla!) from
-    images/{prefix}inimigo-sheet*.png -> images/ml3-p1/f{fid}-m1/{sheet}, AND sync data.js frame
-    byte sizes for every modified PNG sheet in images/."""
+    """Keep all 45 fighters' original sheets untouched in data.js (per-fighter opt-in modding!),
+    and sync frame byte sizes for modified PNG atlases (personagem_select_sprite-sheet0.png)."""
     size_cache: dict[str, int] = {}
     updated_frames = 0
-    repointed_frames = 0
-    repoint_by_type: dict[str, dict[str, str]] = {}
-    roster_path = root / 'mod-roster.json'
-    overwritten = set()
-    if roster_path.is_file():
-        try:
-            rj = json.loads(roster_path.read_text(encoding='utf-8'))
-            overwritten = set(rj.get('bakedStats', {}).get('overwritten_files', []))
-            repoint_by_type = rj.get('p1RepointMap', {}) or {}
-        except Exception:
-            pass
-    overwritten.add('images/personagem_select_sprite-sheet0.png')
+    overwritten = {'images/personagem_select_sprite-sheet0.png'}
     for rel in overwritten:
         p = root / rel
         if p.is_file():
             size_cache[rel] = p.stat().st_size
-    for mapping in repoint_by_type.values():
-        for dst_rel in mapping.values():
-            p = root / dst_rel
-            if p.is_file():
-                size_cache[dst_rel] = p.stat().st_size
 
     for t in types_arr:
         if not isinstance(t, list) or len(t) < 8 or not isinstance(t[7], list):
             continue
-        tname = t[0] if isinstance(t[0], str) else ''
-        mapping = repoint_by_type.get(tname)
         for anim in t[7]:
             if not isinstance(anim, list) or len(anim) < 8 or not isinstance(anim[7], list):
                 continue
             for fr in anim[7]:
-                if not isinstance(fr, list) or len(fr) < 2 or not isinstance(fr[0], str):
-                    continue
-                if mapping and fr[0] in mapping:
-                    dst_rel = mapping[fr[0]]
-                    if dst_rel in size_cache:
-                        fr[0] = dst_rel
-                        fr[1] = size_cache[dst_rel]
-                        repointed_frames += 1
-                        updated_frames += 1
-                        continue
-                if fr[0] in size_cache:
+                if isinstance(fr, list) and len(fr) >= 2 and isinstance(fr[0], str) and fr[0] in size_cache:
                     new_sz = size_cache[fr[0]]
                     if fr[1] != new_sz:
                         fr[1] = new_sz
@@ -635,8 +606,7 @@ def _sync_modified_sheet_sizes(types_arr: list, root: Path) -> dict:
     return {
         'sheets_tracked': len(size_cache),
         'frames_updated': updated_frames,
-        'p1_frames_repointed': repointed_frames,
-        'p1_types_repointed': len([k for k, v in repoint_by_type.items() if v]),
+        'original_fighters_untouched': True,
     }
 
 

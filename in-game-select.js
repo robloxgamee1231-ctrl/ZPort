@@ -93,14 +93,8 @@
   function cycleForm(runtime, fighterId) {
     const fid = Number(fighterId);
     if (!(fid >= 1 && fid <= 45)) return false;
-    const skins = window.ZLFanSkins;
-    const st = skins?.status?.();
-    let curIdx = 0;
-    if (st && !st.baseViewMode) {
-      const eff = typeof skins.getEffectiveProfile === 'function' ? skins.getEffectiveProfile(runtime) : (st.effectiveProfile || st.profile);
-      if (eff && eff.fighterId === fid) curIdx = Number(eff.formIdx || 1);
-      else curIdx = 1; // Baked Form 1 is active by default!
-    }
+    const active = window.ZLFanSkins?.status?.()?.profile;
+    const curIdx = (active && active.fighterId === fid) ? Number(active.formIdx || 0) : 0;
     return selectForm(runtime, fid, (curIdx + 1) % 4);
   }
 

@@ -93,9 +93,8 @@
   let bakedSheetsMap = {};
   const PRESETS = {};
 
-  let selected = 'auto-m1';
+  let selected = 'original';
   let activeProfile = null;
-  let baseViewMode = false;
   let glLost = false;
   let blockedSince = 0;
 
@@ -355,6 +354,31 @@
     return profile.cutscenePrefixes.some(p => p && low.startsWith(p.toLowerCase()));
   }
 
+  function preloadBakedSheets(profile) {
+    if (!profile || profile.source !== 'pixel-fx' || !(profile.formIdx >= 1 && profile.formIdx <= 3)) return;
+    if (typeof Image !== 'function') return;
+    const fk = String(profile.formIdx);
+    const prefixes = (profile.prefixes || []).map(p => '/' + String(p).toLowerCase());
+    for (const [origRel, entryMap] of Object.entries(bakedSheetsMap)) {
+      const low = origRel.toLowerCase();
+      if (!prefixes.some(p => low.includes(p))) continue;
+      const targetRel = entryMap?.[fk];
+      if (!targetRel || targetRel === origRel || bakedTexCache.has(targetRel)) continue;
+      const img = new Image();
+      const url = cacheBust(targetRel);
+      const rec = { img, source: img, ready: false, texture: null, failed: false, standalone: false, url };
+      bakedTexCache.set(targetRel, rec);
+      img.onload = () => {
+        if (rec.failed) return;
+        rec.ready = true;
+        const rt = window.cr_getC2Runtime?.();
+        if (rt) rt.redraw = true;
+      };
+      img.onerror = () => { rec.failed = true; };
+      img.src = url;
+    }
+  }
+
   function isPlayerAuraOrEffect(instance, profile) {
     if (!profile || !profile.formIdx || instance?.runtime?.running_layout?.name !== BATTLE_LAYOUT) return false;
     if (instance._zlModOwner && instance._zlModOwner === profile.id) return true;
@@ -363,7 +387,9 @@
     if (!FX_FILE_RE.test(texFile) && !FX_FILE_RE.test(animName)) return false;
     if (/_inimigo-/i.test(texFile) || /hud_/i.test(texFile)) return false;
     const p1 = findPlayerInst(instance.runtime, profile);
-    if (!p1 || typeof instance.x !== 'number' || typeof p1.x !== 'number') return false;
+    // Only tint aura/FX when P1 is ACTUALLY fighting as the equipped modded fighter!
+    if (!p1 || !matchesType(profile, p1.type?.name)) return false;
+    if (typeof instance.x !== 'number' || typeof p1.x !== 'number') return false;
     return Math.abs(instance.x - p1.x) <= 260 && Math.abs((instance.y || 0) - (p1.y || 0)) <= 260;
   }
 
@@ -390,36 +416,25 @@
   }
 
   function getModdedSheetEntry(instance) {
+    const profile = activeProfile;
+    if (!profile) return null;
     const frame = instance?.curFrame;
     if (!frame || !frame.texture_file || !frame.texture_file.endsWith('.png')) return null;
     const layout = instance?.runtime?.running_layout?.name;
     const tname = instance?.type?.name;
 
-    // Explicit Base (Original) mode: swap directly-baked Form 1 sheets back to pre-baked vanilla copies!
-    if (baseViewMode && layout === BATTLE_LAYOUT && bakedSheetsMap[frame.texture_file]?.['0']) {
-      return getBakedSheetEntry(instance, frame.texture_file, '0');
-    }
-
-    // Resolve effective profile: explicit selection OR default Form 1 (f{Jogador}-m1) when in boot mode!
-    let profile = activeProfile;
-    if (!profile && !baseViewMode) {
-      profile = resolveAutoForm1(instance?.runtime, tname, layout === SELECT_LAYOUT && tname === 't236' ? (instance?.cur_animation?.name || '') : '');
-    }
-    if (!profile) return null;
-
+    // Strictly match ONLY the single equipped fighter's type AND texture prefix!
     const isBattleFighter = layout === BATTLE_LAYOUT &&
-      matchesType(profile, tname) && (matchesPrefixFile(profile, frame.texture_file) || !!bakedSheetsMap[frame.texture_file]);
+      matchesType(profile, tname) && matchesPrefixFile(profile, frame.texture_file);
     const isPlayerFx = !isBattleFighter && isPlayerAuraOrEffect(instance, profile);
     let isSelectPreview = false;
     if (layout === SELECT_LAYOUT && tname === 't236' && (typeof instance.x !== 'number' || instance.x < 542)) {
       const animName = instance?.cur_animation?.name || '';
-      isSelectPreview = !profile.previewAnim || !animName || animName.toLowerCase() === profile.previewAnim.toLowerCase();
+      isSelectPreview = !!profile.previewAnim && !!animName && animName.toLowerCase() === profile.previewAnim.toLowerCase();
     }
     if (!isBattleFighter && !isPlayerFx && !isSelectPreview) return null;
 
-    // Prefer real build-time pre-baked PNG spritesheets for BOTH battle fighters AND t236 select preview!
-    // (Form 1 = native repointed images/ml3-p1/f{fid}-m1/* on disk, zero swap;
-    //  Forms 2 & 3 = exact UV-matched pre-baked full PNGs, zero CPU pixel remapping lag!)
+    // Load the pre-baked full-res PNG from images/ml3-p1/f{fid}-m{1,2,3}/ (zero CPU pixel lag!).
     if ((isBattleFighter || isSelectPreview) && profile.source === 'pixel-fx' && profile.formIdx >= 1 && profile.formIdx <= 3) {
       const baked = getBakedSheetEntry(instance, frame.texture_file, String(profile.formIdx));
       if (baked?.nativeBaked) return null;
@@ -459,12 +474,13 @@
   }
 
   function getModdedCutsceneEntry(instance) {
-    if (baseViewMode) return null;
-    const profile = activeProfile || resolveAutoForm1(instance?.runtime, '', '');
+    const profile = activeProfile;
     const frame = instance?.curFrame;
     if (!profile || !frame || !frame.texture_img) return null;
     if (instance?.type?.name !== 't267') return null;
     if (instance?.runtime?.running_layout?.name !== BATTLE_LAYOUT) return null;
+    const jogVar = instance.runtime.all_global_vars?.find(v => v && v.name === 'Jogador');
+    if (jogVar && Number(jogVar.data || 0) > 0 && Number(jogVar.data) !== profile.fighterId) return null;
     const animName = instance?.cur_animation?.name || '';
     if (!matchesCutsceneAnim(profile, animName)) return null;
     const srcImg = frame.texture_img;
@@ -498,26 +514,11 @@
   }
 
   function getBorrowedAtlasPortrait(instance) {
+    const profile = activeProfile;
+    if (!profile || !profile.formIdx) return null;
     const tname = instance?.type?.name;
     const layout = instance?.runtime?.running_layout?.name;
     const cf = instance?.cur_frame;
-    if (baseViewMode) {
-      const isSelectBase = layout === SELECT_LAYOUT && tname === 't240' && cf >= 1 && cf <= 45;
-      const isHudBase = layout === BATTLE_LAYOUT && tname === 't247' &&
-        (typeof instance.x !== 'number' || instance.x < 542) && cf >= 0 && cf < 45;
-      if (isSelectBase || isHudBase) {
-        const fid = isSelectBase ? cf : (cf + 1);
-        const rf = rosterByFighterId.get(fid);
-        const bIdx = isSelectBase ? Number(rf?.baseAtlasFrame || 0) : Number(rf?.baseHudFrame || 0);
-        const animFrames = instance?.cur_animation?.frames;
-        if (bIdx > 0 && Array.isArray(animFrames) && animFrames[bIdx]) {
-          return { borrowFrame: animFrames[bIdx] };
-        }
-      }
-      return null;
-    }
-    const profile = activeProfile;
-    if (!profile || !profile.formIdx) return null;
     const isSelectSlot = layout === SELECT_LAYOUT && tname === 't240' && profile.fighterIds.includes(cf);
     const isHudFaceset = layout === BATTLE_LAYOUT && tname === 't247' &&
       (typeof instance.x !== 'number' || instance.x < 542) &&
@@ -635,22 +636,20 @@
     if (!runtime || runtime.running_layout?.name !== BATTLE_LAYOUT) return;
     const t247 = runtime.types_by_index?.find(t => t && t.name === 't247');
     if (!t247 || !Array.isArray(t247.instances)) return;
+    const jog = Number(runtime.all_global_vars?.find(v => v && v.name === 'Jogador')?.data || 0);
     for (const inst of t247.instances) {
       if (!inst || (typeof inst.x === 'number' && inst.x >= 542)) continue;
       const frames = inst.cur_animation?.frames;
       if (!Array.isArray(frames)) continue;
-      if (baseViewMode) {
-        const cf = Number(inst.cur_frame || 0);
-        const fid = (cf >= 0 && cf < 45) ? (cf + 1) : (Number(runtime.all_global_vars?.find(v => v && v.name === 'Jogador')?.data || 0));
-        const bIdx = Number(rosterByFighterId.get(fid)?.baseHudFrame || 0);
-        if (bIdx > 0 && frames[bIdx] && inst.cur_frame !== bIdx) {
-          inst.cur_frame = bIdx;
-          inst.curFrame = frames[bIdx];
+      if (!profile || !profile.formIdx || !profile.hudFrame || (jog > 0 && jog !== profile.fighterId)) {
+        // Restore vanilla frame if we previously set a modded frame >= 45
+        if (inst.cur_frame >= 45 && jog >= 1 && jog <= 45 && frames[jog - 1]) {
+          inst.cur_frame = jog - 1;
+          inst.curFrame = frames[jog - 1];
           runtime.redraw = true;
         }
         continue;
       }
-      if (!profile || !profile.formIdx || !profile.hudFrame) continue;
       if (!frames[profile.hudFrame]) continue;
       if (inst.cur_frame !== profile.hudFrame && (inst.cur_frame === profile.fighterId - 1 || inst.cur_frame >= 45)) {
         inst.cur_frame = profile.hudFrame;
@@ -711,12 +710,11 @@
     restoreBehaviors();
     const runtime = window.cr_getC2Runtime?.();
     runWatchdog(runtime);
-    const p1 = findPlayerInst(runtime, activeProfile);
-    const profile = activeProfile || (!baseViewMode && runtime ? resolveAutoForm1(runtime, p1?.type?.name || '', '') : null);
-    updateNativeNameplate(runtime, baseViewMode ? null : profile);
-    syncNativeHudFaceset(runtime, baseViewMode ? null : profile);
+    const profile = activeProfile;
+    updateNativeNameplate(runtime, profile);
+    syncNativeHudFaceset(runtime, profile);
     if (!runtime || !profile || runtime.running_layout?.name !== BATTLE_LAYOUT) return;
-    const spriteInst = p1 || findPlayerInst(runtime, profile);
+    const spriteInst = findPlayerInst(runtime, profile);
     if (!spriteInst || !matchesType(profile, spriteInst.type?.name)) return;
     if (window.ZLModMovesets) return;
     if (profile.speed === 1 && profile.jump === 1) return;
@@ -734,38 +732,16 @@
     }
   }
 
-  function resolveAutoForm1(runtime, typeName, previewAnim) {
-    if (baseViewMode) return null;
-    if (activeProfile) return activeProfile;
-    let fid = 0;
-    if (typeName && baseByType.has(typeName)) {
-      fid = baseByType.get(typeName).fighterId;
-    } else if (previewAnim) {
-      const low = String(previewAnim).toLowerCase();
-      const matched = BASE_FIGHTERS.find(f => f.previewAnim && f.previewAnim.toLowerCase() === low);
-      if (matched) fid = matched.fighterId;
-    }
-    if (!fid && runtime && Array.isArray(runtime.all_global_vars)) {
-      const jv = runtime.all_global_vars.find(v => v && v.name === 'Jogador');
-      const n = Number(jv?.data || 0);
-      if (n >= 1 && n <= 45) fid = n;
-    }
-    if (!fid) return null;
-    const preset = PRESETS[`f${fid}-m1`];
-    return preset ? normalizeProfile(preset) : null;
-  }
-
   function applySelection(nextId, profile) {
-    const nextBase = (nextId === 'original' && !profile);
-    const changed = selected !== nextId || baseViewMode !== nextBase || activeProfile?.type !== profile?.type ||
+    const changed = selected !== nextId || activeProfile?.type !== profile?.type ||
       activeProfile?.formIdx !== profile?.formIdx || activeProfile?.paletteMode !== profile?.paletteMode ||
       activeProfile?.hue !== profile?.hue || activeProfile?.sat !== profile?.sat ||
       activeProfile?.bright !== profile?.bright || activeProfile?.name !== profile?.name;
     if (changed) {
       clearTextures();
       selected = nextId;
-      baseViewMode = nextBase;
       activeProfile = profile;
+      if (profile) preloadBakedSheets(profile);
       applyStatsAndNameplate();
     }
     return selected;
@@ -780,9 +756,6 @@
     getRoster: () => rosterData,
     findPlayerInst,
     getFormsForFighter,
-    setAutoForm1() {
-      return applySelection('auto-m1', null);
-    },
     setForm(fighterId, formIdx) {
       const fid = Number(fighterId);
       const idx = Number(formIdx);
@@ -795,7 +768,6 @@
       return applySelection(key, normalizeProfile(preset));
     },
     set(name) {
-      if (name === 'auto-m1' || name === '' || name == null) return applySelection('auto-m1', null);
       const mapped = LEGACY_ALIASES[name] || name;
       const preset = PRESETS[mapped];
       if (!preset) return applySelection('original', null);
@@ -806,29 +778,15 @@
       if (!profile) return applySelection('original', null);
       return applySelection(profile.id, profile);
     },
-    matchesCutsceneAnim(animName) {
-      if (baseViewMode) return false;
-      const prof = activeProfile || resolveAutoForm1(window.cr_getC2Runtime?.(), '', '');
-      return matchesCutsceneAnim(prof, animName);
-    },
-    getEffectiveProfile(runtime) {
-      if (activeProfile) return activeProfile;
-      if (baseViewMode) return null;
-      const rt = runtime || window.cr_getC2Runtime?.();
-      const p1 = findPlayerInst(rt, null);
-      return resolveAutoForm1(rt, p1?.type?.name || '', '');
-    },
-    isBaseMode: () => baseViewMode,
+    matchesCutsceneAnim(animName) { return matchesCutsceneAnim(activeProfile, animName); },
+    getEffectiveProfile() { return activeProfile; },
     clearTextures,
     runWatchdog,
     status() {
-      const rt = typeof window.cr_getC2Runtime === 'function' ? window.cr_getC2Runtime() : null;
-      const effective = activeProfile || (!baseViewMode && rt ? resolveAutoForm1(rt, findPlayerInst(rt, null)?.type?.name || '', '') : null);
       return {
         selected,
-        baseViewMode,
         profile: activeProfile,
-        effectiveProfile: effective,
+        effectiveProfile: activeProfile,
         textures: [...sheetCache.entries()].map(([name, e]) => ({ name, ready: e.ready, uploaded: !!e.texture, failed: e.failed })),
         cutinTextures: cutinCache.size,
         facesetTextures: facesetCache.size,
