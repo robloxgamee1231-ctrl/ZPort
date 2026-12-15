@@ -50,7 +50,7 @@ FX_TYPE_PATTERNS = [
 ]
 
 SKIP_FX_SHEET_RE = re.compile(
-    r'(_jogador-|_inimigo-|personagem_select_|hud_|cenarioselected_|cenarios_|controlscommands_|cutscenes_|menu_|loja_|torneio_|fonte_|texto_)',
+    r'(_jogador-|_inimigo-|_inimigo_|personagem_select_|hud_|cenarioselected_|cenarios_|controlscommands_|cutscenes_|menu_|loja_|torneio_|fonte_|texto_|narrador|button|controlguide|brushsphere|dragonball_|sparking_icon_)',
     re.I,
 )
 
@@ -141,10 +141,12 @@ def _chain_sort_key(aname: str) -> tuple[int, int, str]:
     if '_start' in low:
         return (0, 0, low)
     if '_final' in low or '_end' in low:
-        return (3, 999, low)
+        return (4, 999, low)
     m = PART_NUM_RE.search(aname)
     if m:
         return (1, int(m.group(1)), low)
+    if 'variacao' in low or '_var' in low:
+        return (3, 100, low)
     if '_acertou' in low:
         return (2, 50, low)
     return (1, 0, low)
