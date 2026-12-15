@@ -101,7 +101,7 @@
   let glLost = false;
   let blockedSince = 0;
 
-  const MAX_BAKED_CACHE = 12;
+  const MAX_BAKED_CACHE = 18;
   const sheetCache = new Map();
   const bakedTexCache = new Map();
   const cutinCache = new Map();
@@ -475,7 +475,7 @@
     const hw = spanW * 0.78 * pulse;
     const hh = spanH * 0.74 * pulse;
     const yLift = spanH * 0.09;
-    const alpha = Math.min(0.68, (instance.opacity ?? 1) * (0.48 + 0.12 * Math.sin(now * 0.015)));
+    const alpha = Math.min(0.32, (instance.opacity ?? 1) * (0.22 + 0.08 * Math.sin(now * 0.015)));
     try {
       glw.setTexture(rec.texture);
       glw.setOpacity(alpha);
@@ -493,7 +493,7 @@
     const h = Math.abs(instance.height || 80) * 1.44;
     const oldAlpha = ctx.globalAlpha;
     try {
-      ctx.globalAlpha = (oldAlpha ?? 1) * 0.52;
+      ctx.globalAlpha = (oldAlpha ?? 1) * 0.24;
       ctx.drawImage(rec.source, instance.x - w * 0.5, instance.y - h * 0.62, w, h);
     } catch (_) {}
     finally { ctx.globalAlpha = oldAlpha; }
@@ -525,9 +525,31 @@
     return profile.cutscenePrefixes.some(p => p && low.startsWith(p.toLowerCase()));
   }
 
+  function evictBakedExceptProtected(glwrap) {
+    if (bakedTexCache.size < MAX_BAKED_CACHE) return;
+    const protectedSet = new Set((activeProfile && introCutsceneSheetsMap[activeProfile.id]) || []);
+    for (const [k, v] of bakedTexCache.entries()) {
+      if (bakedTexCache.size < MAX_BAKED_CACHE) break;
+      if (protectedSet.has(k)) continue;
+      if (v?.texture && glwrap && typeof glwrap.deleteTexture === 'function') {
+        try { glwrap.deleteTexture(v.texture); } catch (_) {}
+      }
+      bakedTexCache.delete(k);
+    }
+    if (bakedTexCache.size >= MAX_BAKED_CACHE) {
+      evictOldest(bakedTexCache, MAX_BAKED_CACHE, glwrap);
+    }
+  }
+
   function queueBakedTex(targetRel, glwrap) {
-    if (!targetRel || bakedTexCache.has(targetRel) || typeof Image !== 'function') return bakedTexCache.get(targetRel) || null;
-    evictOldest(bakedTexCache, MAX_BAKED_CACHE, glwrap);
+    if (!targetRel || typeof Image !== 'function') return null;
+    if (bakedTexCache.has(targetRel)) {
+      const existing = bakedTexCache.get(targetRel);
+      bakedTexCache.delete(targetRel);
+      bakedTexCache.set(targetRel, existing);
+      return existing;
+    }
+    evictBakedExceptProtected(glwrap);
     const img = new Image();
     const url = cacheBust(targetRel);
     const rec = { img, source: img, ready: false, texture: null, failed: false, standalone: false, url };

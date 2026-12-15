@@ -222,7 +222,9 @@
           const bits = [];
           if (preset.ultName) bits.push(`ULT: ${preset.ultName}`);
           if (preset.id === 'f2-m1' || preset.id === 'f3-m2') bits.push('Native Gogeta + Vegito Intro');
-          else if (preset.id === 'f45-m1') bits.push('Native SSJ5 Transform Cutscene');
+          else if (preset.id === 'f45-m1' || preset.id === 'f4-m2') bits.push('Native SSJ5 Transform Cutscene');
+          else if (preset.id === 'f1-m1' || preset.id === 'f3-m1' || preset.id === 'f15-m1' || preset.id === 'f35-m1') bits.push('Anime Start Cutscene');
+          else if (preset.id === 'f2-m2' || preset.id === 'f3-m3') bits.push('Split-Hair Start Cutscene');
           else if (customProfile) bits.push('Custom Filter Profile');
           else if (preset.archetype) bits.push(preset.archetype);
           mpUlt.textContent = bits.join(' · ');

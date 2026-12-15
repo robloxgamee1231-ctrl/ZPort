@@ -17,6 +17,11 @@ function makeFakeCanvas(w = 64, h = 64) {
         else if (x < 30) { buf[i] = 40; buf[i + 1] = 160; buf[i + 2] = 238; buf[i + 3] = 255; }
         else if (x < 46) { buf[i] = 230; buf[i + 1] = 112; buf[i + 2] = 24; buf[i + 3] = 255; }
         else { buf[i] = 140; buf[i + 1] = 144; buf[i + 2] = 154; buf[i + 3] = 255; }
+        // Place a clear head-anchored face skin band at y=22..32 inside x=16..29 so
+        // head-only hair remap transforms y=0..21 hair and leaves lower body (y=40..63) UNTOUCHED!
+        if (y >= 22 && y < 32 && x >= 16 && x < 30) {
+          buf[i] = 242; buf[i + 1] = 188; buf[i + 2] = 146; buf[i + 3] = 255;
+        }
       }
     }
   };
@@ -131,10 +136,18 @@ assert.notEqual(battleInst._seen.tex, 'orig-tex');
 assert.equal(battleInst._seen.frame.spritesheeted, false);
 assert.equal(battleInst._seen.frame.sheetTex.right, 1);
 const sheetBuf = createdCanvases[0]._buf;
-const pxAt = x => [sheetBuf[x * 4], sheetBuf[x * 4 + 1], sheetBuf[x * 4 + 2]];
-assert.ok(pxAt(10)[0] > 200 && pxAt(10)[1] > 150 && pxAt(10)[2] < 180);
-assert.notEqual(JSON.stringify(pxAt(22)), JSON.stringify(pxAt(54)));
-assert.notEqual(JSON.stringify(pxAt(38)), JSON.stringify(pxAt(54)));
+const pxAtXY = (x, y) => {
+  const i = (y * 64 + x) * 4;
+  return [sheetBuf[i], sheetBuf[i + 1], sheetBuf[i + 2]];
+};
+// Head hair (y=10, x=22) MUST transform to brighter cyan; lower body/gi/skin/gray/ink (y=50) MUST stay 100% untouched!
+assert.notDeepEqual(pxAtXY(22, 10), [40, 160, 238], 'Head hair must remap!');
+assert.ok(pxAtXY(22, 10)[1] > 180 && pxAtXY(22, 10)[2] > 220, `Head hair should turn bright cyan, got ${pxAtXY(22, 10)}`);
+assert.deepEqual(pxAtXY(2, 50), [12, 12, 16], 'Black ink outline must stay untouched!');
+assert.deepEqual(pxAtXY(10, 50), [242, 188, 146], 'Skin must stay untouched!');
+assert.deepEqual(pxAtXY(22, 50), [40, 160, 238], 'Lower-body blue must stay untouched!');
+assert.deepEqual(pxAtXY(38, 50), [230, 112, 24], 'Lower-body orange must stay untouched!');
+assert.deepEqual(pxAtXY(54, 50), [140, 144, 154], 'Lower-body gray must stay untouched!');
 
 // 2) Player-owned FX transforms brightly; unrelated enemy sheet untouched
 const ownedFx = {

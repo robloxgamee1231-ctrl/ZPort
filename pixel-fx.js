@@ -177,25 +177,74 @@
     const opts = typeof optsOrCutscene === 'object' && optsOrCutscene !== null
       ? optsOrCutscene
       : { isCutscene: !!optsOrCutscene };
-    const isCutscene = !!opts.isCutscene;
     const isPortrait = !!opts.isPortrait;
     const baseHair = opts.baseHair || '';
-    const ol = pal.outline, rim = pal.rim;
-    const keepSkin = pal.keep_skin !== false;
-    const skinTint = Array.isArray(pal.skin_tint) && pal.skin_tint.length >= 4 ? pal.skin_tint : null;
+    const keepSkin = true;
     const luts = getPaletteLuts(pal);
-    const { gi, hair, trim, right, splitR, hairGlow } = luts;
+    const { hair, right, splitR } = luts;
     const len = data.length;
     const rowStride = w * 4;
-    const useSplit = !!(splitR && right && (isPortrait || w <= 128));
-    let splitBaseCx = w * 0.5;
-    if (useSplit && !isPortrait && baseHair && baseHair !== 'bald' && baseHair !== 'horn') {
+    if (!baseHair || baseHair === 'bald' || baseHair === 'horn') return;
+
+    // 1) Find tight opaque pose bounds & upper face (skin) anchor so blue gi, black boots,
+    //    vests, sashes, skin, and outlines on the fighter's BODY are NEVER recolored!
+    let bx0 = w, by0 = h, bx1 = -1, by1 = -1;
+    for (let py = 0; py < h; py++) {
+      const rowOff = py * rowStride;
+      for (let px = 0; px < w; px++) {
+        if (data[rowOff + (px << 2) + 3] >= 16) {
+          if (px < bx0) bx0 = px;
+          if (px > bx1) bx1 = px;
+          if (py < by0) by0 = py;
+          if (py > by1) by1 = py;
+        }
+      }
+    }
+    if (bx1 < bx0 || by1 < by0) return;
+    const bh = by1 - by0 + 1;
+    const skinScanY1 = Math.min(by1 + 1, by0 + Math.max(8, Math.round(bh * (isPortrait ? 0.65 : 0.44))));
+    let faceMinX = w, faceMaxX = -1, faceMinY = h, faceMaxY = -1, skinCount = 0;
+    for (let py = by0; py < skinScanY1; py++) {
+      const rowOff = py * rowStride;
+      let rowSkin = 0;
+      let rowMinX = w, rowMaxX = -1;
+      for (let px = bx0; px <= bx1; px++) {
+        const idx = rowOff + (px << 2);
+        if (data[idx + 3] < 16) continue;
+        if (isSkinRgb(data[idx], data[idx + 1], data[idx + 2])) {
+          rowSkin++;
+          if (px < rowMinX) rowMinX = px;
+          if (px > rowMaxX) rowMaxX = px;
+        }
+      }
+      if (rowSkin >= 2) {
+        skinCount += rowSkin;
+        if (rowMinX < faceMinX) faceMinX = rowMinX;
+        if (rowMaxX > faceMaxX) faceMaxX = rowMaxX;
+        if (py < faceMinY) faceMinY = py;
+        faceMaxY = py;
+      } else if (skinCount >= 8 && py - faceMaxY >= 2) {
+        break; // Stop at chin/neck gap so chest/arms never pull the hair cut downward!
+      }
+    }
+    const hairCutY = isPortrait
+      ? by0 + Math.round(bh * 0.62)
+      : (skinCount >= 8
+          ? Math.min(by0 + Math.round(bh * 0.42), faceMaxY + 1)
+          : by0 + Math.round(bh * 0.30));
+    const faceCx = skinCount >= 8 ? (faceMinX + faceMaxX) * 0.5 : (bx0 + bx1) * 0.5;
+    const faceHalfSpan = skinCount >= 8 ? Math.max(12, Math.round((faceMaxX - faceMinX + 1) * 2.1)) : Math.max(12, Math.round((bx1 - bx0 + 1) * 0.6));
+    const hairX0 = Math.max(bx0, Math.floor(faceCx - faceHalfSpan));
+    const hairX1 = Math.min(bx1, Math.ceil(faceCx + faceHalfSpan));
+
+    const useSplit = !!(splitR && right && (isPortrait || w <= 160));
+    let splitBaseCx = faceCx;
+    if (useSplit) {
       let minHx = w, maxHx = -1;
-      const headH = Math.max(6, (h * 0.62) | 0);
-      for (let py = 0; py < headH; py++) {
-        const yF = py / (h || 1);
+      for (let py = by0; py < Math.min(h, hairCutY); py++) {
+        const yF = (py - by0) / (bh || 1);
         const rowOff = py * rowStride;
-        for (let px = 0; px < w; px++) {
+        for (let px = hairX0; px <= hairX1; px++) {
           const idx = rowOff + (px << 2);
           if (data[idx + 3] < 16) continue;
           const r = data[idx], g = data[idx + 1], b = data[idx + 2];
@@ -204,7 +253,7 @@
           const lum = (r * 77 + g * 150 + b * 29) >> 8;
           if (isInkOutline(r, g, b, lum, mx, mn)) continue;
           if (keepSkin && isSkinRgb(r, g, b)) continue;
-          if (isHairPixel(r, g, b, lum, mx, mn, baseHair, yF, false)) {
+          if (isHairPixel(r, g, b, lum, mx, mn, baseHair, yF, isPortrait)) {
             if (px < minHx) minHx = px;
             if (px > maxHx) maxHx = px;
           }
@@ -212,82 +261,40 @@
       }
       if (maxHx >= minHx) splitBaseCx = (minHx + maxHx) * 0.5;
     }
-    const rimAmt = isCutscene ? 128 : 112;
-    const invRim = 256 - rimAmt;
-    const doRim = (w * h) <= (1024 * 1024);
 
-    for (let i = 0; i < len; i += 4) {
-      const a = data[i + 3];
-      if (a < 16) continue;
-      const r = data[i], g = data[i + 1], b = data[i + 2];
-      const mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
-      const mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
-      const lum = (r * 77 + g * 150 + b * 29) >> 8;
-
-      // 1) Preserve bright sclera / teeth / impact flashes
-      if (lum >= 232 && (mx - mn) <= 30) continue;
-      // 2) Crisp sel-out dark ink outlines
-      if (isInkOutline(r, g, b, lum, mx, mn)) {
-        data[i] = ol[0]; data[i + 1] = ol[1]; data[i + 2] = ol[2];
-        continue;
-      }
-      // 3) Preserve natural warm peach skin (with optional translucent aura blush!)
-      if (keepSkin && isSkinRgb(r, g, b)) {
-        if (skinTint) {
-          const amt = skinTint[3];
-          data[i] = lerpByte(r, skinTint[0], amt);
-          data[i + 1] = lerpByte(g, skinTint[1], amt);
-          data[i + 2] = lerpByte(b, skinTint[2], amt);
-        }
-        continue;
-      }
-
-      const px = i >> 2;
-      const x = px % w;
-      const y = (px / w) | 0;
-      const yFrac = y / (h || 1);
-      let nr, ng, nb;
-      let zoneRim = rim;
-
-      if (isHairPixel(r, g, b, lum, mx, mn, baseHair, yFrac, isPortrait)) {
+    // 2) Modify ONLY hair pixels inside the head box above the jawline/collar!
+    //    Body, gi, vest, sash, boots, gloves, skin, and dark ink outlines stay 100% ORIGINAL!
+    for (let py = by0; py < Math.min(h, hairCutY); py++) {
+      const yFrac = (py - by0) / (bh || 1);
+      const rowOff = py * rowStride;
+      for (let px = hairX0; px <= hairX1; px++) {
+        const i = rowOff + (px << 2);
+        const a = data[i + 3];
+        if (a < 16) continue;
+        const r = data[i], g = data[i + 1], b = data[i + 2];
+        const mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+        const mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+        const lum = (r * 77 + g * 150 + b * 29) >> 8;
+        if (lum >= 232 && (mx - mn) <= 30) continue;
+        if (isInkOutline(r, g, b, lum, mx, mn)) continue;
+        if (keepSkin && isSkinRgb(r, g, b)) continue;
+        if (!isHairPixel(r, g, b, lum, mx, mn, baseHair, yFrac, isPortrait)) continue;
         const hLum = hairLumBoost(lum, baseHair);
-        nr = hair.r[hLum]; ng = hair.g[hLum]; nb = hair.b[hLum];
+        let nr = hair.r[hLum], ng = hair.g[hLum], nb = hair.b[hLum];
         if (useSplit) {
-          const splitCx = splitBaseCx + Math.sin(y * 0.28) * 1.9 - (y - (isPortrait ? 14 : h * 0.22)) * 0.08;
-          const dx = x - splitCx;
+          const splitCx = splitBaseCx + Math.sin(py * 0.28) * 1.9 - (py - (isPortrait ? 14 : by0 + bh * 0.16)) * 0.08;
+          const dx = px - splitCx;
           if (dx >= 1.2) {
             nr = right.r[hLum]; ng = right.g[hLum]; nb = right.b[hLum];
-            zoneRim = splitR.rim || rim;
           } else if (dx > -1.2) {
             const blend = (dx + 1.2) / 2.4;
             nr = lerpByte(nr, right.r[hLum], blend);
             ng = lerpByte(ng, right.g[hLum], blend);
             nb = lerpByte(nb, right.b[hLum], blend);
           }
-        } else {
-          zoneRim = hairGlow;
         }
-      } else if (isTrimPixel(r, g, b, mx, mn, baseHair)) {
-        nr = trim.r[lum]; ng = trim.g[lum]; nb = trim.b[lum];
-      } else {
-        nr = gi.r[lum]; ng = gi.g[lum]; nb = gi.b[lum];
+        data[i] = nr; data[i + 1] = ng; data[i + 2] = nb;
       }
-
-      if (doRim && a >= 180) {
-        const leftEmpty = x === 0 || data[i - 1] < 110;
-        const topEmpty = i < rowStride || data[i - rowStride + 3] < 110;
-        const rightEmpty = x + 1 >= w || data[i + 7] < 110;
-        if (leftEmpty || topEmpty) {
-          nr = (nr * invRim + zoneRim[0] * rimAmt) >> 8;
-          ng = (ng * invRim + zoneRim[1] * rimAmt) >> 8;
-          nb = (nb * invRim + zoneRim[2] * rimAmt) >> 8;
-        } else if (rightEmpty) {
-          nr = (nr * 196 + rim[0] * 60) >> 8;
-          ng = (ng * 196 + rim[1] * 60) >> 8;
-          nb = (nb * 196 + rim[2] * 60) >> 8;
-        }
-      }
-      data[i] = nr; data[i + 1] = ng; data[i + 2] = nb;
     }
   }
 

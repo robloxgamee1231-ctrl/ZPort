@@ -94,6 +94,32 @@ def _patch_english_default(project: list) -> dict:
     return {'patched': False, 'reason': 'SelecionarIdioma-not-found'}
 
 
+def _ensure_intros_enabled(project: list) -> dict:
+    """Ensure VARIAVEIS.Pular_Introducoes defaults to 0 so battle-start intros & custom
+    t267 start cutscenes play automatically instead of being skipped."""
+    sheets = project[6] if len(project) > 6 and isinstance(project[6], list) else []
+    for ev in sheets:
+        if not isinstance(ev, list) or len(ev) < 2:
+            continue
+        def walk(node):
+            if not isinstance(node, list):
+                return None
+            if len(node) >= 4 and node[0] == 1 and node[1] == 'Pular_Introducoes' and isinstance(node[3], (int, float)):
+                old_val = node[3]
+                node[3] = 0
+                return {'found': True, 'old': old_val, 'new': 0, 'patched': old_val != 0}
+            for ch in node:
+                if isinstance(ch, list):
+                    res = walk(ch)
+                    if res is not None:
+                        return res
+            return None
+        res = walk(ev[1])
+        if res is not None:
+            return res
+    return {'found': False, 'patched': False}
+
+
 UNLOCK_GLOBAL_RE = re.compile(r'desbloquead', re.I)
 UNLOCK_SKIP_RE = re.compile(r'(nao|sem_|custo|preco|price|cost|qtd|quant|count|total)', re.I)
 
@@ -662,6 +688,7 @@ def apply_native_mods(root: Path, placed_frames: list[dict] | None = None) -> di
 
     title_info = _patch_project_title(project)
     eng_info = _patch_english_default(project)
+    intros_enabled_info = _ensure_intros_enabled(project)
     od_info = _patch_overdrive_globals(project)
     native_select_extra, hud_faceset_info = _patch_t240_and_t247(types_arr, root, placed_frames)
     sheet_sync_info = _sync_modified_sheet_sizes(types_arr, root)
@@ -710,6 +737,7 @@ def apply_native_mods(root: Path, placed_frames: list[dict] | None = None) -> di
         'english_default': eng_info,
         'overdrive_globals': od_info,
         'intro_timing_preserved': True,
+        'intro_cutscenes_enabled': intros_enabled_info,
         'intro_audit': intro_audit_info,
         'mod_moves_fighters': manifest['fighter_count'],
         'mod_moves_total_anims': manifest['total_anims'],
