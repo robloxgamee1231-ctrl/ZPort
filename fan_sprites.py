@@ -283,13 +283,12 @@ def remap_portrait_pixels(tile: Image.Image, mode_name: str, base_hair: str = 'b
                 eg = tuple(split_r['eye_glow']) if (split_r and split_r.get('eye_glow') and x >= split_cx) else eye_glow
                 op[x, y] = (*_lerp_rgb(eg, (255, 255, 255), 0.16), a)
                 continue
-            # 3) Crisp sel-out dark ink outlines (keeps linework razor-sharp!)
+            # 3) Keep natural dark ink outlines, skin, gi, armor, sash, and boots 100% original!
             if _is_ink_outline(r, g, b, lum_byte, mx, mn):
-                op[x, y] = (*outline, a)
+                op[x, y] = (r, g, b, a)
                 continue
-            # 4) Natural warm peach skin preserved (with optional translucent aura blush for Kaioken/Orange/Gold!)
             if keep_skin and _is_skin_rgb(r, g, b):
-                op[x, y] = (*_apply_skin_tint((r, g, b), skin_tint), a)
+                op[x, y] = (r, g, b, a)
                 continue
 
             if _is_hair_pixel(r, g, b, lum_byte, mx, mn, base_hair, y_frac, is_portrait=True):
@@ -304,15 +303,12 @@ def remap_portrait_pixels(tile: Image.Image, mode_name: str, base_hair: str = 'b
                         rgb = _lerp_rgb(rgb, _sample_ramp(split_r_hair, h_lum), blend)
                 # Specular hair-strand crown highlight along top edge of real hair spikes
                 if y > 0 and sp[x, y - 1][3] < 120:
-                    rgb = _lerp_rgb(rgb, hair_glow, 0.48)
+                    rgb = _lerp_rgb(rgb, hair_glow, 0.44)
                 elif y > 1 and sp[x, y - 2][3] < 100 and h_lum >= 150:
-                    rgb = _lerp_rgb(rgb, (255, 255, 255), 0.25)
-            elif _is_trim_pixel(r, g, b, mx, mn, base_hair, gi_bucket=gi_bucket):
-                rgb = _sample_ramp(trim_stops, lum_byte)
+                    rgb = _lerp_rgb(rgb, (255, 255, 255), 0.22)
+                op[x, y] = (max(0, min(255, rgb[0])), max(0, min(255, rgb[1])), max(0, min(255, rgb[2])), a)
             else:
-                rgb = _sample_ramp(gi_stops, lum_byte)
-
-            op[x, y] = (max(0, min(255, rgb[0])), max(0, min(255, rgb[1])), max(0, min(255, rgb[2])), a)
+                op[x, y] = (r, g, b, a)
     return out
 
 
@@ -374,17 +370,8 @@ def _apply_rim_and_aura(
         ImageChops.lighter(opaque, ring1),
     )
 
-    # Top-left + top edge strong aura rim; right edge softer secondary bounce rim
-    top_left_edge = ImageChops.lighter(
-        ImageChops.subtract(opaque, ImageChops.offset(opaque, 1, 0)),
-        ImageChops.subtract(opaque, ImageChops.offset(opaque, 0, 1)),
-    )
-    right_edge = ImageChops.subtract(opaque, ImageChops.offset(opaque, -1, 0))
-    rgb = Image.merge('RGB', (r, g, b))
-    rgb = Image.composite(Image.blend(rgb, Image.new('RGB', (w, h), c2), 0.28), rgb, right_edge)
-    rgb = Image.composite(Image.blend(rgb, Image.new('RGB', (w, h), hair_glow), 0.44), rgb, top_left_edge)
-    fg = rgb.convert('RGBA')
-    fg.putalpha(alpha)
+    # Keep the fighter's original body pixels 100% crisp & untinted (aura rings stay behind!)
+    fg = portrait.convert('RGBA')
 
     # 2) Rich radial ki power core backdrop + roaring multi-octave sinusoidal flame tongues
     out = Image.new('RGBA', (w, h), (0, 0, 0, 255))
@@ -598,275 +585,417 @@ def remap_sheet_image(
     base_hair: str = 'black',
     frame_rects: list[tuple[int, int, int, int]] | None = None,
 ) -> Image.Image:
-    """Directly bake 5-zone Hair / Dominant Gi / Secondary Trim / Skin (or Tint) / Sel-Out ink +
-    optional wavy split-hair fusion coloring (GOGITO cyan+gold) + crisp 2-layer inner aura rim glow
-    into a full Construct 2 fighter spritesheet (identical dimensions, preserving 100% of original
-    UVs, hitboxes & linework, zero cross-frame bleeding)."""
+    """Head-anchored hair + eye-iris modder for Construct 2 fighter spritesheets.
+    Preserves 100% of original BODY pixels (skin, gi, vest, armor, sash, pants, boots, gloves,
+    and original dark ink outlines — ZERO body recoloring, ZERO rim glow wash!).
+    For every frame rect, locates the tight pose bbox + uppermost face (skin) cluster so matching
+    blue gis (Vegito Blue) or dark boots/belts (Goku GT) are NEVER mistaken for hair."""
     pal = PALETTE_MODES[mode_name]
-    gi_stops = pal.get('gi') or [pal['dark'], pal['mid'], pal['lit']]
     hair_stops = pal.get('hair') or [pal['dark'], pal['lit'], pal.get('rim', pal['lit'])]
-    trim_stops = pal.get('trim_ramp') or [pal['dark'], pal['trim'], pal['lit']]
-    outline = pal['outline']
-    rim = pal['rim']
-    hair_glow = pal.get('hair_glow') or rim
-    keep_skin = bool(pal.get('keep_skin', True))
-    skin_tint = pal.get('skin_tint')
+    eye_glow = tuple(pal.get('eye_glow') or pal['rim'])
     split_r = pal.get('split_right')
     split_r_hair = (split_r.get('hair') if isinstance(split_r, dict) else None) or (
         [pal['dark'], split_r['mid'], split_r['lit']] if split_r else None
     )
-    split_r_rim = (split_r.get('rim') if isinstance(split_r, dict) else None) or rim
+    split_r_eye = tuple(split_r['eye_glow']) if (isinstance(split_r, dict) and split_r.get('eye_glow')) else eye_glow
 
     rgba = sheet.convert('RGBA')
+    if not base_hair or base_hair in ('bald', 'horn'):
+        return rgba
+
+    W_sh, H_sh = rgba.size
+    use_rects = list(frame_rects) if frame_rects else [(0, 0, W_sh, H_sh)]
     try:
         import numpy as np
     except ImportError:
-        w, h = rgba.size
-        out = Image.new('RGBA', (w, h), (0, 0, 0, 0))
+        out = rgba.copy()
         sp = rgba.load()
         op = out.load()
-        gi_bucket = _detect_gi_bucket_portrait(sp, w, h, base_hair, keep_skin)
-        # Precompute frame rect lookup for split-hair fusion palettes (e.g. GOGITO cyan+gold)
-        use_rects = list(frame_rects) if (split_r_hair and frame_rects) else ([(0, 0, w, h)] if split_r_hair else [])
-        rect_cx: dict[tuple[int, int, int, int], float] = {}
-        for rect in use_rects:
-            fx, fy, fw, fh = rect
-            if fw <= 0 or fh <= 0:
-                continue
+        for fx, fy, fw, fh in use_rects:
             x0, y0 = max(0, int(fx)), max(0, int(fy))
-            x1, y1 = min(w, int(fx + fw)), min(h, int(fy + fh))
-            head_y1 = min(y1, y0 + max(6, int((y1 - y0) * 0.62)))
-            xs = []
-            for yy in range(y0, head_y1):
+            x1, y1 = min(W_sh, int(fx + fw)), min(H_sh, int(fy + fh))
+            if x1 - x0 < 8 or y1 - y0 < 8:
+                continue
+            bx0, by0, bx1, by1 = x1, y1, -1, -1
+            for yy in range(y0, y1):
                 for xx in range(x0, x1):
+                    if sp[xx, yy][3] >= 16:
+                        if xx < bx0: bx0 = xx
+                        if xx > bx1: bx1 = xx
+                        if yy < by0: by0 = yy
+                        if yy > by1: by1 = yy
+            if bx1 < bx0 or by1 < by0:
+                continue
+            bh = by1 - by0 + 1
+            scan_y1 = min(by1 + 1, by0 + max(8, int(round(bh * 0.44))))
+            fminx, fmaxx, fmaxy, scnt = bx1, -1, -1, 0
+            for yy in range(by0, scan_y1):
+                rskin, rminx, rmaxx = 0, bx1, -1
+                for xx in range(bx0, bx1 + 1):
                     rr, gg, bb, aa = sp[xx, yy]
-                    if aa < 16:
-                        continue
+                    if aa >= 16 and _is_skin_rgb(rr, gg, bb):
+                        rskin += 1
+                        if xx < rminx: rminx = xx
+                        if xx > rmaxx: rmaxx = xx
+                if rskin >= 2:
+                    scnt += rskin
+                    if rminx < fminx: fminx = rminx
+                    if rmaxx > fmaxx: fmaxx = rmaxx
+                    fmaxy = yy
+                elif scnt >= 8 and yy - fmaxy >= 2:
+                    break
+            cut_y = min(by0 + int(round(bh * 0.42)), fmaxy + 1) if scnt >= 8 else (by0 + int(round(bh * 0.30)))
+            fcx = (fminx + fmaxx) * 0.5 if scnt >= 8 else (bx0 + bx1) * 0.5
+            hspan = max(12, int(round((fmaxx - fminx + 1) * 2.1))) if scnt >= 8 else max(12, int(round((bx1 - bx0 + 1) * 0.6)))
+            hx0, hx1 = max(bx0, int(fcx - hspan)), min(bx1, int(fcx + hspan))
+            hxs = []
+            if split_r_hair:
+                for yy in range(by0, min(y1, cut_y)):
+                    yf = (yy - by0) / max(1, bh)
+                    for xx in range(hx0, hx1 + 1):
+                        rr, gg, bb, aa = sp[xx, yy]
+                        if aa < 16: continue
+                        mx0, mn0 = max(rr, gg, bb), min(rr, gg, bb)
+                        lum0 = (rr * 77 + gg * 150 + bb * 29) >> 8
+                        if (lum0 >= 232 and (mx0 - mn0) <= 30) or _is_ink_outline(rr, gg, bb, lum0, mx0, mn0) or _is_skin_rgb(rr, gg, bb):
+                            continue
+                        if _is_hair_pixel(rr, gg, bb, lum0, mx0, mn0, base_hair, yf, False):
+                            hxs.append(xx)
+            split_mid = (sorted(hxs)[len(hxs) // 2] if len(hxs) >= 4 else fcx)
+            for yy in range(by0, min(y1, cut_y)):
+                yf = (yy - by0) / max(1, bh)
+                for xx in range(hx0, hx1 + 1):
+                    rr, gg, bb, aa = sp[xx, yy]
+                    if aa < 16: continue
                     mx0, mn0 = max(rr, gg, bb), min(rr, gg, bb)
                     lum0 = (rr * 77 + gg * 150 + bb * 29) >> 8
-                    if (lum0 >= 232 and (mx0 - mn0) <= 30) or _is_ink_outline(rr, gg, bb, lum0, mx0, mn0):
+                    if (lum0 >= 232 and (mx0 - mn0) <= 30) or _is_ink_outline(rr, gg, bb, lum0, mx0, mn0) or _is_skin_rgb(rr, gg, bb):
                         continue
-                    if keep_skin and _is_skin_rgb(rr, gg, bb):
+                    if not _is_hair_pixel(rr, gg, bb, lum0, mx0, mn0, base_hair, yf, False):
                         continue
-                    if _is_hair_pixel(rr, gg, bb, lum0, mx0, mn0, base_hair, (yy - y0) / max(1, y1 - y0), False):
-                        xs.append(xx)
-            rect_cx[rect] = (sorted(xs)[len(xs) // 2] if len(xs) >= 4 else (x0 + x1) * 0.5)
-
-        def _find_split_cx(px: int, py: int) -> float | None:
-            for rect in use_rects:
-                fx, fy, fw, fh = rect
-                if fx <= px < fx + fw and fy <= py < fy + fh:
-                    return rect_cx[rect] + math.sin((py - fy) * 0.25) * 1.6 - ((py - fy) - fh * 0.22) * 0.06
-            return None
-
-        for y in range(h):
-            for x in range(w):
-                r, g, b, a = sp[x, y]
-                if a < 16:
-                    continue
-                mx = max(r, g, b)
-                mn = min(r, g, b)
-                lum = (r * 77 + g * 150 + b * 29) >> 8
-                if lum >= 232 and (mx - mn) <= 30:
-                    op[x, y] = (r, g, b, a)
-                elif _is_ink_outline(r, g, b, lum, mx, mn):
-                    op[x, y] = (*outline, a)
-                elif keep_skin and _is_skin_rgb(r, g, b):
-                    op[x, y] = (*_apply_skin_tint((r, g, b), skin_tint), a)
-                elif _is_hair_pixel(r, g, b, lum, mx, mn, base_hair, 0.25):
-                    h_lum = _hair_luminance_boost(lum, base_hair)
+                    h_lum = _hair_luminance_boost(lum0, base_hair)
                     rgb = _sample_ramp(hair_stops, h_lum)
                     if split_r_hair:
-                        scx = _find_split_cx(x, y)
-                        if scx is not None:
-                            dx = x - scx
-                            if dx >= 1.1:
-                                rgb = _sample_ramp(split_r_hair, h_lum)
-                            elif dx > -1.1:
-                                rgb = _lerp_rgb(rgb, _sample_ramp(split_r_hair, h_lum), (dx + 1.1) / 2.2)
-                    op[x, y] = (*rgb, a)
-                elif _is_trim_pixel(r, g, b, mx, mn, base_hair, gi_bucket=gi_bucket):
-                    op[x, y] = (*_sample_ramp(trim_stops, lum), a)
-                else:
-                    op[x, y] = (*_sample_ramp(gi_stops, lum), a)
+                        scx = split_mid + math.sin((yy - by0) * 0.25) * 1.6 - ((yy - by0) - bh * 0.16) * 0.06
+                        dx = xx - scx
+                        if dx >= 1.1:
+                            rgb = _sample_ramp(split_r_hair, h_lum)
+                        elif dx > -1.1:
+                            rgb = _lerp_rgb(rgb, _sample_ramp(split_r_hair, h_lum), (dx + 1.1) / 2.2)
+                    op[xx, yy] = (*rgb, aa)
         return out
 
     arr = np.array(rgba, dtype=np.uint8, copy=True)
-    r = arr[..., 0].astype(np.int16)
-    g = arr[..., 1].astype(np.int16)
-    b = arr[..., 2].astype(np.int16)
-    a = arr[..., 3]
-    vis = a >= 16
-    mx = np.maximum(np.maximum(r, g), b)
-    mn = np.minimum(np.minimum(r, g), b)
-    lum = ((r * 77 + g * 150 + b * 29) >> 8).astype(np.uint8)
-    sat = np.where(mx > 0, (mx - mn) / np.maximum(1, mx), 0.0)
+    out = arr.copy()
+    hair_lut = _build_ramp_lut_np(np, hair_stops)
+    right_lut = _build_ramp_lut_np(np, split_r_hair) if split_r_hair is not None else None
+    done_mask = np.zeros((H_sh, W_sh), dtype=bool)
 
-    is_eye = vis & (lum >= 232) & ((mx - mn) <= 30)
-    is_ol = vis & (~is_eye) & ((lum <= 24) | ((mx <= 34) & ((mx - mn) <= 12)))
-    if keep_skin:
+    for fx, fy, fw, fh in use_rects:
+        if fw < 8 or fh < 8:
+            continue
+        x0, y0 = max(0, int(fx)), max(0, int(fy))
+        x1, y1 = min(W_sh, int(fx + fw)), min(H_sh, int(fy + fh))
+        if x1 - x0 < 8 or y1 - y0 < 8:
+            continue
+        sub_a = arr[y0:y1, x0:x1, 3]
+        ys, xs = np.nonzero(sub_a >= 16)
+        if xs.size == 0:
+            continue
+        bx0, bx1 = x0 + int(xs.min()), x0 + int(xs.max())
+        by0, by1 = y0 + int(ys.min()), y0 + int(ys.max())
+        bh = by1 - by0 + 1
+        bw = bx1 - bx0 + 1
+        if bh < 8 or bw < 8:
+            continue
+
+        # Locate uppermost face skin cluster so hair cutoff stops cleanly at chin/jawline!
+        scan_y1 = min(by1 + 1, by0 + max(8, int(round(bh * 0.44))))
+        sub_rgb = arr[by0:scan_y1, bx0:bx1 + 1]
+        sr = sub_rgb[..., 0].astype(np.int16)
+        sg = sub_rgb[..., 1].astype(np.int16)
+        sb = sub_rgb[..., 2].astype(np.int16)
+        sa = sub_rgb[..., 3]
+        sk_mask = (
+            (sa >= 16) & (sb >= 58) & (sg >= 68) & (sr > sg) & (sg > sb)
+            & (sr >= 100) & ((sr - sb) >= 24) & ((sr - sb) <= 128)
+            & ((sr - sg) >= 8) & ((sr - sg) <= 92) & ((sg - sb) <= 78)
+        )
+        row_counts = np.count_nonzero(sk_mask, axis=1)
+        fminx, fmaxx, fminy, fmaxy, scnt = bx1, -1, by1, -1, 0
+        for ry in range(row_counts.size):
+            if row_counts[ry] >= 2:
+                rxs = np.nonzero(sk_mask[ry])[0]
+                lx0 = bx0 + int(rxs[0])
+                lx1 = bx0 + int(rxs[-1])
+                if lx0 < fminx: fminx = lx0
+                if lx1 > fmaxx: fmaxx = lx1
+                abs_y = by0 + ry
+                if abs_y < fminy: fminy = abs_y
+                fmaxy = abs_y
+                scnt += int(row_counts[ry])
+            elif scnt >= 8 and (by0 + ry) - fmaxy >= 2:
+                break
+
+        if scnt >= 8:
+            cut_y = min(by0 + int(round(bh * 0.42)), fmaxy + 1)
+            fcx = (fminx + fmaxx) * 0.5
+            hspan = max(12, int(round((fmaxx - fminx + 1) * 2.1)))
+        else:
+            cut_y = by0 + int(round(bh * 0.30))
+            fcx = (bx0 + bx1) * 0.5
+            hspan = max(12, int(round(bw * 0.60)))
+        hx0 = max(bx0, int(fcx - hspan))
+        hx1 = min(bx1, int(fcx + hspan))
+        cy_end = min(y1, max(by0 + 1, cut_y))
+
+        head = arr[by0:cy_end, hx0:hx1 + 1]
+        r = head[..., 0].astype(np.int16)
+        g = head[..., 1].astype(np.int16)
+        b = head[..., 2].astype(np.int16)
+        a = head[..., 3]
+        vis = (a >= 16) & (~done_mask[by0:cy_end, hx0:hx1 + 1])
+        mx = np.maximum(np.maximum(r, g), b)
+        mn = np.minimum(np.minimum(r, g), b)
+        lum = ((r * 77 + g * 150 + b * 29) >> 8).astype(np.uint8)
+        sat = np.where(mx > 0, (mx - mn) / np.maximum(1, mx), 0.0)
+        is_eye_white = vis & (lum >= 232) & ((mx - mn) <= 30)
+        is_ol = vis & (~is_eye_white) & ((lum <= 24) | ((mx <= 34) & ((mx - mn) <= 12)))
         is_skin = (
-            vis & (~is_ol) & (~is_eye)
+            vis & (~is_ol) & (~is_eye_white)
             & (b >= 58) & (g >= 68) & (r > g) & (g > b)
             & (mx >= 100) & ((mx - mn) >= 20)
             & ((r - b) >= 24) & ((r - b) <= 128)
             & ((r - g) >= 8) & ((r - g) <= 92)
             & ((g - b) <= 78)
         )
-    else:
-        is_skin = np.zeros_like(vis)
-
-    remap_mask = vis & (~is_ol) & (~is_eye) & (~is_skin)
-
-    # Tighter 4-zone Hair mask matching pixel-fx.js
-    if not base_hair or base_hair in ('bald', 'horn'):
-        is_hair = np.zeros_like(vis)
-    elif base_hair == 'gold':
-        is_hair = remap_mask & (r >= 130) & (g >= 100) & (b <= g * 0.80) & ((r - b) >= 38) & (sat >= 0.30)
-    elif base_hair == 'blue':
-        is_hair = remap_mask & (b >= 105) & (b >= r + 18) & (g >= r + 6) & (sat >= 0.26)
-    elif base_hair == 'pink':
-        is_hair = remap_mask & (r >= 118) & (b >= 84) & (g <= np.minimum(r, b) * 0.88) & (sat >= 0.24)
-    elif base_hair == 'green':
-        is_hair = remap_mask & (g >= 104) & (g >= r + 10) & (g >= b + 12) & (sat >= 0.26)
-    elif base_hair == 'purple':
-        is_hair = remap_mask & (r >= 68) & (b >= 95) & (g <= np.minimum(r, b) * 0.84) & (sat >= 0.26)
-    elif base_hair == 'red':
-        is_hair = remap_mask & (r >= 118) & ((r - g) >= 35) & ((r - b) >= 32) & (sat >= 0.30)
-    elif base_hair in ('silver', 'white'):
-        is_hair = remap_mask & (sat <= 0.26) & (lum >= 108) & (lum < 232)
-    elif base_hair == 'black':
-        is_hair = remap_mask & (lum > 22) & (lum <= 84) & (sat <= 0.36) & (r <= g + 16)
-    else:
-        is_hair = np.zeros_like(vis)
-
-    # Smart body-dominant hue detection so outer gi and secondary sash/undershirt NEVER collapse!
-    body_chrom = remap_mask & (~is_hair) & (sat >= 0.30) & (mx >= 45)
-    b_warm = body_chrom & ((r - b) > 36) & (r >= g - 12) & (r > 86)
-    b_cool = body_chrom & ((b - r) >= 20) & (b > 48) & (g <= b + 18)
-    b_mag = body_chrom & (~b_warm) & (~b_cool) & (r > 96) & (b > 86) & (g < np.minimum(r, b) * 0.85)
-    b_grn = body_chrom & (~b_warm) & (~b_cool) & (~b_mag) & (g > r + 18) & (g > b + 12) & (g > 84)
-    bucket_counts = {
-        'warm': int(np.count_nonzero(b_warm)),
-        'cool': int(np.count_nonzero(b_cool)),
-        'magenta': int(np.count_nonzero(b_mag)),
-        'green': int(np.count_nonzero(b_grn)),
-    }
-    best_bucket, best_cnt = max(bucket_counts.items(), key=lambda kv: kv[1])
-    total_cnt = sum(bucket_counts.values())
-    if best_cnt >= 24 and total_cnt >= 48:
-        bucket_masks = {'warm': b_warm, 'cool': b_cool, 'magenta': b_mag, 'green': b_grn}
-        is_trim = (b_warm | b_cool | b_mag | b_grn) & (~bucket_masks[best_bucket]) & (sat >= 0.34)
-    else:
-        trim_base = remap_mask & (~is_hair) & (sat >= 0.36)
-        is_trim = np.zeros_like(vis)
-        if base_hair not in ('gold', 'red'):
-            is_trim |= trim_base & ((r - b) > 38) & (r > 90)
-        if base_hair != 'blue':
-            is_trim |= trim_base & ((b - r) > 42) & (b > 95)
-        if base_hair not in ('pink', 'purple'):
-            is_trim |= trim_base & (r > 110) & (b > 90) & (g < 85)
-
-    is_gi = remap_mask & (~is_hair) & (~is_trim)
-
-    gi_lut = _build_ramp_lut_np(np, gi_stops)
-    hair_lut = _build_ramp_lut_np(np, hair_stops)
-    trim_lut = _build_ramp_lut_np(np, trim_stops)
-
-    out = arr.copy()
-    if skin_tint and len(skin_tint) >= 4 and np.any(is_skin):
-        amt = float(skin_tint[3])
-        tc = np.array(skin_tint[:3], dtype=np.float32)
-        sr = out[is_skin, :3].astype(np.float32)
-        out[is_skin, :3] = np.clip(np.rint(sr * (1.0 - amt) + tc * amt), 0, 255).astype(np.uint8)
-    if np.any(is_ol):
-        out[is_ol, :3] = np.array(outline, dtype=np.uint8)
-    if np.any(is_gi):
-        out[is_gi, :3] = gi_lut[lum[is_gi]]
-    if np.any(is_trim):
-        out[is_trim, :3] = trim_lut[lum[is_trim]]
-    hair_right_mask = np.zeros_like(vis)
-    if np.any(is_hair):
-        if base_hair == 'black':
-            h_lum_full = np.minimum(255, np.rint(lum.astype(np.float32) * 2.15 + 62)).astype(np.uint8)
+        cand = vis & (~is_ol) & (~is_eye_white) & (~is_skin)
+        if base_hair == 'gold':
+            is_hair = cand & (r >= 130) & (g >= 100) & (b <= g * 0.80) & ((r - b) >= 38) & (sat >= 0.30)
+        elif base_hair == 'blue':
+            is_hair = cand & (b >= 105) & (b >= r + 18) & (g >= r + 6) & (sat >= 0.26)
+        elif base_hair == 'pink':
+            is_hair = cand & (r >= 118) & (b >= 84) & (g <= np.minimum(r, b) * 0.88) & (sat >= 0.24)
+        elif base_hair == 'green':
+            is_hair = cand & (g >= 104) & (g >= r + 10) & (g >= b + 12) & (sat >= 0.26)
+        elif base_hair == 'purple':
+            is_hair = cand & (r >= 68) & (b >= 95) & (g <= np.minimum(r, b) * 0.84) & (sat >= 0.26)
+        elif base_hair == 'red':
+            is_hair = cand & (r >= 118) & ((r - g) >= 35) & ((r - b) >= 32) & (sat >= 0.30)
         elif base_hair in ('silver', 'white'):
-            h_lum_full = np.clip(np.rint((lum.astype(np.float32) - 90) * 1.45 + 75), 0, 255).astype(np.uint8)
+            is_hair = cand & (sat <= 0.26) & (lum >= 108) & (lum < 232)
+        elif base_hair == 'black':
+            is_hair = cand & (lum > 22) & (lum <= 84) & (sat <= 0.36) & (r <= g + 16)
         else:
-            h_lum_full = np.minimum(255, np.rint(lum.astype(np.float32) * 1.12 + 12)).astype(np.uint8)
-        out[is_hair, :3] = hair_lut[h_lum_full[is_hair]]
+            is_hair = np.zeros_like(vis)
 
-        # Bake wavy half-cyan / half-gold split hair onto every individual animation frame!
-        if split_r_hair is not None:
-            right_lut = _build_ramp_lut_np(np, split_r_hair)
-            H_sh, W_sh = a.shape
-            use_rects = list(frame_rects) if frame_rects else [(0, 0, W_sh, H_sh)]
-            split_done = np.zeros_like(vis)
-            for fx, fy, fw, fh in use_rects:
-                if fw <= 0 or fh <= 0 or fw > 640 or fh > 640:
-                    continue
-                x0 = max(0, int(fx))
-                y0 = max(0, int(fy))
-                x1 = min(W_sh, int(fx + fw))
-                y1 = min(H_sh, int(fy + fh))
-                if x1 - x0 < 8 or y1 - y0 < 8:
-                    continue
-                sub_hair = is_hair[y0:y1, x0:x1] & (~split_done[y0:y1, x0:x1])
-                if not np.any(sub_hair):
-                    continue
-                # Find hair horizontal centroid in the upper body/head band so off-center stances split cleanly!
-                head_h = max(6, int((y1 - y0) * 0.62))
-                head_hair = sub_hair[:head_h, :]
-                _, h_xs = np.nonzero(head_hair) if np.any(head_hair) else np.nonzero(sub_hair)
-                cx_local = float(np.median(h_xs)) if h_xs.size >= 4 else (x1 - x0) * 0.5
-                yy, xx = np.nonzero(sub_hair)
-                split_line = cx_local + np.sin(yy * 0.25) * 1.6 - (yy - (y1 - y0) * 0.22) * 0.06
+        if np.any(is_hair):
+            if base_hair == 'black':
+                h_lum = np.minimum(255, np.rint(lum.astype(np.float32) * 2.15 + 62)).astype(np.uint8)
+            elif base_hair in ('silver', 'white'):
+                h_lum = np.clip(np.rint((lum.astype(np.float32) - 90) * 1.45 + 75), 0, 255).astype(np.uint8)
+            else:
+                h_lum = np.minimum(255, np.rint(lum.astype(np.float32) * 1.12 + 12)).astype(np.uint8)
+            head_out = out[by0:cy_end, hx0:hx1 + 1]
+            head_out[is_hair, :3] = hair_lut[h_lum[is_hair]]
+            if right_lut is not None:
+                yy, xx = np.nonzero(is_hair)
+                cx_local = float(np.median(xx)) if xx.size >= 4 else (hx1 - hx0) * 0.5
+                split_line = cx_local + np.sin(yy * 0.25) * 1.6 - (yy - bh * 0.16) * 0.06
                 dx = xx - split_line
                 right_sel = dx >= 1.1
                 blend_sel = (dx > -1.1) & (dx < 1.1)
                 if np.any(right_sel):
-                    ry = y0 + yy[right_sel]
-                    rx = x0 + xx[right_sel]
-                    out[ry, rx, :3] = right_lut[h_lum_full[ry, rx]]
-                    hair_right_mask[ry, rx] = True
+                    ry, rx = yy[right_sel], xx[right_sel]
+                    head_out[ry, rx, :3] = right_lut[h_lum[ry, rx]]
                 if np.any(blend_sel):
-                    by = y0 + yy[blend_sel]
-                    bx = x0 + xx[blend_sel]
+                    by_i, bx_i = yy[blend_sel], xx[blend_sel]
                     t = ((dx[blend_sel] + 1.1) / 2.2)[:, None]
-                    left_rgb = out[by, bx, :3].astype(np.float32)
-                    right_rgb = right_lut[h_lum_full[by, bx]].astype(np.float32)
-                    out[by, bx, :3] = np.clip(np.rint(left_rgb * (1.0 - t) + right_rgb * t), 0, 255).astype(np.uint8)
-                split_done[y0:y1, x0:x1] |= sub_hair
+                    lrgb = head_out[by_i, bx_i, :3].astype(np.float32)
+                    rrgb = right_lut[h_lum[by_i, bx_i]].astype(np.float32)
+                    head_out[by_i, bx_i, :3] = np.clip(np.rint(lrgb * (1.0 - t) + rrgb * t), 0, 255).astype(np.uint8)
+            done_mask[by0:cy_end, hx0:hx1 + 1] |= is_hair
 
-    # Crisp 2-layer inner aura rim light + top hair specular sheen (stays 100% inside alpha bounds!)
-    opaque = a >= 180
-    edge_tl = np.zeros_like(opaque)
-    edge_tl[:, 1:] |= opaque[:, 1:] & (a[:, :-1] < 110)
-    edge_tl[1:, :] |= opaque[1:, :] & (a[:-1, :] < 110)
-    edge_r = np.zeros_like(opaque)
-    edge_r[:, :-1] |= opaque[:, :-1] & (a[:, 1:] < 110)
-    rim_gi = edge_tl & (is_gi | is_trim)
-    rim_hair_l = edge_tl & is_hair & (~hair_right_mask)
-    rim_hair_r = (edge_tl | edge_r) & hair_right_mask
-    rim_back = edge_r & (~edge_tl) & (is_gi | is_trim | (is_hair & (~hair_right_mask)))
-    if np.any(rim_gi):
-        rc = np.array(rim, dtype=np.int16)
-        out[rim_gi, :3] = ((out[rim_gi, :3].astype(np.int16) * 144 + rc * 112) >> 8).astype(np.uint8)
-    if np.any(rim_hair_l):
-        hc = np.array(hair_glow, dtype=np.int16)
-        out[rim_hair_l, :3] = ((out[rim_hair_l, :3].astype(np.int16) * 124 + hc * 132) >> 8).astype(np.uint8)
-    if np.any(rim_hair_r):
-        rc_r = np.array(split_r_rim, dtype=np.int16)
-        out[rim_hair_r, :3] = ((out[rim_hair_r, :3].astype(np.int16) * 128 + rc_r * 128) >> 8).astype(np.uint8)
-    if np.any(rim_back):
-        rc = np.array(rim, dtype=np.int16)
-        out[rim_back, :3] = ((out[rim_back, :3].astype(np.int16) * 196 + rc * 60) >> 8).astype(np.uint8)
+        # Recolor eye irises strictly inside the face aperture (adjacent to >=2 sclera pixels, never eyeliner!)
+        if scnt >= 8 and fmaxy > fminy:
+            eye_y0 = max(by0, fminy)
+            eye_y1 = min(y1, fmaxy + 1)
+            eye_x0 = max(x0, fminx)
+            eye_x1 = min(x1, fmaxx + 1)
+            if eye_y1 - eye_y0 >= 3 and eye_x1 - eye_x0 >= 3:
+                eh, ew = eye_y1 - eye_y0, eye_x1 - eye_x0
+                e_sub = arr[eye_y0:eye_y1, eye_x0:eye_x1]
+                er, eg_c, eb, ea = e_sub[..., 0].astype(np.int16), e_sub[..., 1].astype(np.int16), e_sub[..., 2].astype(np.int16), e_sub[..., 3]
+                emx = np.maximum(np.maximum(er, eg_c), eb)
+                emn = np.minimum(np.minimum(er, eg_c), eb)
+                elum = (er * 77 + eg_c * 150 + eb * 29) >> 8
+                scl = (ea >= 16) & (elum >= 224) & ((emx - emn) <= 34)
+                if int(np.count_nonzero(scl)) >= 2:
+                    sk_e = (
+                        (ea >= 16) & (eb >= 58) & (eg_c >= 68) & (er > eg_c) & (eg_c > eb)
+                        & (emx >= 100) & ((emx - emn) >= 20)
+                    )
+                    scl_pad = np.pad(scl, 1, mode='constant', constant_values=False)
+                    scl_nbr = (
+                        scl_pad[:-2, :-2].astype(np.uint8) + scl_pad[:-2, 1:-1].astype(np.uint8) + scl_pad[:-2, 2:].astype(np.uint8)
+                        + scl_pad[1:-1, :-2].astype(np.uint8) + scl_pad[1:-1, 2:].astype(np.uint8)
+                        + scl_pad[2:, :-2].astype(np.uint8) + scl_pad[2:, 1:-1].astype(np.uint8) + scl_pad[2:, 2:].astype(np.uint8)
+                    )
+                    sk_pad = np.pad(sk_e, ((0, 0), (1, 1)), mode='constant', constant_values=False)
+                    skin_lr = sk_pad[:, :-2] | sk_pad[:, 2:]
+                    iris = (ea >= 16) & (elum <= 125) & (scl_nbr >= 2) & (~skin_lr)
+                    if np.any(iris):
+                        ey_i, ex_i = np.nonzero(iris)
+                        e_out = out[eye_y0:eye_y1, eye_x0:eye_x1]
+                        e_mid = (fminx + fmaxx) * 0.5 - eye_x0
+                        col_l = np.array(_lerp_rgb(eye_glow, (255, 255, 255), 0.16), dtype=np.uint8)
+                        col_r = np.array(_lerp_rgb(split_r_eye, (255, 255, 255), 0.16), dtype=np.uint8)
+                        right_iris = ex_i >= e_mid
+                        e_out[ey_i[~right_iris], ex_i[~right_iris], :3] = col_l
+                        e_out[ey_i[right_iris], ex_i[right_iris], :3] = col_r
 
     return Image.fromarray(out, mode='RGBA')
 
 
 MAX_ALT_SHEETS_MB = 320.0
 MAX_CUTSCENE_BAKE_MB = 140.0
-SPOTLIGHT_CUTSCENE_FORMS = ('f2-m1', 'f3-m2', 'f45-m1', 'f2-m2', 'f3-m1', 'f3-m3', 'f1-m1', 'f15-m1', 'f35-m1')
+SPOTLIGHT_CUTSCENE_FORMS = ('f2-m1', 'f3-m2', 'f45-m1', 'f1-m1', 'f2-m2', 'f3-m1', 'f3-m3', 'f4-m2', 'f15-m1', 'f35-m1')
+
+
+def _load_custom_portrait(fid: int, form_idx: int) -> Image.Image | None:
+    p = Path(__file__).resolve().parent / 'assets' / 'mod-art' / 'portraits' / f'{fid}-{form_idx}.png'
+    if not p.is_file():
+        return None
+    try:
+        with Image.open(p) as im:
+            return im.convert('RGBA')
+    except Exception:
+        return None
+
+
+def _draw_anime_speedlines(canvas: Image.Image, c1: tuple[int, int, int], c2: tuple[int, int, int], progress: float, radial: bool = False) -> None:
+    w, h = canvas.size
+    d = ImageDraw.Draw(canvas, 'RGBA')
+    cx, cy = w * 0.5, h * 0.5
+    if radial:
+        n = 18
+        for i in range(n):
+            ang = (i / n) * math.pi * 2.0 + progress * 0.9
+            r0 = min(w, h) * (0.30 + (i % 3) * 0.08)
+            r1 = max(w, h) * 0.95
+            col = (*c1, 130) if i % 2 == 0 else (*c2, 115)
+            d.line(
+                (cx + math.cos(ang) * r0, cy + math.sin(ang) * r0, cx + math.cos(ang) * r1, cy + math.sin(ang) * r1),
+                fill=col,
+                width=max(1, h // 48),
+            )
+    else:
+        step = max(3, h // 8)
+        for y in range(0, h, step):
+            shift = int(round((y * 5 + progress * 36) % max(4, w // 3)))
+            d.line((0, y, w * 0.44, y + (shift % 3) - 1), fill=(*c1, 90), width=1)
+            d.line((w * 0.56, y, w, y - (shift % 3) + 1), fill=(*c2, 90), width=1)
+
+
+def _draw_ground_debris(canvas: Image.Image, gy: int, c_glow: tuple[int, int, int], progress: float) -> None:
+    w, h = canvas.size
+    d = ImageDraw.Draw(canvas, 'RGBA')
+    cx = w * 0.5
+    d.ellipse((cx - w * 0.44, gy - 3, cx + w * 0.44, gy + 5), outline=(*c_glow, 210), width=max(1, h // 64))
+    for i in range(7):
+        ang = -0.35 - (i / 6.0) * 2.45
+        dist = min(w, h) * (0.24 + (i % 3) * 0.14 + progress * 0.18)
+        rx = cx + math.cos(ang) * dist * 1.15
+        ry = gy - abs(math.sin(ang)) * dist * 0.55
+        sz = max(2, min(6, w // 34))
+        d.polygon(
+            [(rx - sz, ry + sz * 0.6), (rx, ry - sz * 0.8), (rx + sz * 1.1, ry + sz * 0.4)],
+            fill=(42, 46, 62, 235),
+            outline=(*c_glow, 180),
+        )
+
+
+def _draw_ssj5_mane_behind(canvas: Image.Image, cx: float, head_y: float, scale: float, progress: float) -> None:
+    """Pixel-art long flowing silver SSJ5 mane arching out past the shoulders with dark sel-out ink."""
+    d = ImageDraw.Draw(canvas, 'RGBA')
+    sway = math.sin(progress * math.pi * 4.0) * 2.5 * scale
+    spikes = [
+        # (dx_tip, dy_tip, width) — left & right roaring wild SSJ5 mane spikes
+        (-28, 12, 10), (-34, 28, 11), (-29, 44, 10), (-20, 56, 9),
+        (28, 12, 10), (34, 28, 11), (29, 44, 10), (20, 56, 9),
+        (-16, -12, 9), (0, -16, 10), (16, -12, 9),
+    ]
+    for dx, dy, width in spikes:
+        tx = cx + dx * scale + (sway if dy > 0 else -sway * 0.5)
+        ty = head_y + dy * scale
+        bw = width * scale
+        ang = math.atan2(ty - head_y, tx - cx)
+        px = -math.sin(ang) * bw * 0.55
+        py = math.cos(ang) * bw * 0.55
+        poly = [(cx + px, head_y + py), (tx, ty), (cx - px, head_y - py)]
+        d.polygon(poly, fill=(214, 224, 240, 255), outline=(18, 22, 38, 255))
+        # Crisp bright white inner sheen ridge
+        d.line((cx + px * 0.25, head_y + py * 0.25, tx, ty), fill=(252, 254, 255, 235), width=max(1, int(round(scale))))
+
+
+def _render_anime_portrait_cutscene_frame(
+    fw: int,
+    fh: int,
+    portrait: Image.Image,
+    c1: tuple[int, int, int],
+    c2: tuple[int, int, int],
+    progress: float,
+    stage: str = 'final',
+) -> Image.Image:
+    """Compose a sharp widescreen anime battle-start cut-in frame using REAL hand-drawn
+    40x56 pixel art from assets/mod-art/portraits/ framed inside dynamic diagonal panels."""
+    canvas = Image.new('RGBA', (fw, fh), (10, 12, 24, 255))
+    if fw < 8 or fh < 8:
+        return canvas
+    d = ImageDraw.Draw(canvas, 'RGBA')
+    # Vibrant split energy backdrop
+    for x in range(fw):
+        t = x / max(1, fw - 1)
+        r = int(round(c1[0] * 0.22 * (1.0 - t) + c2[0] * 0.22 * t + 8))
+        g = int(round(c1[1] * 0.22 * (1.0 - t) + c2[1] * 0.22 * t + 10))
+        b = int(round(c1[2] * 0.26 * (1.0 - t) + c2[2] * 0.26 * t + 18))
+        d.line((x, 0, x, fh), fill=(min(255, r), min(255, g), min(255, b), 255))
+    _draw_anime_speedlines(canvas, c1, c2, progress, radial=('final' in stage.lower()))
+
+    # Diagonal comic slash backing panel tightly cropped to the portrait so ZERO blank triangles appear!
+    low = stage.lower()
+    zoom = (1.12 + 0.08 * progress) if 'final' in low else (1.02 + 0.10 * progress)
+    ph = max(12, int(round(fh * zoom)))
+    pw = max(10, int(round(ph * (portrait.width / max(1, portrait.height)))))
+    if pw > int(fw * 0.88):
+        pw = int(fw * 0.88)
+        ph = max(10, int(round(pw * (portrait.height / max(1, portrait.width)))))
+    p_art = portrait.resize((pw, ph), Image.NEAREST)
+    slant = max(4, min(fw // 14, max(4, pw // 6)))
+    px = max(0, min(fw - pw, (fw - pw) // 2))
+    py = max(0, min(fh - ph, (fh - ph) // 2))
+    box_l = px + slant // 2
+    box_r = px + pw - slant // 2
+    if box_r <= box_l + 6:
+        box_l, box_r = px, px + pw
+    poly = [(box_l + slant, 0), (box_r + slant, 0), (box_r - slant, fh), (box_l - slant, fh)]
+    d.polygon(poly, fill=(14, 16, 30, 245))
+    mask = Image.new('L', (fw, fh), 0)
+    ImageDraw.Draw(mask).polygon(poly, fill=255)
+    # Paint dark navy backing underneath portrait inside the slash, then alpha_composite ONLY opaque portrait pixels
+    art_layer = Image.new('RGBA', (fw, fh), (14, 16, 30, 255))
+    art_layer.alpha_composite(p_art, (px, py))
+    masked = Image.new('RGBA', (fw, fh), (0, 0, 0, 0))
+    masked.paste(art_layer, (0, 0), mask)
+    canvas.alpha_composite(masked, (0, 0))
+    # Razor-sharp double border lines along the anime slash panel
+    border_w = max(2, fw // 75)
+    d.line((box_l + slant, 0, box_l - slant, fh), fill=(*c1, 255), width=border_w)
+    d.line((box_r + slant, 0, box_r - slant, fh), fill=(*c2, 255), width=border_w)
+    if 'pt1' in low and progress < 0.28:
+        flash = Image.new('RGBA', (fw, fh), (255, 255, 255, int(round(135 * (1.0 - progress / 0.28)))))
+        canvas.alpha_composite(flash, (0, 0))
+    return canvas
 
 
 def _find_c2_type(types_arr: list, tname: str):
@@ -1044,11 +1173,22 @@ def _render_gogito_intro_frame(
         right_x = int(round((fw - v_fit.width) - (fw * 0.5 - v_fit.width * 0.65) * gap_t))
         left_x = max(0, min(fw - g_fit.width, left_x))
         right_x = max(0, min(fw - v_fit.width, right_x))
-        canvas.alpha_composite(g_fit, (left_x, max(0, fh - g_fit.height)))
-        canvas.alpha_composite(v_fit, (right_x, max(0, fh - v_fit.height)))
+        # Center tall narrow cells (e.g. Vegito Blue Intro_Pt1 204x421) instead of pinning tiny fighters to bottom!
+        if fh > fw * 1.35:
+            gy_top = max(0, int(round(fh * 0.62 - g_fit.height * 0.5)))
+            vy_top = max(0, int(round(fh * 0.62 - v_fit.height * 0.5)))
+            d = ImageDraw.Draw(canvas, 'RGBA')
+            pw_col = max(6, fw // 5)
+            d.rectangle((fw * 0.5 - pw_col, 0, fw * 0.5 + pw_col, fh), fill=(116, 240, 255, 95))
+            d.rectangle((fw * 0.5 - pw_col * 0.45, 0, fw * 0.5 + pw_col * 0.45, fh), fill=(255, 232, 118, 120))
+        else:
+            gy_top = max(0, fh - g_fit.height)
+            vy_top = max(0, fh - v_fit.height)
+        canvas.alpha_composite(g_fit, (left_x, gy_top))
+        canvas.alpha_composite(v_fit, (right_x, vy_top))
         if gap_t > 0.15:
             d = ImageDraw.Draw(canvas, 'RGBA')
-            cy = fh * 0.52
+            cy = gy_top + g_fit.height * 0.48
             r = max(2, int(round(min(fw, fh) * (0.08 + 0.16 * gap_t))))
             d.ellipse((fw * 0.5 - r, cy - r, fw * 0.5 + r, cy + r), fill=(255, 255, 255, int(150 + 95 * gap_t)))
             d.line((left_x + g_fit.width * 0.55, cy, fw * 0.5, cy), fill=(96, 244, 255, 220), width=max(1, fh // 34))
@@ -1391,31 +1531,28 @@ def _render_gogito_cutscene_frame(
         b = int(round(64 - 30 * t))
         d.line((x, 0, x, fh), fill=(r, g, b, 255))
 
-    # Crisp diagonal speedlines
-    step = max(3, fh // 7)
-    for y in range(0, fh, step):
-        shift = int(round((y * 3 + progress * 24) % max(4, fw // 3)))
-        d.line((0, y, fw * 0.45, y + (shift % 3) - 1), fill=(72, 232, 255, 58), width=1)
-        d.line((fw * 0.55, y, fw, y - (shift % 3) + 1), fill=(255, 214, 72, 58), width=1)
-
+    # Crisp diagonal/radial anime speedlines
     low = stage.lower()
+    _draw_anime_speedlines(canvas, (72, 232, 255), (255, 214, 72), progress, radial=('final' in low or 'pt5' in low))
+
     if 'pt4' in low:
         _draw_fusion_burst(canvas, 0.72 + 0.25 * progress)
         return canvas
 
-    if 'final' in low:
-        # Dramatic split-hair GOGITO hero frame!
+    if 'final' in low or 'pt5' in low:
+        # Use REAL hand-drawn GOGITO anime portrait (assets/mod-art/portraits/2-1.png) for climax reveal!
+        custom_gogito = _load_custom_portrait(2, 1)
+        if custom_gogito is not None:
+            panel = _render_anime_portrait_cutscene_frame(
+                fw, fh, custom_gogito, (72, 238, 255), (255, 216, 70), progress, stage=low,
+            )
+            if 'pt5' in low and progress < 0.42:
+                _draw_fusion_burst(panel, max(0.18, 0.78 * (1.0 - progress / 0.42)))
+            return panel
         glow_r = max(6, int(round(min(fw, fh) * 0.58)))
         d.ellipse((cx - glow_r, cy - glow_r, cx, cy + glow_r), fill=(72, 238, 255, 115))
         d.ellipse((cx, cy - glow_r, cx + glow_r, cy + glow_r), fill=(255, 216, 70, 115))
         gf = _fit_sprite(gogito_im, max(6, int(fw * 0.72)), max(6, int(fh * 0.94)))
-        canvas.alpha_composite(gf, ((fw - gf.width) // 2, max(0, fh - gf.height)))
-        return canvas
-
-    if 'pt5' in low:
-        # Burst clearing into split-hair GOGITO reveal!
-        _draw_fusion_burst(canvas, max(0.15, 0.75 * (1.0 - progress)))
-        gf = _fit_sprite(gogito_im, max(6, int(fw * 0.65)), max(6, int(fh * 0.90)))
         canvas.alpha_composite(gf, ((fw - gf.width) // 2, max(0, fh - gf.height)))
         return canvas
 
@@ -1685,12 +1822,13 @@ def _render_ssj5_cutscene_frame(
         b = int(round(36 + 52 * glow_amt))
         d.line((0, y, fw, y), fill=(min(255, r), min(255, g), min(255, b), 255))
 
-    # Ground line shockwave
+    # Ground line shockwave + shattered rocks!
     gy = int(round(fh * 0.86))
-    d.ellipse((cx - fw * 0.42, gy - 4, cx + fw * 0.42, gy + 6), outline=(232, 242, 255, 190), width=1)
+    _draw_anime_speedlines(canvas, (220, 238, 255), (255, 206, 86), progress, radial=('final' in low))
+    _draw_ground_debris(canvas, gy, (224, 240, 255), progress)
 
     if 'pt1' in low:
-        # Base GT charging primal golden-silver aura
+        # Base GT charging primal golden-silver aura (body untouched!)
         b_fit = _fit_sprite(base_im, max(10, int(fw * 0.48)), max(12, int(fh * 0.78)))
         ar = max(8, int(round(min(fw, fh) * 0.34)))
         d.ellipse((cx - ar, cy - ar, cx + ar, cy + ar), fill=(255, 206, 86, 110))
@@ -1708,26 +1846,25 @@ def _render_ssj5_cutscene_frame(
             d.line((sx, 0, int(cx - (sx - cx) * 0.6), gy), fill=col, width=max(1, fw // 90))
         return canvas
 
-    # GokuGT_Intro_Final (0..1): golden flash -> flowing silver SSJ5 mane & fur hero reveal!
+    # GokuGT_Intro_Final (0..1): golden flash -> flowing pixel-art silver SSJ5 mane reveal (body untouched!)
     if progress < 0.24:
         t = 1.0 - (progress / 0.24)
         _draw_fusion_burst(canvas, 0.55 + 0.40 * t)
     s_fit = _fit_sprite(ssj5_im, max(12, int(fw * 0.62)), max(14, int(fh * 0.88)))
     lx = (fw - s_fit.width) // 2
     ly = max(0, gy - s_fit.height)
-    # Roaring silver-white primal mane & golden-amber SSJ5 rim aura behind the fighter!
-    r_outer = max(10, int(round(min(fw, fh) * (0.40 + 0.08 * math.sin(progress * math.pi * 6)))))
-    d.ellipse((cx - r_outer, cy - r_outer, cx + r_outer, cy + r_outer), fill=(216, 236, 255, 118))
-    d.ellipse((cx - r_outer * 0.72, cy - r_outer * 0.72, cx + r_outer * 0.72, cy + r_outer * 0.72), fill=(255, 246, 224, 148))
-    # Flowing jagged silver-gold SSJ5 lightning arcs
+    r_outer = max(10, int(round(min(fw, fh) * (0.44 + 0.06 * math.sin(progress * math.pi * 6)))))
+    d.ellipse((cx - r_outer, cy - r_outer, cx + r_outer, cy + r_outer), fill=(116, 168, 236, 56))
+    d.ellipse((cx - r_outer * 0.72, cy - r_outer * 0.72, cx + r_outer * 0.72, cy + r_outer * 0.72), fill=(210, 232, 255, 62))
     for i in range(6):
         ang = i * (math.pi / 3.0) + progress * 4.2
-        x1 = cx + math.cos(ang) * r_outer * 0.45
-        y1 = cy + math.sin(ang) * r_outer * 0.45
-        x2 = cx + math.cos(ang + 0.22) * r_outer * 1.12
-        y2 = cy + math.sin(ang + 0.22) * r_outer * 0.96
+        x1 = cx + math.cos(ang) * r_outer * 0.80
+        y1 = cy + math.sin(ang) * r_outer * 0.76
+        x2 = cx + math.cos(ang + 0.22) * r_outer * 1.24
+        y2 = cy + math.sin(ang + 0.22) * r_outer * 1.02
         col = (242, 248, 255, 230) if i % 2 == 0 else (255, 206, 84, 225)
-        d.line((x1, y1, x2, y2), fill=col, width=max(1, fh // 50))
+        d.line((x1, y1, x2, y2), fill=col, width=max(1, fh // 56))
+    _draw_ssj5_mane_behind(canvas, cx, ly + s_fit.height * 0.26, max(0.65, min(fw, fh) / 88.0), progress)
     canvas.alpha_composite(s_fit, (lx, ly))
     return canvas
 
@@ -1880,6 +2017,243 @@ def _bake_ssj5_gokugt_intro_and_cutscenes(
     }
 
 
+_SPOTLIGHT_START_SPEC: dict[str, dict] = {
+    'f1-m1': {
+        'anim_prefixes': ('GokuUi_', 'GokuMUI_'),
+        'portrait': (1, 1),
+        'c1': (218, 240, 255),
+        'c2': (138, 198, 255),
+        'mode': 'portrait',
+    },
+    'f2-m2': {
+        'anim_prefixes': ('GogetaBlue_',),
+        'portrait': None,
+        'c1': (220, 238, 255),
+        'c2': (184, 88, 255),
+        'mode': 'hero',
+        'hero_sheet_prefix': 'gogetassjblue_',
+        'hero_type': 't56',
+        'base_hair': 'blue',
+        'palette_mode': 'mui-ego',
+    },
+    'f3-m1': {
+        'anim_prefixes': ('VegettoBlue_Intro', 'VegettoBlue_'),
+        'portrait': (3, 1),
+        'c1': (196, 84, 255),
+        'c2': (255, 118, 214),
+        'mode': 'portrait',
+    },
+    'f3-m3': {
+        'anim_prefixes': ('VegettoBlue_Intro', 'VegettoBlue_'),
+        'portrait': None,
+        'c1': (224, 240, 255),
+        'c2': (184, 88, 255),
+        'mode': 'hero',
+        'hero_sheet_prefix': 'vegettossjblue_',
+        'hero_type': 't57',
+        'base_hair': 'blue',
+        'palette_mode': 'mui-ego',
+    },
+    'f4-m2': {
+        'anim_prefixes': ('GogetaSsj4_Intro', 'GogetaSsj4_'),
+        'portrait': None,
+        'c1': (230, 242, 255),
+        'c2': (255, 206, 86),
+        'mode': 'ssj5',
+        'hero_sheet_prefix': 'gogetassj4_',
+        'hero_type': 't60',
+        'base_hair': 'red',
+        'palette_mode': 'silver-god',
+    },
+    'f15-m1': {
+        'anim_prefixes': ('GohanBeast_', 'GohanMistico_'),
+        'portrait': (15, 1),
+        'c1': (235, 242, 255),
+        'c2': (255, 58, 92),
+        'mode': 'portrait',
+    },
+    'f35-m1': {
+        'anim_prefixes': ('Freeza_',),
+        'portrait': (35, 1),
+        'c1': (156, 72, 232),
+        'c2': (255, 212, 82),
+        'mode': 'portrait',
+    },
+}
+
+
+def _render_hero_start_cutscene_frame(
+    fw: int,
+    fh: int,
+    hero_im: Image.Image,
+    c1: tuple[int, int, int],
+    c2: tuple[int, int, int],
+    progress: float,
+    stage: str = 'final',
+    with_ssj5_mane: bool = False,
+) -> Image.Image:
+    """Render an anime battle-start cut-in frame using the un-recolored modded fighter sprite."""
+    canvas = Image.new('RGBA', (fw, fh), (10, 12, 24, 255))
+    if fw < 8 or fh < 8:
+        return canvas
+    d = ImageDraw.Draw(canvas, 'RGBA')
+    low = stage.lower()
+    for x in range(fw):
+        t = x / max(1, fw - 1)
+        d.line(
+            (x, 0, x, fh),
+            fill=(
+                min(255, int(c1[0] * 0.18 * (1.0 - t) + c2[0] * 0.18 * t + 10)),
+                min(255, int(c1[1] * 0.18 * (1.0 - t) + c2[1] * 0.18 * t + 12)),
+                min(255, int(c1[2] * 0.22 * (1.0 - t) + c2[2] * 0.22 * t + 20)),
+                255,
+            ),
+        )
+    _draw_anime_speedlines(canvas, c1, c2, progress, radial=('final' in low or 'pt3' in low))
+    gy = int(round(fh * 0.88))
+    _draw_ground_debris(canvas, gy, c1, progress)
+    cx = fw * 0.5
+    s_fit = _fit_sprite(hero_im, max(12, int(fw * 0.62)), max(14, int(fh * 0.88)))
+    lx = (fw - s_fit.width) // 2
+    ly = max(0, gy - s_fit.height)
+    r_glow = max(10, int(round(min(fw, fh) * (0.36 + 0.08 * progress))))
+    d.ellipse((cx - r_glow, ly + s_fit.height * 0.45 - r_glow, cx, ly + s_fit.height * 0.45 + r_glow), fill=(*c1, 88))
+    d.ellipse((cx, ly + s_fit.height * 0.45 - r_glow, cx + r_glow, ly + s_fit.height * 0.45 + r_glow), fill=(*c2, 88))
+    if with_ssj5_mane:
+        _draw_ssj5_mane_behind(canvas, cx, ly + s_fit.height * 0.26, max(0.65, min(fw, fh) / 88.0), progress)
+    if 'pt1' in low and progress < 0.30:
+        _draw_fusion_burst(canvas, 0.52 * (1.0 - progress / 0.30))
+    canvas.alpha_composite(s_fit, (lx, ly))
+    return canvas
+
+
+def _is_start_cutscene_anim(name: str, prefixes: tuple[str, ...]) -> bool:
+    if not any(name.startswith(pf) for pf in prefixes):
+        return False
+    low = name.lower()
+    if any(skip in low for skip in ('ult', 'super', 'kame', 'beam', 'bigbang', 'finalflash', 'galick', 'special', 'rush', 'combo', 'attack', 'hit')):
+        return False
+    return (
+        any(tag in low for tag in ('intro', '_pt', '_final', '_start', 'transform'))
+        or bool(re.search(r'(pt\d|final)$', low))
+    )
+
+
+def _bake_spotlight_start_cutscenes(
+    root: Path,
+    p1_root: Path,
+    baked_cutscenes: dict[str, dict[str, str]],
+    scale_map: dict[str, int] | None = None,
+) -> dict[str, dict]:
+    """Bake custom battle-start cutscene frames directly into pre-baked t267 PNGs for all
+    remaining spotlight forms (f1-m1, f2-m2, f3-m1, f3-m3, f4-m2, f15-m1, f35-m1)."""
+    data_path = root / 'data.js'
+    if not data_path.is_file():
+        return {}
+    try:
+        doc = json.loads(data_path.read_text(encoding='utf-8-sig'))
+        types_arr = doc['project'][3]
+    except Exception:
+        return {}
+    t267 = _find_c2_type(types_arr, 't267')
+    if not t267 or len(t267) < 8 or not isinstance(t267[7], list):
+        return {}
+    results: dict[str, dict] = {}
+    for form_key, spec in _SPOTLIGHT_START_SPEC.items():
+        cmap = baked_cutscenes.get(form_key)
+        if not cmap:
+            continue
+        prefixes = spec['anim_prefixes']
+        matched = []
+        other_rects: set[tuple[str, int, int, int, int]] = set()
+        for anim in t267[7]:
+            if not isinstance(anim, list) or len(anim) < 8 or not isinstance(anim[0], str) or not isinstance(anim[7], list):
+                continue
+            if _is_start_cutscene_anim(anim[0], prefixes):
+                matched.append(anim)
+            else:
+                for fr in anim[7]:
+                    if isinstance(fr, list) and len(fr) >= 6 and isinstance(fr[0], str):
+                        other_rects.add((fr[0], int(fr[2]), int(fr[3]), int(fr[4]), int(fr[5])))
+        if not matched:
+            continue
+        matched.sort(key=lambda a: _gogito_intro_sort_key(a[0]))
+        portrait_im = None
+        hero_im = None
+        if spec['mode'] == 'portrait' and spec.get('portrait'):
+            portrait_im = _load_custom_portrait(spec['portrait'][0], spec['portrait'][1])
+        elif spec['mode'] in ('hero', 'ssj5'):
+            picked, _ = _pick_source_sprites(
+                root, types_arr, spec['hero_type'], (r'^Idle$', r'^Parado$', r'^Stand$', r'^Default$'),
+                spec['hero_sheet_prefix'], scale_map, max_count=1,
+            )
+            if picked:
+                raw_hero = picked[0]
+                hero_im = remap_sheet_image(
+                    raw_hero,
+                    spec['palette_mode'],
+                    base_hair=spec['base_hair'],
+                    frame_rects=[(0, 0, raw_hero.width, raw_hero.height)],
+                )
+        if portrait_im is None and hero_im is None:
+            continue
+        opened: dict[Path, Image.Image] = {}
+        done_rects: set[tuple[str, int, int, int, int]] = set()
+        patched_cells = 0
+        for anim in matched:
+            aname = anim[0]
+            frames = anim[7]
+            n = max(1, len(frames))
+            for idx, fr in enumerate(frames):
+                if not isinstance(fr, list) or len(fr) < 6 or not isinstance(fr[0], str):
+                    continue
+                rel, fx, fy, fw, fh = fr[0], int(fr[2]), int(fr[3]), int(fr[4]), int(fr[5])
+                if fw <= 0 or fh <= 0 or not Path(rel).name.lower().startswith('cutscenes_sprite-'):
+                    continue
+                raw_key = (rel, fx, fy, fw, fh)
+                if raw_key in other_rects or raw_key in done_rects:
+                    continue
+                dst_rel = cmap.get(rel)
+                if not dst_rel:
+                    continue
+                dst_path = root / dst_rel
+                if not dst_path.is_file():
+                    continue
+                sheet_im = opened.get(dst_path)
+                if sheet_im is None:
+                    with Image.open(dst_path) as im:
+                        sheet_im = im.convert('RGBA')
+                    opened[dst_path] = sheet_im
+                sc = float((scale_map or {}).get(rel, 1.0) or 1.0)
+                sx, sy = int(round(fx * sc)), int(round(fy * sc))
+                sw, sh = max(1, int(round(fw * sc))), max(1, int(round(fh * sc)))
+                if sx < 0 or sy < 0 or sx >= sheet_im.width or sy >= sheet_im.height:
+                    continue
+                cw, ch = min(sw, sheet_im.width - sx), min(sh, sheet_im.height - sy)
+                progress = idx / max(1, n - 1) if n > 1 else 1.0
+                if portrait_im is not None:
+                    cell = _render_anime_portrait_cutscene_frame(
+                        cw, ch, portrait_im, spec['c1'], spec['c2'], progress, stage=aname,
+                    )
+                else:
+                    cell = _render_hero_start_cutscene_frame(
+                        cw, ch, hero_im, spec['c1'], spec['c2'], progress, stage=aname,
+                        with_ssj5_mane=(spec['mode'] == 'ssj5'),
+                    )
+                sheet_im.paste(cell, (sx, sy))
+                done_rects.add(raw_key)
+                patched_cells += 1
+        for dst_path, sheet_im in opened.items():
+            sheet_im.save(dst_path, format='PNG', compress_level=6)
+        if patched_cells:
+            results[form_key] = {
+                'patched_cells': patched_cells,
+                'sheets_touched': len(opened),
+                'intro_sheets': sorted(str(p.relative_to(root)).replace('\\', '/') for p in opened.keys())[:3],
+            }
+    return results
+
+
 def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tuple[dict[str, int], list[dict]]:
     """Build-time Construct 2 sprite & atlas modder (pure 45x3 DBZ Overdrive — per-fighter opt-in!):
       1. Keeps ALL 45 base fighter slots (t240 cells 1..45) and ALL original PNG spritesheets
@@ -2030,12 +2404,14 @@ def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tu
     gogito_cutscene_stats = _bake_gogito_cutscenes_into_sheets(root, p1_root, baked_cutscenes, scale_map)
     vegito_gogito_cutscene_stats = _bake_vegito_gogito_cutscenes_into_sheets(root, p1_root, baked_cutscenes, scale_map)
     ssj5_gokugt_stats = _bake_ssj5_gokugt_intro_and_cutscenes(root, p1_root, baked_cutscenes, scale_map)
+    spotlight_start_stats = _bake_spotlight_start_cutscenes(root, p1_root, baked_cutscenes, scale_map)
 
     intro_cutscene_sheets = {
-        k: v for k, v in (
+        k: v[:3] for k, v in (
             ('f2-m1', gogito_cutscene_stats.get('intro_sheets', [])),
             ('f3-m2', vegito_gogito_cutscene_stats.get('intro_sheets', [])),
             ('f45-m1', ssj5_gokugt_stats.get('intro_sheets', [])),
+            *((fk, st.get('intro_sheets', [])) for fk, st in sorted(spotlight_start_stats.items())),
         ) if v
     }
     print(
@@ -2049,7 +2425,8 @@ def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tu
         f"({cutscene_stats.get('baked_mb', 0.0):.1f} MB), forms={cutscene_stats.get('forms', [])}, "
         f"intro_cuts=f2-m1:{gogito_cutscene_stats.get('patched_cells', 0)}/"
         f"f3-m2:{vegito_gogito_cutscene_stats.get('patched_cells', 0)}/"
-        f"f45-m1:{ssj5_gokugt_stats.get('cutscene_cells', 0)}.",
+        f"f45-m1:{ssj5_gokugt_stats.get('cutscene_cells', 0)}/"
+        f"spotlight:{sum(s.get('patched_cells', 0) for s in spotlight_start_stats.values())}.",
         flush=True,
     )
 
@@ -2062,6 +2439,7 @@ def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tu
         'alt_sheets': alt_count,
         'alt_mb': round(extra_bytes / (1024 * 1024), 2),
         'default_form': 0,
+        'spotlight_start_cutscenes': spotlight_start_stats,
         'gogito_intro_bake': gogito_intro_stats,
         'vegito_gogito_intro_bake': vegito_gogito_intro_stats,
         'cutscene_bake': cutscene_stats,

@@ -58,7 +58,7 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
         self.assertEqual(len(seen_fids), 45)
         self.assertEqual(len(seen_ids), 135)
 
-    def test_4zone_remapper_separates_hair_gi_trim_and_skin(self):
+    def test_hair_only_remapper_leaves_body_gi_trim_and_skin_untouched(self):
         tile = Image.new('RGBA', (40, 56), (0, 0, 0, 0))
         d = ImageDraw.Draw(tile)
         d.rectangle([8, 6, 31, 18], fill=(42, 46, 58, 255))
@@ -73,9 +73,9 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
         self.assertGreater(hair_px[0], 170)
         self.assertGreater(hair_px[1], 170)
         self.assertGreater(hair_px[2], 185)
-        self.assertEqual(skin_px, (242, 188, 146))
-        self.assertNotEqual(gi_px, trim_px)
-        self.assertNotEqual(hair_px, gi_px)
+        self.assertEqual(skin_px, (242, 188, 146), 'Skin must stay exact original!')
+        self.assertEqual(gi_px, (228, 114, 24), 'Orange gi must stay exact original!')
+        self.assertEqual(trim_px, (28, 64, 192), 'Blue trim/shirt must stay exact original!')
 
     def test_build_fan_sprites_stamps_135_dbz_mods_and_custom_art_and_logo(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -132,9 +132,10 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
                 self.assertNotEqual(after_p1_m1.getpixel((32, 12))[:3], (186, 192, 204))
                 self.assertGreater(after_p1_m1.getpixel((32, 12))[2], 210, 'True MUI hair should glow bright pearl-silver!')
                 self.assertEqual(after_p1_m1.getpixel((32, 26))[:3], (242, 188, 146), 'Skin tones must stay intact!')
+                self.assertEqual(after_p1_m1.getpixel((32, 46))[:3], (235, 118, 26), 'Body/gi must stay intact!')
             with Image.open(base_m1) as after_base_m1:
                 self.assertGreater(after_base_m1.getpixel((32, 12))[0], 150, 'Kaioken x100 hair must shift bright red!')
-                self.assertGreater(after_base_m1.getpixel((32, 26))[0], 220)
+                self.assertEqual(after_base_m1.getpixel((32, 26))[:3], (242, 188, 146), 'Kaioken skin must stay natural!')
             self.assertTrue((root / 'sheet-audit.json').is_file())
 
             manifest = json.loads((root / 'mod-roster.json').read_text(encoding='utf-8'))
@@ -166,8 +167,8 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
 
             self.assertEqual(len(list((root / 'mod-portraits').glob('*.png'))), 45 * 4)
 
-    def test_5zone_visual_quality_guards(self):
-        # 1) Vegito Blue portrait keeps blue outer gi as GI (indigo) and smaller orange shirt as TRIM (gold),
+    def test_hair_and_eye_only_visual_quality_guards(self):
+        # 1) Vegito Blue portrait keeps blue outer gi AND orange inner shirt 100% untouched,
         #    while blue hair ABOVE collar turns vivid UE purple!
         tile = Image.new('RGBA', (40, 56), (0, 0, 0, 0))
         d = ImageDraw.Draw(tile)
@@ -178,22 +179,21 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
         d.rectangle([4, 38, 35, 55], fill=(26, 52, 148, 255))       # blue outer gi
         d.rectangle([15, 39, 24, 55], fill=(232, 112, 24, 255))     # orange inner shirt
         out = fan_sprites.remap_portrait_pixels(tile, 'ue-purple', base_hair='blue')
-        # Hair is bright magenta/violet; outer gi is dark indigo; inner shirt is bright gold!
+        # Hair is bright magenta/violet; BOTH outer blue gi and orange inner shirt remain exact vanilla!
         hair_px = out.getpixel((19, 10))[:3]
         gi_px = out.getpixel((8, 46))[:3]
         shirt_px = out.getpixel((20, 46))[:3]
         self.assertGreater(hair_px[2], 180)
         self.assertGreater(hair_px[0], 110)
-        self.assertLess(gi_px[0], 100, f'Outer blue gi should stay dark indigo, got {gi_px}')
-        self.assertGreater(shirt_px[0], 200, f'Smaller orange shirt should turn gleaming gold, got {shirt_px}')
-        self.assertGreater(shirt_px[1], 160)
+        self.assertEqual(gi_px, (26, 52, 148), f'Outer blue gi must stay untouched vanilla, got {gi_px}')
+        self.assertEqual(shirt_px, (232, 112, 24), f'Orange inner shirt must stay untouched vanilla, got {shirt_px}')
         # Eye iris glows UE purple while outer black eyeliner (14, 23) stays dark ink!
         iris_px = out.getpixel((16, 23))[:3]
         eyeliner_px = out.getpixel((14, 23))[:3]
         self.assertGreater(iris_px[2], 200, f'Eye iris should glow, got {iris_px}')
         self.assertLess(max(eyeliner_px), 60, f'Outer eyeliner must remain dark ink, got {eyeliner_px}')
 
-        # 2) GOGITO fusion hair splits cyan (left) & gold (right) WITHOUT chopping torso shirt!
+        # 2) GOGITO fusion hair splits cyan (left) & gold (right) WITHOUT touching torso shirt!
         gog = fan_sprites.remap_portrait_pixels(tile, 'gogito-fusion', base_hair='blue')
         hair_l = gog.getpixel((10, 10))[:3]
         hair_r = gog.getpixel((29, 10))[:3]
@@ -201,14 +201,12 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
         torso_r = gog.getpixel((23, 48))[:3]
         self.assertGreater(hair_l[2], hair_l[0] + 40, f'Left hair should be cyan, got {hair_l}')
         self.assertGreater(hair_r[0], hair_r[2] + 40, f'Right hair should be gold, got {hair_r}')
-        self.assertEqual(torso_l, torso_r, 'Torso shirt must NOT be sliced down the middle!')
+        self.assertEqual(torso_l, (232, 112, 24), 'Torso shirt must stay untouched vanilla!')
+        self.assertEqual(torso_r, (232, 112, 24), 'Torso shirt must stay untouched vanilla!')
 
-        # 3) Kaioken red keeps natural warm crimson-blushed skin (never flat yellow/orange mask)
+        # 3) Kaioken red keeps natural untouched skin (no red/yellow body mask)
         kai = fan_sprites.remap_portrait_pixels(tile, 'kaioken-red', base_hair='black')
-        kai_skin = kai.getpixel((19, 28))[:3]
-        self.assertGreater(kai_skin[0], 230)
-        self.assertLess(kai_skin[1], 170)
-        self.assertGreater(kai_skin[2], 100)
+        self.assertEqual(kai.getpixel((19, 28))[:3], (238, 186, 144))
 
     def test_gogito_sheet_split_hair_per_frame(self):
         # Two Gogeta Blue animation frames side by side inside one spritesheet!
@@ -432,6 +430,65 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
             with Image.open(p1_f45 / 'cutscenes_sprite-sheet5.png') as c5:
                 self.assertIsNotNone(c5.crop((0, 0, 160, 90)).getbbox())
                 self.assertIsNotNone(c5.crop((160, 0, 320, 90)).getbbox())
+
+    def test_spotlight_start_cutscenes_use_real_portraits_and_mane(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            img_dir = root / 'images'
+            p1_root = img_dir / 'ml3-p1'
+            for fk in ('f1-m1', 'f3-m1', 'f4-m2', 'f15-m1', 'f35-m1'):
+                (p1_root / fk).mkdir(parents=True)
+
+            # Fake Gogeta SSJ4 sprite sheet (red hair + skin + dark fur)
+            s4 = Image.new('RGBA', (64, 64), (0, 0, 0, 0))
+            sd = ImageDraw.Draw(s4)
+            sd.rectangle([16, 4, 48, 18], fill=(198, 42, 42, 255))
+            sd.rectangle([20, 18, 44, 32], fill=(242, 188, 146, 255))
+            sd.rectangle([14, 32, 50, 58], fill=(172, 34, 34, 255))
+            s4.save(img_dir / 'gogetassj4_inimigo-sheet0.png')
+
+            cut = Image.new('RGBA', (640, 90), (0, 0, 0, 0))
+            cut.save(img_dir / 'cutscenes_sprite-sheet1.png')
+            for fk in ('f1-m1', 'f3-m1', 'f4-m2', 'f15-m1', 'f35-m1'):
+                cut.save(p1_root / fk / 'cutscenes_sprite-sheet1.png')
+
+            data_doc = {'project': [0] * 28}
+            data_doc['project'][3] = [
+                ['t60', 9, 0, 0, 0, 0, 0, [
+                    ['Idle', 10, True, 1, 0, False, 0, [['images/gogetassj4_inimigo-sheet0.png', 0, 0, 0, 64, 64]]],
+                ]],
+                ['t267', 9, 0, 0, 0, 0, 0, [
+                    ['GokuUi_Intro_Pt1', 10, False, 1, 0, False, 0, [['images/cutscenes_sprite-sheet1.png', 0, 0, 0, 160, 90]]],
+                    ['VegettoBlue_Intro_Final', 10, False, 1, 0, False, 0, [['images/cutscenes_sprite-sheet1.png', 0, 160, 0, 160, 90]]],
+                    ['GogetaSsj4_Intro_Pt1', 10, False, 1, 0, False, 0, [['images/cutscenes_sprite-sheet1.png', 0, 320, 0, 160, 90]]],
+                    ['GohanBeast_Intro_Final', 10, False, 1, 0, False, 0, [['images/cutscenes_sprite-sheet1.png', 0, 480, 0, 160, 90]]],
+                    ['GokuUi_Ultimate', 10, False, 1, 0, False, 0, [['images/cutscenes_sprite-sheet1.png', 0, 0, 0, 160, 90]]],
+                ]],
+            ]
+            # Put Ultimate on a non-overlapping cell so GokuUi_Intro_Pt1 is exclusive
+            data_doc['project'][3][1][7][-1][7][0][2] = 0
+            data_doc['project'][3][1][7][-1][7][0][3] = 0
+            data_doc['project'][3][1][7][0][7][0][2] = 0
+            # Re-write with disjoint cells to prove Ultimate is NOT overwritten while Intro IS!
+            data_doc['project'][3][1][7] = [
+                ['GokuUi_Intro_Pt1', 10, False, 1, 0, False, 0, [['images/cutscenes_sprite-sheet1.png', 0, 0, 0, 160, 90]]],
+                ['VegettoBlue_Intro_Final', 10, False, 1, 0, False, 0, [['images/cutscenes_sprite-sheet1.png', 0, 160, 0, 160, 90]]],
+                ['GogetaSsj4_Intro_Pt1', 10, False, 1, 0, False, 0, [['images/cutscenes_sprite-sheet1.png', 0, 320, 0, 160, 90]]],
+                ['GohanBeast_Intro_Final', 10, False, 1, 0, False, 0, [['images/cutscenes_sprite-sheet1.png', 0, 480, 0, 160, 90]]],
+            ]
+            (root / 'data.js').write_text(json.dumps(data_doc), encoding='utf-8')
+            baked_cuts = {
+                fk: {'images/cutscenes_sprite-sheet1.png': f'images/ml3-p1/{fk}/cutscenes_sprite-sheet1.png'}
+                for fk in ('f1-m1', 'f3-m1', 'f4-m2', 'f15-m1')
+            }
+            stats = fan_sprites._bake_spotlight_start_cutscenes(root, p1_root, baked_cuts)
+            for fk in ('f1-m1', 'f3-m1', 'f4-m2', 'f15-m1'):
+                self.assertEqual(stats[fk]['patched_cells'], 1, f'{fk} must bake its start cutscene!')
+                self.assertLessEqual(len(stats[fk]['intro_sheets']), 3)
+            with Image.open(p1_root / 'f1-m1' / 'cutscenes_sprite-sheet1.png') as c1:
+                self.assertIsNotNone(c1.crop((0, 0, 160, 90)).getbbox())
+            with Image.open(p1_root / 'f4-m2' / 'cutscenes_sprite-sheet1.png') as c4:
+                self.assertIsNotNone(c4.crop((320, 0, 480, 90)).getbbox())
 
 
 if __name__ == '__main__':

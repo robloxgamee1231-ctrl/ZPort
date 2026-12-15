@@ -247,7 +247,7 @@ PALETTE_MODES = {
         'trim': [255, 204, 62], 'outline': [28, 6, 8], 'rim': [255, 92, 68],
     },
     'golden-divine': {
-        'label': 'Golden', 'keep_skin': False,
+        'label': 'Golden', 'keep_skin': True,
         'dark': [62, 36, 6], 'mid': [212, 154, 24], 'lit': [255, 232, 108],
         'trim': [148, 92, 236], 'outline': [38, 20, 6], 'rim': [255, 236, 132],
     },
@@ -272,7 +272,7 @@ PALETTE_MODES = {
         'trim': [242, 92, 218], 'outline': [22, 10, 32], 'rim': [246, 112, 228],
     },
     'kaioken-red': {
-        'label': 'Kaioken', 'keep_skin': False,
+        'label': 'Kaioken', 'keep_skin': True,
         'dark': [46, 8, 10], 'mid': [212, 38, 34], 'lit': [255, 112, 72],
         'trim': [255, 176, 68], 'outline': [34, 6, 8], 'rim': [255, 84, 62],
     },
@@ -282,12 +282,12 @@ PALETTE_MODES = {
         'trim': [244, 68, 52], 'outline': [36, 18, 6], 'rim': [255, 226, 92],
     },
     'orange-namek': {
-        'label': 'Orange', 'keep_skin': False,
+        'label': 'Orange', 'keep_skin': True,
         'dark': [56, 20, 6], 'mid': [218, 108, 18], 'lit': [255, 172, 56],
         'trim': [124, 66, 178], 'outline': [36, 14, 6], 'rim': [255, 206, 108],
     },
     'cell-max': {
-        'label': 'Cell Max', 'keep_skin': False,
+        'label': 'Cell Max', 'keep_skin': True,
         'dark': [46, 8, 10], 'mid': [182, 34, 34], 'lit': [242, 86, 68],
         'trim': [122, 214, 58], 'outline': [28, 8, 10], 'rim': [255, 108, 88],
     },
@@ -302,7 +302,7 @@ PALETTE_MODES = {
         'trim': [232, 52, 68], 'outline': [10, 18, 32], 'rim': [118, 242, 255],
     },
     'majin-god': {
-        'label': 'Majin God', 'keep_skin': False,
+        'label': 'Majin God', 'keep_skin': True,
         'dark': [38, 24, 68], 'mid': [168, 138, 218], 'lit': [232, 214, 255],
         'trim': [108, 240, 255], 'outline': [22, 12, 38], 'rim': [172, 242, 255],
     },
@@ -322,7 +322,7 @@ PALETTE_MODES = {
         'trim': [255, 96, 196], 'outline': [14, 18, 38], 'rim': [96, 244, 255],
     },
     'demon-slate': {
-        'label': 'Demon Slate', 'keep_skin': False,
+        'label': 'Demon Slate', 'keep_skin': True,
         'dark': [16, 18, 28], 'mid': [62, 78, 102], 'lit': [142, 174, 206],
         'trim': [218, 46, 52], 'outline': [14, 12, 22], 'rim': [162, 198, 232],
     },
@@ -643,10 +643,8 @@ for _pm_key, _pm_zones in HAIR_TRIM_OVERRIDES.items():
         PALETTE_MODES[_pm_key]['trim_ramp'] = _pm_zones['trim_ramp']
         PALETTE_MODES[_pm_key]['hair_glow'] = _pm_zones['hair_glow']
         PALETTE_MODES[_pm_key]['eye_glow'] = _pm_zones['eye_glow']
-        if 'skin_tint' in _pm_zones:
-            PALETTE_MODES[_pm_key]['skin_tint'] = _pm_zones['skin_tint']
-        if 'keep_skin' in _pm_zones:
-            PALETTE_MODES[_pm_key]['keep_skin'] = _pm_zones['keep_skin']
+        PALETTE_MODES[_pm_key]['keep_skin'] = True
+        PALETTE_MODES[_pm_key].pop('skin_tint', None)
         if 'split_right' in _pm_zones:
             PALETTE_MODES[_pm_key]['split_right'] = _pm_zones['split_right']
 
