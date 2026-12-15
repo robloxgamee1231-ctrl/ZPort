@@ -6,6 +6,7 @@ on:
     paths:
       - 'build.py'
       - 'optimize.py'
+      - 'mod_data.py'
       - 'fan_sprites.py'
       - 'native_mod.py'
       - 'requirements.txt'
@@ -14,7 +15,9 @@ on:
       - 'shell.js'
       - 'pc-controls.js'
       - 'browser.js'
+      - 'pixel-fx.js'
       - 'fan-skins.js'
+      - 'game-mod.js'
       - 'mod-movesets.js'
       - 'in-game-select.js'
       - 'resolution.js'

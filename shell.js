@@ -207,12 +207,47 @@
     if (preset.speed && preset.speed !== 1) parts.push(`${Number(preset.speed).toFixed(2)}× speed`);
     if (preset.jump && preset.jump !== 1) parts.push(`${Number(preset.jump).toFixed(2)}× jump`);
     const statsText = parts.length ? ` (${parts.join(', ')})` : '';
-    const kind = customProfile ? 'Custom palette built from' : 'Real pixel-art sheets baked from';
-    modHelp.textContent = `${kind} ${preset.baseLabel || 'the base fighter'} — pick ${preset.baseLabel || 'the matching fighter'} in-game (or click its tile on Character Select) to play as ${preset.name}${statsText}.`;
+    const kind = customProfile ? 'Custom filter profile built from' : 'Real Z Legends 3 pixel-art form of';
+    const ultTxt = preset.ultName ? ` · ULT: ${preset.ultName}` : '';
+    modHelp.textContent = `${kind} ${preset.baseLabel || 'the base fighter'} — click ${preset.baseLabel || 'that fighter'} in Character Select to equip ${preset.name}${ultTxt}${statsText}.`;
+  }
+
+  function populateAllModsDropdown() {
+    const group = document.getElementById('all-mods-group');
+    const roster = skinApi()?.getRoster?.();
+    if (!group || !roster || !Array.isArray(roster.fighters)) return;
+    const prev = fanSkin.value;
+    while (group.firstChild) group.removeChild(group.firstChild);
+    for (const f of roster.fighters) {
+      for (const fm of (f.forms || [])) {
+        const opt = document.createElement('option');
+        opt.value = fm.id;
+        opt.textContent = `${f.label} — ${fm.name}`;
+        group.appendChild(opt);
+      }
+    }
+    let saved = prev;
+    if (!saved || saved === 'original') {
+      try { saved = localStorage.getItem('ZLegendsFanSkin') || 'original'; } catch (_) {}
+    }
+    if (saved && [...fanSkin.options].some(o => o.value === saved)) fanSkin.value = saved;
+  }
+
+  const stageModeSel = document.getElementById('stage-mode');
+  function applyStageMode() {
+    const mode = stageModeSel?.value || 'normal';
+    try { frame.contentWindow?.ZLGameMod?.setStageMode?.(mode); } catch (_) {}
+    try { localStorage.setItem('ZLegendsStageMode', mode); } catch (_) {}
+  }
+  if (stageModeSel) {
+    try { stageModeSel.value = localStorage.getItem('ZLegendsStageMode') || 'normal'; } catch (_) {}
+    stageModeSel.addEventListener('change', applyStageMode);
   }
 
   function applyFanSkin() {
     populateBaseFighters();
+    populateAllModsDropdown();
+    applyStageMode();
     const val = fanSkin.value || 'original';
     const custom = customFighters.find(f => f.id === val) || null;
     if (custom) skinApi()?.setProfile(custom);
@@ -221,6 +256,10 @@
     updateModHelp(val, custom);
   }
   window.ZLUpdateModHelp = (val) => {
+    populateAllModsDropdown();
+    if (val && fanSkin.value !== val && [...fanSkin.options].some(o => o.value === val)) {
+      fanSkin.value = val;
+    }
     const custom = customFighters.find(f => f.id === val) || null;
     updateModHelp(val, custom);
   };
@@ -229,7 +268,15 @@
   try { fanSkin.value = localStorage.getItem('ZLegendsFanSkin') || 'original'; } catch (_) {}
   if (!fanSkin.value) fanSkin.value = 'original';
   fanSkin.addEventListener('change', applyFanSkin);
-  frame.addEventListener('load', applyFanSkin);
+  frame.addEventListener('load', () => {
+    applyFanSkin();
+    try {
+      frame.contentWindow?.addEventListener?.('zl-roster-ready', () => {
+        populateAllModsDropdown();
+        applyFanSkin();
+      });
+    } catch (_) {}
+  });
 
   for (const input of [cfHue, cfSat, cfBright, cfSpeed, cfJump]) {
     if (input) input.addEventListener('input', updateCreatorPreview);
@@ -303,7 +350,7 @@
     if (e.ctrlKey || e.altKey || e.metaKey || interactive(e.target)) return;
     try {
       const cw = frame.contentWindow;
-      if (['Tab', 'ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD', 'Enter', 'Space', 'KeyZ', 'KeyJ'].includes(e.code) &&
+      if (['Tab', 'KeyF', 'Escape', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD', 'Enter', 'Space', 'KeyZ', 'KeyJ'].includes(e.code) &&
           cw?.ZLInGameSelect?.handleKey?.(e.code)) { e.preventDefault(); return; }
     } catch (_) {}
     if (controller()?.keyDown(e.code)) e.preventDefault();
