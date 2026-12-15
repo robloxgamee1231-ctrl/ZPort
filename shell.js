@@ -125,8 +125,78 @@
     }
   }
 
+  function movesetApi() { try { return frame.contentWindow?.ZLModMovesets; } catch (_) { return null; } }
+  const movesetCard = document.getElementById('moveset-card');
+
+  function renderMovesetCard(id, customProfile) {
+    if (!movesetCard) return;
+    while (movesetCard.firstChild) movesetCard.removeChild(movesetCard.firstChild);
+    const data = (!customProfile && id && id !== 'original') ? movesetApi()?.getMoveList?.(id) : null;
+    if (!data) { movesetCard.hidden = true; return; }
+
+    const head = document.createElement('div');
+    head.className = 'ms-head';
+    const title = document.createElement('span');
+    title.className = 'ms-title';
+    title.textContent = data.title;
+    const arch = document.createElement('span');
+    arch.className = 'ms-arch';
+    arch.textContent = data.archetype;
+    head.appendChild(title);
+    head.appendChild(arch);
+    movesetCard.appendChild(head);
+
+    if (data.summary) {
+      const sum = document.createElement('p');
+      sum.className = 'ms-summary';
+      sum.textContent = data.summary;
+      movesetCard.appendChild(sum);
+    }
+
+    const stats = document.createElement('div');
+    stats.className = 'ms-stats';
+    const chips = [
+      `SPD ${Number(data.speed).toFixed(2)}×`,
+      `JMP ${Number(data.jump).toFixed(2)}×`,
+      `BEAM ${Number(data.beamDmg).toFixed(2)}×`,
+      `SPHERE ${Number(data.sphereDmg).toFixed(2)}×`,
+      `PUSH ${Number(data.beamPush).toFixed(2)}×`,
+      `ULT +${Math.round((Number(data.ultimateMult) - 1) * 100)}%`
+    ];
+    for (const label of chips) {
+      const c = document.createElement('span');
+      c.className = 'ms-chip';
+      c.textContent = label;
+      stats.appendChild(c);
+    }
+    movesetCard.appendChild(stats);
+
+    if (Array.isArray(data.signatures) && data.signatures.length) {
+      const list = document.createElement('div');
+      list.className = 'ms-list';
+      for (const sig of data.signatures) {
+        const row = document.createElement('div');
+        row.className = 'ms-row';
+        const key = document.createElement('kbd');
+        key.textContent = sig.key;
+        const name = document.createElement('span');
+        name.textContent = sig.label;
+        const bonus = document.createElement('span');
+        bonus.className = 'ms-bonus';
+        bonus.textContent = `+${Math.round((sig.dmg - 1) * 100)}% DMG`;
+        row.appendChild(key);
+        row.appendChild(name);
+        row.appendChild(bonus);
+        list.appendChild(row);
+      }
+      movesetCard.appendChild(list);
+    }
+    movesetCard.hidden = false;
+  }
+
   function updateModHelp(id, customProfile) {
     if (deleteCustomBtn) deleteCustomBtn.hidden = !customProfile;
+    renderMovesetCard(id, customProfile);
     if (!modHelp) return;
     const preset = customProfile || skinApi()?.PRESETS?.[id];
     if (!preset) {

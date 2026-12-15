@@ -27,10 +27,10 @@ def _make_fixture_data():
 
     t56_anims = [
         ['Idle', 0, False, 1, 0, False, 1, [_make_frame('images/gogetassjblue_inimigo-sheet0.png', 200)]],
-        ['Special_Kamehameha', 0, False, 1, 0, False, 2, [_make_frame('images/gogetassjblue_inimigo-sheet0.png', 200)]],
-        ['UltimateAttack', 0, False, 1, 0, False, 3, [_make_frame('images/gogetassjblue_inimigo-sheet0.png', 200)]],
-        ['Intro_Fusion', 0, False, 1, 0, False, 4, [_make_frame('images/gogetassjblue_inimigo-sheet0.png', 200)]],
-        ['Victory_Pose', 0, False, 1, 0, False, 5, [_make_frame('images/gogetassjblue_inimigo-sheet0.png', 200)]],
+        ['Special_Kamehameha', 0, False, 12, 0, False, 2, [_make_frame('images/gogetassjblue_inimigo-sheet0.png', 200)]],
+        ['UltimateAttack', 0, False, 10, 0, False, 3, [_make_frame('images/gogetassjblue_inimigo-sheet0.png', 200)]],
+        ['Intro_Fusion', 0, False, 8, 0, False, 4, [_make_frame('images/gogetassjblue_inimigo-sheet0.png', 200)]],
+        ['Victory_Pose', 0, False, 6, 0, False, 5, [_make_frame('images/gogetassjblue_inimigo-sheet0.png', 200)]],
     ]
     t267_anims = [
         ['GogetaBlue_Ultimate', 0, False, 1, 0, False, 10, [_make_frame('images/cs.png', 300)]],
@@ -38,14 +38,18 @@ def _make_fixture_data():
     ]
     types = [
         ['t56', 0, False, [], 0, False, None, t56_anims],
-        ['t89', 0, False, [], 0, False, None, [['Special_DeathBeam', 0, False, 1, 0, False, 6, []]]],
+        ['t89', 0, False, [], 0, False, None, [['Special_DeathBeam', 0, False, 14, 0, False, 6, []]]],
         ['t240', 0, False, [], 0, False, None, t240_anims],
         ['t247', 0, False, [], 0, False, None, [['Default', 0, False, 1, 0, False, 20, t247_frames]]],
         ['t267', 0, False, [], 0, False, None, t267_anims],
     ]
     # Nested global variable inside a group list inside VARIAVEIS
     events = [
-        ['VARIAVEIS', [['Group', [1, 'SelecionarIdioma', 0, 0, False, False, 99, False]]]],
+        ['VARIAVEIS', [
+            ['Group', [1, 'SelecionarIdioma', 0, 0, False, False, 99, False]],
+            [1, 'Kamehameha_Dano', 0, 0, False, False, 100, False],
+            [1, 'UltimateDoJogador', 0, 0, False, False, 101, False],
+        ]],
     ]
     return {'c2dictionary': True, 'project': [None, None, None, types, [], [], events]}
 
@@ -111,11 +115,14 @@ class NativeModTests(unittest.TestCase):
 
             moves = json.loads((root / 'mod-moves.json').read_text(encoding='utf-8'))
             self.assertIn('Special_Kamehameha', moves['gogito']['specials'])
+            self.assertEqual(moves['gogito']['animMeta']['t56:Special_Kamehameha']['speed'], 12.0)
             self.assertIn('UltimateAttack', moves['gogito']['ultimates'])
             self.assertIn('Intro_Fusion', moves['gogito']['intros'])
             self.assertIn('Victory_Pose', moves['gogito']['victories'])
             self.assertIn('GogetaBlue_Ultimate', moves['gogito']['nativeCutscenes'])
             self.assertIn('Freeza_Intro', moves['black-frieza']['nativeCutscenes'])
+            self.assertEqual(report['combat_globals']['Kamehameha_Dano'], 0)
+            self.assertEqual(report['combat_globals']['UltimateDoJogador'], 0)
 
 
     def test_bad_t240_schema_raises(self):
