@@ -1136,7 +1136,7 @@
       .replace(/vegetto/g, 'vegito')
       .replace(/ssj\s*blue/g, 'blue')
       .replace(/super\s*saiyan/g, 'ssj')
-      .replace(/ultra\s*instinct/g, 'ui')
+      .replace(/ultra\s*instinct|ultra\s*instinto/g, 'ui')
       .replace(/[^a-z0-9]/g, '');
   }
 
@@ -1154,13 +1154,18 @@
   function updateNativeNameplate(runtime, profile) {
     const textPlugin = window.cr?.plugins_?.Text;
     const sfPlugin = window.cr?.plugins_?.Spritefont2;
-    if ((!textPlugin && !sfPlugin) || !Array.isArray(runtime?.types_by_index)) return;
+    if (!Array.isArray(runtime?.types_by_index)) return;
     const layout = runtime.running_layout?.name;
     if (layout !== BATTLE_LAYOUT && layout !== SELECT_LAYOUT) return;
     const baseNeedle = profile?.baseLabel ? profile.baseLabel.toLowerCase() : '';
     const baseNorm = profile?.baseLabel ? normName(profile.baseLabel) : '';
     for (const type of runtime.types_by_index) {
-      if (!type || (type.plugin !== textPlugin && type.plugin !== sfPlugin) || !Array.isArray(type.instances)) continue;
+      if (!type || !Array.isArray(type.instances)) continue;
+      // Match C2 Text, Spritefont2, and the game's actual Battle HUD nameplate object (t253)
+      const isTextType = (textPlugin && type.plugin === textPlugin) ||
+        (sfPlugin && type.plugin === sfPlugin) ||
+        type.name === 't253';
+      if (!isTextType) continue;
       for (const inst of type.instances) {
         if (!inst || typeof inst.text !== 'string') continue;
         if (!savedTexts.has(inst)) savedTexts.set(inst, inst.text);
