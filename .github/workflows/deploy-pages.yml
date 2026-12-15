@@ -18,6 +18,7 @@ on:
       - 'pixel-fx.js'
       - 'fan-skins.js'
       - 'game-mod.js'
+      - 'mod-vfx.js'
       - 'mod-movesets.js'
       - 'in-game-select.js'
       - 'resolution.js'
