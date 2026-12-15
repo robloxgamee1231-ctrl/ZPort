@@ -1,195 +1,89 @@
-/* Player-only native pixel-art renderer mod for Z Legends 3:
-   1. Swaps real baked pixel-art fighter sprite sheets (fan-sprites/) in WebGL & Canvas 2D.
-   2. Swaps the player's real in-battle HUD faceset portrait (t247, left side only) to mod-portraits/.
-   3. Zero CSS/canvas hue-rotate filters on modded fighters or 2048x2048 cutscene sheets.
-   4. Supports custom user-created fighters across all 45 base movesets + silent anti-softlock watchdog. */
+/* Real-art form & Ultimate cutscene renderer mod for Z Legends 3: NDX Overdrive Edition.
+   Supports ALL 45 base fighters x 3 modded forms (135 forms total) driven by mod-roster.json:
+     1. Transforms the game's REAL hand-drawn pixel-art fighter sheets (t55..t99) via ZLPixelFX.
+     2. Transforms the REAL Character Select P1 big preview (t236, x < 542) live when picking a form.
+     3. Swaps the P1 in-battle HUD faceset (t247, x < 542) to mod-portraits/<fid>-<formIdx>.png.
+     4. Transforms the active sub-rect of REAL t267 Ultimate/Intro/Victory cutscenes (zero 2048x2048 OOM!).
+     5. Keeps every modded fighter cleanly on its real base fighterId (1..45) — zero Jogador 46..69 crashes. */
 (() => {
   'use strict';
+
   const BATTLE_LAYOUT = 'Cena De Luta';
   const SELECT_LAYOUT = 'Nova Selecao De Personagens';
-  const MENU_LAYOUT = 'Menu Inicial';
-  const BASE_FIGHTERS = [
-    { type: 't55', prefix: 'gokuui_', label: 'Goku Ultra Instinct', fighterId: 1 },
-    { type: 't56', prefix: 'gogetassjblue_', label: 'Gogeta Blue', fighterId: 2 },
-    { type: 't57', prefix: 'vegettossjblue_', label: 'Vegito Blue', fighterId: 3 },
-    { type: 't58', prefix: 'vegetasagasaiyan_', label: 'Vegeta (Saiyan Saga)', fighterId: 11 },
-    { type: 't59', prefix: 'moro73_', label: 'Moro 73', fighterId: 5 },
-    { type: 't60', prefix: 'gogetassj4_', label: 'Gogeta SSJ4', fighterId: 4 },
-    { type: 't61', prefix: 'kefla_', label: 'Kefla', fighterId: 10 },
-    { type: 't62', prefix: 'hitto_', label: 'Hit', fighterId: 12 },
-    { type: 't63', prefix: 'gohanssj2_', label: 'Gohan SSJ2', fighterId: 6 },
-    { type: 't64', prefix: 'raditz_', label: 'Raditz', fighterId: 7 },
-    { type: 't65', prefix: 'bardockssj_', label: 'Bardock SSJ', fighterId: 14 },
-    { type: 't66', prefix: 'tienshihan_', label: 'Tien', fighterId: 8 },
-    { type: 't67', prefix: 'bardock_', label: 'Bardock', fighterId: 13 },
-    { type: 't68', prefix: 'gohanbeast_', label: 'Gohan Beast', fighterId: 15 },
-    { type: 't69', prefix: 'brolyz_', label: 'Broly Z', fighterId: 9 },
-    { type: 't70', prefix: 'brolyikari_', label: 'Broly Ikari', fighterId: 16 },
-    { type: 't71', prefix: 'gokubase_', label: 'Goku Base', fighterId: 17 },
-    { type: 't72', prefix: 'gokussj_', label: 'Goku SSJ', fighterId: 18 },
-    { type: 't73', prefix: 'gokublackrose_', label: 'Goku Black Rosé', fighterId: 19 },
-    { type: 't74', prefix: 'miraitrunks_', label: 'Future Trunks', fighterId: 20 },
-    { type: 't75', prefix: 'zamasufusion_', label: 'Fused Zamasu', fighterId: 21 },
-    { type: 't76', prefix: 'jiren_', label: 'Jiren', fighterId: 22 },
-    { type: 't77', prefix: 'superbaby2_', label: 'Super Baby 2', fighterId: 23 },
-    { type: 't78', prefix: 'janemba_', label: 'Janemba', fighterId: 24 },
-    { type: 't79', prefix: 'vegetassj_', label: 'Vegeta SSJ', fighterId: 26 },
-    { type: 't80', prefix: 'vegetaegosuperior_', label: 'Vegeta Ultra Ego', fighterId: 34 },
-    { type: 't81', prefix: 'nappa_', label: 'Nappa', fighterId: 25 },
-    { type: 't82', prefix: 'android18_', label: 'Android 18', fighterId: 29 },
-    { type: 't83', prefix: 'miraigohan_', label: 'Future Gohan', fighterId: 27 },
-    { type: 't84', prefix: 'piccolo_', label: 'Piccolo', fighterId: 28 },
-    { type: 't85', prefix: 'android17_', label: 'Android 17', fighterId: 31 },
-    { type: 't86', prefix: 'bills_', label: 'Beerus', fighterId: 30 },
-    { type: 't87', prefix: 'kidbuu_', label: 'Kid Buu', fighterId: 33 },
-    { type: 't88', prefix: 'cell_', label: 'Cell', fighterId: 32 },
-    { type: 't89', prefix: 'freeza_', label: 'Frieza', fighterId: 35 },
-    { type: 't90', prefix: 'gokublue_', label: 'Goku Blue', fighterId: 36 },
-    { type: 't91', prefix: 'ginyu_', label: 'Ginyu', fighterId: 37 },
-    { type: 't92', prefix: 'gohanultimate_', label: 'Ultimate Gohan', fighterId: 39 },
-    { type: 't93', prefix: 'majinbuu_', label: 'Majin Buu', fighterId: 38 },
-    { type: 't94', prefix: 'vegetabase_', label: 'Vegeta Base', fighterId: 40 },
-    { type: 't95', prefix: 'cooler_', label: 'Cooler', fighterId: 41 },
-    { type: 't96', prefix: 'krillin_', label: 'Krillin', fighterId: 42 },
-    { type: 't97', prefix: 'supertrunks_', label: 'Super Trunks', fighterId: 43 },
-    { type: 't98', prefix: 'android21_', label: 'Android 21', fighterId: 44 },
-    { type: 't99', prefix: 'gokugt_', label: 'Goku GT', fighterId: 45 }
-  ];
-  const baseByType = new Map(BASE_FIGHTERS.map(f => [f.type, f]));
+  const MAX_SHEET_CACHE = 12;
+  const MAX_CUTIN_CACHE = 24;
 
-  const PRESETS = {
-    gogito: {
-      id: 'gogito', name: 'GOGITO', baseLabel: 'Gogeta Blue or Vegito Blue',
-      type: 't56', types: ['t56', 't57'], prefix: 'gogetassjblue_', prefixes: ['gogetassjblue_', 'vegettossjblue_'],
-      fighterId: 2, fighterIds: [2, 3], source: 'fan-sprites/gogito', speed: 1.40, jump: 1.18, badge: '#6ef2ff',
-      cutscenePrefixes: ['GogetaBlue_', 'VegettoBlue_', 'Gogeta_']
-    },
-    lol: {
-      id: 'lol', name: 'Lol', baseLabel: 'Vegito Blue',
-      type: 't57', prefix: 'vegettossjblue_', fighterId: 3, source: 'fan-sprites/lol', speed: 1, jump: 1, badge: '#c06bff',
-      cutscenePrefixes: ['VegettoBlue_']
-    },
-    ndx: {
-      id: 'ndx', name: 'Ndx', baseLabel: 'Gogeta Blue',
-      type: 't56', prefix: 'gogetassjblue_', fighterId: 2, source: 'fan-sprites/ndx', speed: 1, jump: 1, badge: '#c06bff',
-      cutscenePrefixes: ['GogetaBlue_']
-    },
-    'ue-vegito': {
-      id: 'ue-vegito', name: 'Ultra Ego Vegito', baseLabel: 'Vegito Blue',
-      type: 't57', prefix: 'vegettossjblue_', fighterId: 3, source: 'fan-sprites/ue-vegito', speed: 1.18, jump: 1.08, badge: '#c06bff',
-      cutscenePrefixes: ['VegettoBlue_']
-    },
-    'ue-gogeta': {
-      id: 'ue-gogeta', name: 'Ultra Ego Gogeta', baseLabel: 'Gogeta Blue',
-      type: 't56', prefix: 'gogetassjblue_', fighterId: 2, source: 'fan-sprites/ue-gogeta', speed: 1.22, jump: 1.10, badge: '#b85cff',
-      cutscenePrefixes: ['GogetaBlue_']
-    },
-    'black-frieza': {
-      id: 'black-frieza', name: 'Black Frieza', baseLabel: 'Frieza',
-      type: 't89', prefix: 'freeza_', fighterId: 35, source: 'fan-sprites/black-frieza', speed: 1.28, jump: 1.14, badge: '#a389ff',
-      cutscenePrefixes: ['Freeza_']
-    },
-    'golden-cooler': {
-      id: 'golden-cooler', name: 'Golden Cooler', baseLabel: 'Cooler',
-      type: 't95', prefix: 'cooler_', fighterId: 41, source: 'fan-sprites/golden-cooler', speed: 1.16, jump: 1.06, badge: '#ffd24d',
-      cutscenePrefixes: ['Cooler_']
-    },
-    'shadow-ui-goku': {
-      id: 'shadow-ui-goku', name: 'Shadow UI Goku', baseLabel: 'Goku Ultra Instinct',
-      type: 't55', prefix: 'gokuui_', fighterId: 1, source: 'fan-sprites/shadow-ui-goku', speed: 1.32, jump: 1.16, badge: '#99b8ff',
-      cutscenePrefixes: ['GokuUi_', 'GokuMUI_', 'GokuBlue_']
-    },
-    'ssj5-goku': {
-      id: 'ssj5-goku', name: 'SSJ5 Goku', baseLabel: 'Goku GT',
-      type: 't99', prefix: 'gokugt_', fighterId: 45, source: 'fan-sprites/ssj5-goku', speed: 1.24, jump: 1.12, badge: '#e8edf7',
-      cutscenePrefixes: ['GokuGT_', 'GokuSsj4_']
-    },
-    'broly-ssj4-berserk': {
-      id: 'broly-ssj4-berserk', name: 'Broly Berserk', baseLabel: 'Broly Z',
-      type: 't69', prefix: 'brolyz_', fighterId: 9, source: 'fan-sprites/broly-ssj4-berserk', speed: 1.14, jump: 1.10, badge: '#ff5252',
-      cutscenePrefixes: ['BrolyZ_', 'Broly_']
-    },
-    'xeno-goku-black': {
-      id: 'xeno-goku-black', name: 'Xeno Goku Black', baseLabel: 'Goku Black Rosé',
-      type: 't73', prefix: 'gokublackrose_', fighterId: 19, source: 'fan-sprites/xeno-goku-black', speed: 1.26, jump: 1.12, badge: '#ff6ec7',
-      cutscenePrefixes: ['GokuBlackRose_', 'GokuBlack_']
-    },
-    'gohan-beast-max': {
-      id: 'gohan-beast-max', name: 'Gohan Beast Max', baseLabel: 'Gohan Beast',
-      type: 't68', prefix: 'gohanbeast_', fighterId: 15, source: 'fan-sprites/gohan-beast-max', speed: 1.25, jump: 1.14, badge: '#ff7a7a',
-      cutscenePrefixes: ['GohanBeast_', 'GohanMistico_']
-    },
-    'kaioken-100': {
-      id: 'kaioken-100', name: 'Kaioken ×100 Goku', baseLabel: 'Goku SSJ',
-      type: 't72', prefix: 'gokussj_', fighterId: 18, source: 'fan-sprites/kaioken-100', speed: 1.35, jump: 1.16, badge: '#ff3b3b',
-      cutscenePrefixes: ['GokuSsj_', 'GokuBlue_']
-    },
-    'void-jiren': {
-      id: 'void-jiren', name: 'Void Jiren', baseLabel: 'Jiren',
-      type: 't76', prefix: 'jiren_', fighterId: 22, source: 'fan-sprites/void-jiren', speed: 1.18, jump: 1.12, badge: '#ff6b6b',
-      cutscenePrefixes: ['Jiren_']
-    },
-    'shadow-trunks': {
-      id: 'shadow-trunks', name: 'Shadow Trunks', baseLabel: 'Future Trunks',
-      type: 't74', prefix: 'miraitrunks_', fighterId: 20, source: 'fan-sprites/shadow-trunks', speed: 1.28, jump: 1.14, badge: '#54e6ff',
-      cutscenePrefixes: ['MiraiTrunks_', 'Trunks_']
-    },
-    'golden-frieza': {
-      id: 'golden-frieza', name: 'Golden Frieza', baseLabel: 'Frieza',
-      type: 't89', prefix: 'freeza_', fighterId: 35, source: 'fan-sprites/golden-frieza', speed: 1.26, jump: 1.12, badge: '#ffd63e',
-      cutscenePrefixes: ['Freeza_']
-    },
-    'ego-vegeta-ultra': {
-      id: 'ego-vegeta-ultra', name: 'Ego Vegeta Ultra', baseLabel: 'Vegeta Ultra Ego',
-      type: 't80', prefix: 'vegetaegosuperior_', fighterId: 34, source: 'fan-sprites/ego-vegeta-ultra', speed: 1.24, jump: 1.10, badge: '#cc58ff',
-      cutscenePrefixes: ['VegetaEgo_', 'Vegeta_']
-    },
-    'orange-piccolo': {
-      id: 'orange-piccolo', name: 'Orange Piccolo', baseLabel: 'Piccolo',
-      type: 't84', prefix: 'piccolo_', fighterId: 28, source: 'fan-sprites/orange-piccolo', speed: 1.14, jump: 1.08, badge: '#ff9824',
-      cutscenePrefixes: ['Piccolo_']
-    },
-    'cell-max': {
-      id: 'cell-max', name: 'Cell Max', baseLabel: 'Cell',
-      type: 't88', prefix: 'cell_', fighterId: 32, source: 'fan-sprites/cell-max', speed: 1.12, jump: 1.06, badge: '#ea3a30',
-      cutscenePrefixes: ['Cell_']
-    },
-    'masked-goku-black': {
-      id: 'masked-goku-black', name: 'Masked Goku Black', baseLabel: 'Goku Black Rosé',
-      type: 't73', prefix: 'gokublackrose_', fighterId: 19, source: 'fan-sprites/masked-goku-black', speed: 1.30, jump: 1.14, badge: '#ff4492',
-      cutscenePrefixes: ['GokuBlackRose_', 'GokuBlack_']
-    },
-    'true-mui-goku': {
-      id: 'true-mui-goku', name: 'True MUI Goku', baseLabel: 'Goku Ultra Instinct',
-      type: 't55', prefix: 'gokuui_', fighterId: 1, source: 'fan-sprites/true-mui-goku', speed: 1.38, jump: 1.18, badge: '#d6f2ff',
-      cutscenePrefixes: ['GokuUi_', 'GokuMUI_', 'GokuBlue_']
-    },
-    'ssj3-bardock': {
-      id: 'ssj3-bardock', name: 'SSJ3 Bardock', baseLabel: 'Bardock SSJ',
-      type: 't65', prefix: 'bardockssj_', fighterId: 14, source: 'fan-sprites/ssj3-bardock', speed: 1.24, jump: 1.12, badge: '#ffd63a',
-      cutscenePrefixes: ['BardockSSJ_', 'Bardock_']
-    },
-    'janemba-black': {
-      id: 'janemba-black', name: 'Black Janemba', baseLabel: 'Janemba',
-      type: 't78', prefix: 'janemba_', fighterId: 24, source: 'fan-sprites/janemba-black', speed: 1.26, jump: 1.16, badge: '#92c0e4',
-      cutscenePrefixes: ['Janemba_']
-    },
-    'god-kid-buu': {
-      id: 'god-kid-buu', name: 'God Kid Buu', baseLabel: 'Kid Buu',
-      type: 't87', prefix: 'kidbuu_', fighterId: 33, source: 'fan-sprites/god-kid-buu', speed: 1.34, jump: 1.18, badge: '#c6a8ff',
-      cutscenePrefixes: ['KidBuu_', 'Buu_']
-    }
-  };
+  const BASE_FIGHTERS = [
+    { type: 't55', prefix: 'gokuui_', label: 'Goku Ultra Instinct', fighterId: 1, cutscenePrefixes: ['GokuUi_', 'GokuMUI_', 'GokuBlue_'] },
+    { type: 't56', prefix: 'gogetassjblue_', label: 'Gogeta Blue', fighterId: 2, cutscenePrefixes: ['GogetaBlue_', 'Gogeta_'] },
+    { type: 't57', prefix: 'vegettossjblue_', label: 'Vegito Blue', fighterId: 3, cutscenePrefixes: ['VegettoBlue_', 'Vegetto_'] },
+    { type: 't58', prefix: 'vegetasagasaiyan_', label: 'Vegeta (Saiyan Saga)', fighterId: 11, cutscenePrefixes: ['Vegeta_'] },
+    { type: 't59', prefix: 'moro73_', label: 'Moro 73', fighterId: 5, cutscenePrefixes: ['Moro_'] },
+    { type: 't60', prefix: 'gogetassj4_', label: 'Gogeta SSJ4', fighterId: 4, cutscenePrefixes: ['GogetaSsj4_', 'Gogeta_'] },
+    { type: 't61', prefix: 'kefla_', label: 'Kefla', fighterId: 10, cutscenePrefixes: ['Kefla_'] },
+    { type: 't62', prefix: 'hitto_', label: 'Hit', fighterId: 12, cutscenePrefixes: ['Hitto_', 'Hit_'] },
+    { type: 't63', prefix: 'gohanssj2_', label: 'Gohan SSJ2', fighterId: 6, cutscenePrefixes: ['GohanSsj2_', 'Gohan_'] },
+    { type: 't64', prefix: 'raditz_', label: 'Raditz', fighterId: 7, cutscenePrefixes: ['Raditz_'] },
+    { type: 't65', prefix: 'bardockssj_', label: 'Bardock SSJ', fighterId: 14, cutscenePrefixes: ['BardockSSJ_', 'Bardock_'] },
+    { type: 't66', prefix: 'tienshihan_', label: 'Tien', fighterId: 8, cutscenePrefixes: ['Tien_', 'Tienshihan_'] },
+    { type: 't67', prefix: 'bardock_', label: 'Bardock', fighterId: 13, cutscenePrefixes: ['Bardock_'] },
+    { type: 't68', prefix: 'gohanbeast_', label: 'Gohan Beast', fighterId: 15, cutscenePrefixes: ['GohanBeast_', 'GohanMistico_'] },
+    { type: 't69', prefix: 'brolyz_', label: 'Broly Z', fighterId: 9, cutscenePrefixes: ['BrolyZ_', 'Broly_'] },
+    { type: 't70', prefix: 'brolyikari_', label: 'Broly Ikari', fighterId: 16, cutscenePrefixes: ['BrolyIkari_', 'Broly_'] },
+    { type: 't71', prefix: 'gokubase_', label: 'Goku Base', fighterId: 17, cutscenePrefixes: ['GokuBase_', 'Goku_'] },
+    { type: 't72', prefix: 'gokussj_', label: 'Goku SSJ', fighterId: 18, cutscenePrefixes: ['GokuSsj_', 'Goku_'] },
+    { type: 't73', prefix: 'gokublackrose_', label: 'Goku Black Rosé', fighterId: 19, cutscenePrefixes: ['GokuBlackRose_', 'GokuBlack_'] },
+    { type: 't74', prefix: 'miraitrunks_', label: 'Future Trunks', fighterId: 20, cutscenePrefixes: ['MiraiTrunks_', 'Trunks_'] },
+    { type: 't75', prefix: 'zamasufusion_', label: 'Fused Zamasu', fighterId: 21, cutscenePrefixes: ['ZamasuFusion_', 'Zamasu_'] },
+    { type: 't76', prefix: 'jiren_', label: 'Jiren', fighterId: 22, cutscenePrefixes: ['Jiren_'] },
+    { type: 't77', prefix: 'superbaby2_', label: 'Super Baby 2', fighterId: 23, cutscenePrefixes: ['SuperBaby2_', 'Baby_'] },
+    { type: 't78', prefix: 'janemba_', label: 'Janemba', fighterId: 24, cutscenePrefixes: ['Janemba_'] },
+    { type: 't79', prefix: 'vegetassj_', label: 'Vegeta SSJ', fighterId: 26, cutscenePrefixes: ['VegetaSsj_', 'Vegeta_'] },
+    { type: 't80', prefix: 'vegetaegosuperior_', label: 'Vegeta Ultra Ego', fighterId: 34, cutscenePrefixes: ['VegetaEgo_', 'Vegeta_'] },
+    { type: 't81', prefix: 'nappa_', label: 'Nappa', fighterId: 25, cutscenePrefixes: ['Nappa_'] },
+    { type: 't82', prefix: 'android18_', label: 'Android 18', fighterId: 29, cutscenePrefixes: ['Android18_'] },
+    { type: 't83', prefix: 'miraigohan_', label: 'Future Gohan', fighterId: 27, cutscenePrefixes: ['MiraiGohan_', 'Gohan_'] },
+    { type: 't84', prefix: 'piccolo_', label: 'Piccolo', fighterId: 28, cutscenePrefixes: ['Piccolo_'] },
+    { type: 't85', prefix: 'android17_', label: 'Android 17', fighterId: 31, cutscenePrefixes: ['Android17_'] },
+    { type: 't86', prefix: 'bills_', label: 'Beerus', fighterId: 30, cutscenePrefixes: ['Bills_', 'Beerus_'] },
+    { type: 't87', prefix: 'kidbuu_', label: 'Kid Buu', fighterId: 33, cutscenePrefixes: ['KidBuu_', 'Buu_'] },
+    { type: 't88', prefix: 'cell_', label: 'Cell', fighterId: 32, cutscenePrefixes: ['Cell_'] },
+    { type: 't89', prefix: 'freeza_', label: 'Frieza', fighterId: 35, cutscenePrefixes: ['Freeza_'] },
+    { type: 't90', prefix: 'gokublue_', label: 'Goku Blue', fighterId: 36, cutscenePrefixes: ['GokuBlue_', 'Goku_'] },
+    { type: 't91', prefix: 'ginyu_', label: 'Ginyu', fighterId: 37, cutscenePrefixes: ['Ginyu_'] },
+    { type: 't92', prefix: 'gohanultimate_', label: 'Ultimate Gohan', fighterId: 39, cutscenePrefixes: ['GohanUltimate_', 'Gohan_'] },
+    { type: 't93', prefix: 'majinbuu_', label: 'Majin Buu', fighterId: 38, cutscenePrefixes: ['MajinBuu_', 'Buu_'] },
+    { type: 't94', prefix: 'vegetabase_', label: 'Vegeta Base', fighterId: 40, cutscenePrefixes: ['VegetaBase_', 'Vegeta_'] },
+    { type: 't95', prefix: 'cooler_', label: 'Cooler', fighterId: 41, cutscenePrefixes: ['Cooler_'] },
+    { type: 't96', prefix: 'krillin_', label: 'Krillin', fighterId: 42, cutscenePrefixes: ['Krillin_'] },
+    { type: 't97', prefix: 'supertrunks_', label: 'Super Trunks', fighterId: 43, cutscenePrefixes: ['SuperTrunks_', 'Trunks_'] },
+    { type: 't98', prefix: 'android21_', label: 'Android 21', fighterId: 44, cutscenePrefixes: ['Android21_'] },
+    { type: 't99', prefix: 'gokugt_', label: 'Goku GT', fighterId: 45, cutscenePrefixes: ['GokuGT_', 'GokuSsj4_'] },
+  ];
+
+  const baseByType = new Map(BASE_FIGHTERS.map(f => [f.type, f]));
+  const baseById = new Map(BASE_FIGHTERS.map(f => [f.fighterId, f]));
+
+  let rosterData = null;
+  let rosterPromise = null;
+  let rosterByFighterId = new Map();
+  let paletteMap = {};
+  const PRESETS = {};
 
   let selected = 'original';
   let activeProfile = null;
+  let glLost = false;
   let blockedSince = 0;
   let lowTimescaleSince = 0;
-  let glLost = false;
-  const cache = new Map();
+
+  const sheetCache = new Map();
+  const cutinCache = new Map();
   const facesetCache = new Map();
-  const previewCache = new Map();
   const savedBehaviors = [];
+
+  const sprite = cr.plugins_.Sprite.prototype.Instance.prototype;
+  const drawGL = sprite.drawGL;
+  const draw2d = sprite.draw;
 
   function cacheBust(url) {
     const v = typeof window !== 'undefined' ? window.ZLBuildId : '';
@@ -197,39 +91,106 @@
     return url + (url.includes('?') ? '&' : '?') + 'v=' + encodeURIComponent(String(v));
   }
 
-  function inferPreviewKey(animName) {
-    const s = String(animName || '');
-    if (/ultimate|dramatic|beam|kame|final|supernova|charge|transform|power|intro|victory|vitoria/i.test(s)) return 'power';
-    if (/attack|punch|soco|kick|chute|slash|sword|scythe|combo|heavy|light|special|blast/i.test(s)) return 'attack';
-    return (Math.floor(Date.now() / 320) % 2 === 0) ? '0' : '1';
-  }
-
-  const sprite = cr.plugins_.Sprite.prototype.Instance.prototype;
-  const drawGL = sprite.drawGL;
-  const draw2d = sprite.draw;
-
   function clamp(val, min, max, fallback) {
     const n = Number(val);
     return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
   }
 
-  function isStaticSource(src) {
-    return typeof src === 'string' && (src === 'fan-sprites' || /^fan-sprites\/[a-z0-9-]+$/.test(src));
+  function registerRoster(data) {
+    if (!data || !Array.isArray(data.fighters)) return false;
+    rosterData = data;
+    paletteMap = data.palettes || {};
+    rosterByFighterId = new Map();
+    for (const k of Object.keys(PRESETS)) delete PRESETS[k];
+    for (const f of data.fighters) {
+      rosterByFighterId.set(f.fighterId, f);
+      for (const form of (f.forms || [])) {
+        PRESETS[form.id] = {
+          id: form.id,
+          name: form.name,
+          ultName: form.ultName,
+          baseLabel: f.label,
+          archetype: f.archetype,
+          type: f.type,
+          types: [f.type],
+          prefix: f.prefix,
+          prefixes: [f.prefix],
+          fighterId: f.fighterId,
+          fighterIds: [f.fighterId],
+          formIdx: form.formIdx,
+          paletteMode: form.paletteMode,
+          fx: form.fx,
+          aura1: form.aura1,
+          aura2: form.aura2,
+          speed: form.speed,
+          jump: form.jump,
+          beamDmg: form.beamDmg,
+          ultMult: form.ultMult,
+          badge: form.accent,
+          cutscenePrefixes: f.cutscenePrefixes || [],
+          source: 'pixel-fx',
+        };
+      }
+    }
+    if (typeof window.dispatchEvent === 'function' && typeof Event === 'function') {
+      try { window.dispatchEvent(new Event('zl-roster-ready')); } catch (_) {}
+    }
+    return true;
+  }
+
+  function loadRoster() {
+    if (rosterPromise) return rosterPromise;
+    if (typeof fetch !== 'function') return Promise.resolve(null);
+    rosterPromise = fetch(cacheBust('mod-roster.json'))
+      .then(r => (r.ok ? r.json() : null))
+      .then(json => {
+        if (json) registerRoster(json);
+        return json;
+      })
+      .catch(() => null);
+    return rosterPromise;
+  }
+
+  function getFormsForFighter(fighterId) {
+    const fid = Number(fighterId);
+    const base = baseById.get(fid);
+    const rf = rosterByFighterId.get(fid);
+    if (!base && !rf) return [];
+    const out = [{
+      id: 'original',
+      fighterId: fid,
+      formIdx: 0,
+      name: (rf?.label || base?.label || 'Original') + ' (Base)',
+      ultName: 'Original Ultimate',
+      speed: 1,
+      jump: 1,
+      beamDmg: 1,
+      ultMult: 1,
+      accent: '#8dd0fa',
+      portrait: cacheBust(`mod-portraits/${fid}-0.png`),
+    }];
+    if (rf && Array.isArray(rf.forms)) {
+      for (const fm of rf.forms) {
+        out.push(Object.assign({}, fm, { portrait: cacheBust(`mod-portraits/${fid}-${fm.formIdx}.png`) }));
+      }
+    }
+    return out;
   }
 
   function normalizeProfile(raw) {
     if (!raw || typeof raw !== 'object') return null;
-    const base = baseByType.get(raw.type);
+    const base = baseByType.get(raw.type) || baseById.get(Number(raw.fighterId || 0));
     if (!base && !raw.prefix && !Array.isArray(raw.prefixes)) return null;
     const types = Array.isArray(raw.types) && raw.types.length ? raw.types.map(String) : [base ? base.type : String(raw.type)];
     const prefixes = Array.isArray(raw.prefixes) && raw.prefixes.length ? raw.prefixes.map(String) : [base ? base.prefix : String(raw.prefix)];
-    const source = isStaticSource(raw.source) ? raw.source : 'filter';
     const fighterIds = Array.isArray(raw.fighterIds) && raw.fighterIds.length
       ? raw.fighterIds.map(Number)
       : [Number(raw.fighterId || base?.fighterId || 0)];
     return {
       id: String(raw.id || 'custom').slice(0, 64),
-      name: String(raw.name || base?.label || 'Custom Fighter').slice(0, 40),
+      name: String(raw.name || base?.label || 'Modded Fighter').slice(0, 40),
+      ultName: raw.ultName ? String(raw.ultName) : 'OVERDRIVE FINALE',
+      archetype: raw.archetype ? String(raw.archetype) : '',
       baseLabel: raw.baseLabel ? String(raw.baseLabel) : (base?.label || ''),
       type: types[0],
       types,
@@ -237,158 +198,173 @@
       prefixes,
       fighterId: fighterIds[0] || 0,
       fighterIds,
-      source,
-      cutscenePrefixes: Array.isArray(raw.cutscenePrefixes) ? raw.cutscenePrefixes.map(String) : [],
+      formIdx: Number(raw.formIdx || 0),
+      paletteMode: raw.paletteMode ? String(raw.paletteMode) : '',
+      source: raw.source === 'pixel-fx' ? 'pixel-fx' : 'filter',
+      cutscenePrefixes: Array.isArray(raw.cutscenePrefixes) && raw.cutscenePrefixes.length
+        ? raw.cutscenePrefixes.map(String)
+        : (base?.cutscenePrefixes || []),
       hue: clamp(raw.hue, -360, 360, 0),
       sat: clamp(raw.sat, 0, 250, 100),
       bright: clamp(raw.bright, 40, 180, 100),
       contrast: clamp(raw.contrast, 50, 180, 100),
       speed: clamp(raw.speed, 0.7, 1.8, 1),
       jump: clamp(raw.jump, 0.7, 1.6, 1),
-      badge: typeof raw.badge === 'string' ? raw.badge : '#8dd0fa'
+      beamDmg: clamp(raw.beamDmg, 0.7, 2.0, 1),
+      ultMult: clamp(raw.ultMult, 1.0, 2.2, 1),
+      aura1: Array.isArray(raw.aura1) ? raw.aura1 : null,
+      aura2: Array.isArray(raw.aura2) ? raw.aura2 : null,
+      fx: raw.fx ? String(raw.fx) : '',
+      badge: typeof raw.badge === 'string' ? raw.badge : '#6ef2ff',
     };
+  }
+
+  function paintCustomFilter(img, profile) {
+    if (typeof document === 'undefined' || !document.createElement) return img;
+    const w = img.naturalWidth || img.width || 0;
+    const h = img.naturalHeight || img.height || 0;
+    if (!(w > 0 && h > 0)) return img;
+    try {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const ctx = c.getContext('2d');
+      if (!ctx) return img;
+      if ('filter' in ctx) {
+        ctx.filter = `hue-rotate(${Math.round(profile.hue)}deg) saturate(${Math.round(profile.sat)}%) brightness(${Math.round(profile.bright)}%) contrast(${Math.round(profile.contrast)}%)`;
+      }
+      ctx.drawImage(img, 0, 0, w, h);
+      return c;
+    } catch (_) {
+      return img;
+    }
+  }
+
+  function evictOldest(map, maxSize, glwrap) {
+    while (map.size >= maxSize) {
+      const firstKey = map.keys().next().value;
+      if (firstKey === undefined) break;
+      const entry = map.get(firstKey);
+      map.delete(firstKey);
+      disposeEntry(entry, glwrap);
+    }
+  }
+
+  function disposeEntry(entry, glwrap) {
+    if (!entry) return;
+    if (entry.texture && glwrap && !glLost) {
+      try { glwrap.deleteTexture(entry.texture); } catch (_) {}
+    }
+    if (entry.source && entry.source !== entry.img && 'width' in entry.source) {
+      try { entry.source.width = 0; entry.source.height = 0; } catch (_) {}
+    }
+  }
+
+  function clearMap(map, glwrap) {
+    for (const entry of map.values()) disposeEntry(entry, glwrap);
+    map.clear();
+  }
+
+  function clearTextures() {
+    const runtime = window.cr_getC2Runtime?.();
+    clearMap(sheetCache, runtime?.glwrap);
+    clearMap(cutinCache, runtime?.glwrap);
+    clearMap(facesetCache, runtime?.glwrap);
+    if (runtime) runtime.redraw = true;
   }
 
   function matchesType(profile, typeName) {
     return !!(profile && typeName && profile.types.includes(typeName));
   }
 
-  function matchingFilename(profile, textureFile) {
-    if (!profile || !textureFile || !textureFile.endsWith('.png')) return null;
-    for (const prefix of profile.prefixes) {
-      if (prefix && textureFile.startsWith('images/' + prefix)) {
-        return textureFile.slice('images/'.length);
-      }
-    }
-    return null;
-  }
-
-  function filterString(profile) {
-    return `hue-rotate(${Math.round(profile.hue)}deg) saturate(${Math.round(profile.sat)}%) brightness(${Math.round(profile.bright)}%) contrast(${Math.round(profile.contrast)}%)`;
-  }
-
-  function needsVisualSwap(profile) {
-    if (!profile) return false;
-    if (isStaticSource(profile.source)) return true;
-    return profile.hue !== 0 || profile.sat !== 100 || profile.bright !== 100 || profile.contrast !== 100;
-  }
-
-  function match(instance) {
-    const profile = activeProfile;
-    const frame = instance?.curFrame;
-    if (!profile || !needsVisualSwap(profile) ||
-        instance?.runtime?.running_layout?.name !== BATTLE_LAYOUT ||
-        !matchesType(profile, instance?.type?.name) || !frame) return null;
-    return matchingFilename(profile, frame.texture_file);
-  }
-
-  function paintFiltered(img, filterCss) {
-    if (typeof document === 'undefined' || !document.createElement) return img;
-    const w = img.naturalWidth || img.width;
-    const h = img.naturalHeight || img.height;
-    if (!(w > 0 && h > 0)) return img;
-    try {
-      const canvas = document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return img;
-      if ('filter' in ctx) ctx.filter = filterCss;
-      ctx.drawImage(img, 0, 0, w, h);
-      return canvas;
-    } catch (_) {
-      return img;
-    }
-  }
-
-  function getModdedSprite(instance) {
-    const name = match(instance);
-    if (!name) return null;
-    const profile = activeProfile;
-    let entry = cache.get(name);
-    if (entry?.failed) return null;
-    if (!entry) {
-      const img = new Image();
-      entry = { img, source: img, ready: false, texture: null, failed: false };
-      cache.set(name, entry);
-      img.onload = () => {
-        if (activeProfile !== profile || entry.failed) return;
-        entry.source = profile.source === 'filter' ? paintFiltered(img, filterString(profile)) : img;
-        entry.ready = true;
-        instance.runtime.redraw = true;
-      };
-      img.onerror = () => {
-        entry.failed = true;
-        console.error('Could not load modded fighter sprite:', name);
-      };
-      const folder = isStaticSource(profile.source) ? profile.source + '/' : 'images/';
-      img.src = cacheBust(folder + name);
-    }
-    return entry.ready ? entry : null;
-  }
-
-  function loadPreviewEntry(profile, poseKey, runtime) {
-    const key = `${profile.id}:${poseKey}`;
-    let entry = previewCache.get(key);
-    if (entry?.failed) return null;
-    if (!entry) {
-      const img = new Image();
-      const url = cacheBust(`mod-previews/${profile.id}/${poseKey}.png`);
-      entry = { img, source: img, ready: false, texture: null, failed: false, standalone: true, url };
-      previewCache.set(key, entry);
-      img.onload = () => {
-        if (activeProfile !== profile || entry.failed) return;
-        entry.ready = true;
-        if (runtime) runtime.redraw = true;
-      };
-      img.onerror = () => { entry.failed = true; };
-      img.src = url;
-    }
-    return entry.ready ? entry : null;
-  }
-
   function matchesCutsceneAnim(profile, animName) {
     if (!profile || !animName || !profile.cutscenePrefixes.length) return false;
-    return profile.cutscenePrefixes.some(pref => animName.startsWith(pref));
+    return profile.cutscenePrefixes.some(p => animName.startsWith(p));
   }
 
-  function getModdedPreview(instance) {
+  function transformFrameImage(img, profile, isCutscene) {
+    if (profile.source === 'pixel-fx' && profile.paletteMode && paletteMap[profile.paletteMode] && window.ZLPixelFX) {
+      return window.ZLPixelFX.transformImage(img, paletteMap[profile.paletteMode], isCutscene);
+    }
+    return paintCustomFilter(img, profile);
+  }
+
+  function getModdedSheetEntry(instance) {
     const profile = activeProfile;
-    if (!profile || !isStaticSource(profile.source)) return null;
+    const frame = instance?.curFrame;
+    if (!profile || !frame || !frame.texture_file || !frame.texture_file.endsWith('.png')) return null;
     const layout = instance?.runtime?.running_layout?.name;
     const tname = instance?.type?.name;
-    // 1) Character Select big P1 preview (t236, left side x < 542 only).
-    if (tname === 't236' && layout === SELECT_LAYOUT) {
-      if (typeof instance.x === 'number' && instance.x >= 542) return null;
-      return loadPreviewEntry(profile, (Math.floor(Date.now() / 360) % 2 === 0) ? '0' : '1', instance.runtime);
-    }
-    // 2) Intro / Victory / Dramatic cutscene card (t267 -> lightweight 256x144 widescreen card, zero 2048x2048 canvases).
-    if (tname === 't267' && layout === BATTLE_LAYOUT && matchesCutsceneAnim(profile, instance.cur_animation?.name)) {
-      return loadPreviewEntry(profile, 'cutin', instance.runtime);
-    }
-    // 3) Battle fallback for any secondary shared _inimigo sheet inside t55..t99 OR while main sheet loads.
-    //    Guarantees ZERO unmodded original fighter pixels ever flash when a modded fighter is selected!
-    if (layout === BATTLE_LAYOUT && matchesType(profile, tname)) {
-      return loadPreviewEntry(profile, inferPreviewKey(instance.cur_animation?.name), instance.runtime);
-    }
-    return null;
+
+    // 1) In-battle fighter sprites (both primary _jogador and shared secondary _inimigo sheets!).
+    const isBattleFighter = layout === BATTLE_LAYOUT && matchesType(profile, tname);
+    // 2) Character Select P1 big preview (t236, left side x < 542 only!).
+    const isSelectPreview = layout === SELECT_LAYOUT && tname === 't236' && (typeof instance.x !== 'number' || instance.x < 542);
+    if (!isBattleFighter && !isSelectPreview) return null;
+
+    const srcImg = frame.texture_img;
+    if (!srcImg || !(srcImg.naturalWidth || srcImg.width)) return null;
+    const key = `${profile.id}:${frame.texture_file}`;
+    let entry = sheetCache.get(key);
+    if (entry?.ready) return entry;
+    if (entry?.failed) return null;
+
+    evictOldest(sheetCache, MAX_SHEET_CACHE, instance?.runtime?.glwrap);
+    const out = transformFrameImage(srcImg, profile, false);
+    entry = { img: srcImg, source: out, ready: true, texture: null, failed: false, standalone: false };
+    sheetCache.set(key, entry);
+    return entry;
+  }
+
+  // Real t267 Ultimate / Intro / Victory cutscene sub-rect transformer (zero 2048x2048 offscreen OOM!).
+  function getModdedCutsceneEntry(instance) {
+    const profile = activeProfile;
+    const frame = instance?.curFrame;
+    if (!profile || !frame || !frame.texture_img) return null;
+    if (instance?.type?.name !== 't267') return null;
+    if (instance?.runtime?.running_layout?.name !== BATTLE_LAYOUT) return null;
+    const animName = instance?.cur_animation?.name || '';
+    if (!matchesCutsceneAnim(profile, animName)) return null;
+    const srcImg = frame.texture_img;
+    if (!(srcImg.naturalWidth || srcImg.width)) return null;
+
+    const sx = frame.offx || 0;
+    const sy = frame.offy || 0;
+    const sw = frame.width || srcImg.naturalWidth || srcImg.width;
+    const sh = frame.height || srcImg.naturalHeight || srcImg.height;
+    // Guard against absurdly huge full-atlas frames; only sub-rect transforms stay ultra-fast and safe.
+    if (sw <= 0 || sh <= 0 || sw > 1280 || sh > 1024) return null;
+
+    const key = `${profile.id}:${frame.texture_file}:${sx},${sy},${sw},${sh}`;
+    let entry = cutinCache.get(key);
+    if (entry?.ready) return entry;
+    if (entry?.failed) return null;
+
+    evictOldest(cutinCache, MAX_CUTIN_CACHE, instance?.runtime?.glwrap);
+    const pal = paletteMap[profile.paletteMode];
+    const out = (profile.source === 'pixel-fx' && pal && window.ZLPixelFX)
+      ? window.ZLPixelFX.transformSubRect(srcImg, pal, sx, sy, sw, sh, true)
+      : (window.ZLPixelFX?.transformSubRect ? null : paintCustomFilter(srcImg, profile));
+    if (!out) return null;
+    entry = { img: srcImg, source: out, ready: true, texture: null, failed: false, standalone: true, width: sw, height: sh };
+    cutinCache.set(key, entry);
+    return entry;
   }
 
   // Real in-battle HUD health-bar faceset swap (t247, player left side only).
-  function getModdedFaceset(instance) {
+  function getModdedFacesetEntry(instance) {
     const profile = activeProfile;
-    if (!profile || !isStaticSource(profile.source) || instance?.type?.name !== 't247') return null;
+    if (!profile || !profile.formIdx || profile.formIdx <= 0 || instance?.type?.name !== 't247') return null;
     if (instance?.runtime?.running_layout?.name !== BATTLE_LAYOUT) return null;
-    // Left half of the 1084x580 HUD belongs to Player 1; never touch CPU facesets on the right.
     if (typeof instance.x === 'number' && instance.x >= 542) return null;
     const cf = instance.cur_frame;
-    const matchesBase = profile.fighterIds.some(fid => fid > 0 && cf === fid - 1);
-    if (!matchesBase) return null;
+    if (!profile.fighterIds.some(fid => fid > 0 && cf === fid - 1)) return null;
+
     let entry = facesetCache.get(profile.id);
     if (entry?.failed) return null;
     if (!entry) {
       const img = new Image();
-      entry = { img, source: img, ready: false, texture: null, failed: false };
+      const url = cacheBust(`mod-portraits/${profile.fighterId}-${profile.formIdx}.png`);
+      entry = { img, source: img, ready: false, texture: null, failed: false, standalone: true, url };
       facesetCache.set(profile.id, entry);
       img.onload = () => {
         if (activeProfile !== profile || entry.failed) return;
@@ -396,13 +372,13 @@
         if (instance.runtime) instance.runtime.redraw = true;
       };
       img.onerror = () => { entry.failed = true; };
-      img.src = cacheBust(`mod-portraits/${profile.id}.png`);
+      img.src = url;
     }
     return entry.ready ? entry : null;
   }
 
   function resolveEntry(instance) {
-    return getModdedSprite(instance) || getModdedFaceset(instance) || getModdedPreview(instance);
+    return getModdedSheetEntry(instance) || getModdedCutsceneEntry(instance) || getModdedFacesetEntry(instance);
   }
 
   function makeStandaloneFrame(oldFrame, entry) {
@@ -411,10 +387,10 @@
       spritesheeted: false,
       offx: 0,
       offy: 0,
-      width: (src && (src.naturalWidth || src.width)) || oldFrame.width || 128,
-      height: (src && (src.naturalHeight || src.height)) || oldFrame.height || 128,
+      width: entry.width || (src && (src.naturalWidth || src.width)) || oldFrame.width || 64,
+      height: entry.height || (src && (src.naturalHeight || src.height)) || oldFrame.height || 64,
       texture_file: entry.url || oldFrame.texture_file,
-      texture_img: src
+      texture_img: src,
     });
   }
 
@@ -480,31 +456,28 @@
       badge = document.createElement('div');
       badge.id = 'zl-mod-badge';
       badge.setAttribute('aria-live', 'polite');
-      badge.style.cssText = 'position:fixed;top:6px;left:50%;transform:translateX(-50%);z-index:4;pointer-events:none;display:inline-flex;align-items:center;gap:7px;background:rgba(10,18,32,0.86);border:1px solid rgba(180,217,242,0.45);border-radius:999px;padding:3px 12px;font:700 11px system-ui,sans-serif;letter-spacing:.04em;color:#eef4ff;white-space:nowrap;backdrop-filter:blur(5px);box-shadow:0 4px 16px rgba(0,0,0,0.45)';
+      badge.style.cssText = 'position:fixed;top:6px;left:50%;transform:translateX(-50%);z-index:4;pointer-events:none;display:inline-flex;align-items:center;gap:7px;background:rgba(10,18,32,0.88);border:1px solid #6ef2ff;border-radius:999px;padding:3px 13px;font:700 11px system-ui,sans-serif;letter-spacing:.03em;color:#eef4ff;white-space:nowrap;backdrop-filter:blur(5px);box-shadow:0 4px 16px rgba(0,0,0,0.48)';
       document.body.appendChild(badge);
     }
     while (badge.firstChild) badge.removeChild(badge.firstChild);
     const label = document.createElement('span');
-    const stats = [];
-    if (profile.speed !== 1) stats.push(`${profile.speed.toFixed(2)}× SPD`);
-    if (profile.jump !== 1) stats.push(`${profile.jump.toFixed(2)}× JMP`);
-    label.textContent = (stats.length ? `${profile.name} · ${stats.join(' · ')}` : profile.name) + ' · by ndx';
+    const extras = [];
+    if (profile.ultName) extras.push(profile.ultName);
+    if (profile.speed !== 1) extras.push(`${profile.speed.toFixed(2)}× SPD`);
+    extras.push('by ndx');
+    label.textContent = `${profile.name} · ${extras.join(' · ')}`;
     badge.appendChild(label);
-    badge.style.borderColor = profile.badge || '#8dd0fa';
+    badge.style.borderColor = profile.badge || '#6ef2ff';
     badge.hidden = false;
   }
 
-  // Tiny silent watchdog: clamps illegal Jogador 46..69 IDs and recovers stuck timescale/control locks.
   function runWatchdog(runtime) {
     if (!runtime) return;
     const vars = runtime.all_global_vars;
-    const getVar = n => Array.isArray(vars) ? vars.find(v => v && v.name === n) : null;
+    const getVar = n => (Array.isArray(vars) ? vars.find(v => v && v.name === n) : null);
     const jog = getVar('Jogador');
-    if (jog && typeof jog.data === 'number' && jog.data >= 46 && jog.data <= 69) {
-      const modOrder = window.ZLInGameSelect?.MOD_ORDER;
-      const modId = Array.isArray(modOrder) ? modOrder[jog.data - 46] : '';
-      const mapped = modId ? PRESETS[modId]?.fighterId : 2;
-      jog.data = (typeof mapped === 'number' && mapped >= 1 && mapped <= 45) ? mapped : 2;
+    if (jog && typeof jog.data === 'number' && jog.data > 45) {
+      jog.data = (activeProfile?.fighterId >= 1 && activeProfile.fighterId <= 45) ? activeProfile.fighterId : 1;
     }
     if (runtime.running_layout?.name !== BATTLE_LAYOUT) {
       blockedSince = 0;
@@ -560,34 +533,11 @@
     }
   }
 
-  function clearMap(map, glwrap) {
-    for (const entry of map.values()) {
-      if (entry.texture && glwrap && !glLost) {
-        try { glwrap.deleteTexture(entry.texture); } catch (_) {}
-      }
-      if (entry.source && entry.source !== entry.img && 'width' in entry.source) {
-        entry.source.width = 0;
-        entry.source.height = 0;
-      }
-    }
-    map.clear();
-  }
-
-  function clearTextures() {
-    const runtime = window.cr_getC2Runtime?.();
-    clearMap(cache, runtime?.glwrap);
-    clearMap(facesetCache, runtime?.glwrap);
-    clearMap(previewCache, runtime?.glwrap);
-    if (runtime) runtime.redraw = true;
-  }
-
   function applySelection(nextId, profile) {
     const changed = selected !== nextId || activeProfile?.type !== profile?.type ||
-      activeProfile?.source !== profile?.source ||
+      activeProfile?.formIdx !== profile?.formIdx || activeProfile?.paletteMode !== profile?.paletteMode ||
       activeProfile?.hue !== profile?.hue || activeProfile?.sat !== profile?.sat ||
-      activeProfile?.bright !== profile?.bright || activeProfile?.contrast !== profile?.contrast ||
-      activeProfile?.speed !== profile?.speed || activeProfile?.jump !== profile?.jump ||
-      activeProfile?.name !== profile?.name;
+      activeProfile?.bright !== profile?.bright || activeProfile?.name !== profile?.name;
     if (changed) {
       clearTextures();
       selected = nextId;
@@ -600,6 +550,21 @@
   window.ZLFanSkins = {
     BASE_FIGHTERS,
     PRESETS,
+    registerRoster,
+    loadRoster,
+    getRoster: () => rosterData,
+    getFormsForFighter,
+    setForm(fighterId, formIdx) {
+      const fid = Number(fighterId);
+      const idx = Number(formIdx);
+      if (!(fid >= 1 && fid <= 45) || !(idx >= 1 && idx <= 3)) {
+        return applySelection('original', null);
+      }
+      const key = `f${fid}-m${idx}`;
+      const preset = PRESETS[key];
+      if (!preset) return applySelection('original', null);
+      return applySelection(key, normalizeProfile(preset));
+    },
     set(name) {
       const preset = PRESETS[name];
       if (!preset) return applySelection('original', null);
@@ -617,21 +582,22 @@
       return {
         selected,
         profile: activeProfile,
-        textures: [...cache.entries()].map(([name, e]) => ({ name, ready: e.ready, uploaded: !!e.texture, failed: e.failed })),
+        textures: [...sheetCache.entries()].map(([name, e]) => ({ name, ready: e.ready, uploaded: !!e.texture, failed: e.failed })),
+        cutinTextures: cutinCache.size,
         facesetTextures: facesetCache.size,
-        previewTextures: previewCache.size,
-        glLost
+        glLost,
       };
-    }
+    },
   };
 
+  loadRoster();
   if (typeof setInterval === 'function') setInterval(() => { try { applyStatsAndBadge(); } catch (_) {} }, 500);
   const canvasEl = document.getElementById('c2canvas');
   canvasEl?.addEventListener?.('webglcontextlost', () => {
     glLost = true;
-    for (const entry of cache.values()) entry.texture = null;
+    for (const entry of sheetCache.values()) entry.texture = null;
+    for (const entry of cutinCache.values()) entry.texture = null;
     for (const entry of facesetCache.values()) entry.texture = null;
-    for (const entry of previewCache.values()) entry.texture = null;
   });
   canvasEl?.addEventListener?.('webglcontextrestored', () => {
     glLost = false;

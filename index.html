@@ -21,43 +21,16 @@ details.creator{margin-top:10px;border:1px solid #314863;border-radius:8px;paddi
 <div class="field"><label for="texture-filter" class="status">Texture scaling</label>
 <select id="texture-filter"><option value="smooth">HD smooth (anti-aliased)</option><option value="crisp">Crisp pixel art</option><option value="retro">Retro sharp (nearest)</option></select></div>
 <p class="skinhelp">Full-resolution sprites are enabled. Changing quality restarts the game. Hide the side panel or use Fullscreen for the sharpest picture.</p></section><hr>
-<section class="section"><h2>Mods made by ndx</h2>
-<label for="fan-skin" class="status">Active fighter mod (player only)</label>
+<section class="section"><h2>NDX Overdrive (45 × 3 Mods)</h2>
+<label for="fan-skin" class="status">Active fighter form (135 real-art mods)</label>
 <select id="fan-skin">
-<option value="original">Original fighters</option>
-<optgroup label="Classic mods">
-<option value="lol">Lol — Vegito Blue</option>
-<option value="ndx">Ndx — Gogeta Blue</option>
-</optgroup>
-<optgroup label="Modded fighters (stats + palette)">
-<option value="gogito">Gogito — Gogeta × Vegito</option>
-<option value="ue-vegito">Ultra Ego Vegito</option>
-<option value="ue-gogeta">Ultra Ego Gogeta</option>
-<option value="black-frieza">Black Frieza</option>
-<option value="golden-cooler">Golden Cooler</option>
-<option value="shadow-ui-goku">Shadow UI Goku</option>
-<option value="ssj5-goku">SSJ5 Goku</option>
-<option value="broly-ssj4-berserk">Broly Berserk</option>
-<option value="xeno-goku-black">Xeno Goku Black</option>
-<option value="gohan-beast-max">Gohan Beast Max</option>
-<option value="kaioken-100">Kaioken ×100 Goku</option>
-<option value="void-jiren">Void Jiren</option>
-<option value="shadow-trunks">Shadow Trunks</option>
-</optgroup>
-<optgroup label="New fighters (24 total in-game)">
-<option value="golden-frieza">Golden Frieza</option>
-<option value="ego-vegeta-ultra">Ego Vegeta Ultra</option>
-<option value="orange-piccolo">Orange Piccolo</option>
-<option value="cell-max">Cell Max</option>
-<option value="masked-goku-black">Masked Goku Black</option>
-<option value="true-mui-goku">True MUI Goku</option>
-<option value="ssj3-bardock">SSJ3 Bardock</option>
-<option value="janemba-black">Black Janemba</option>
-<option value="god-kid-buu">God Kid Buu</option>
-</optgroup>
+<option value="original">Original fighters (Base)</option>
+<optgroup id="all-mods-group" label="45 Fighters × 3 Modded Forms"></optgroup>
 <optgroup id="custom-fighters-group" label="Your custom fighters"></optgroup>
 </select>
-<p id="mod-help" class="skinhelp">Uses each base fighter's moveset with custom palette, nameplate, and speed/jump stats.</p>
+<p id="mod-help" class="skinhelp">Click any of the 45 fighters in Character Select to open the in-game Form Picker (Base + 3 modded forms), or pick a form directly above.</p>
+<div class="field"><label for="stage-mode" class="status">Stage atmosphere lighting</label>
+<select id="stage-mode"><option value="normal">Standard Z Legends 3</option><option value="hyper">Hyper Vivid (Overdrive)</option><option value="tournament">Golden Tournament</option><option value="void">Dark Void Arena</option></select></div>
 <div id="moveset-card" class="moveset-card" hidden></div>
 <button type="button" id="delete-custom" class="danger" hidden>Delete selected custom fighter</button>
 <details class="creator" id="creator-drawer">
@@ -85,6 +58,6 @@ details.creator{margin-top:10px;border:1px solid #314863;border-radius:8px;paddi
 <div class="keyrow"><kbd>U</kbd><span>Dragon Rush</span></div>
 <div class="keyrow"><kbd>Q</kbd><span>Dash</span></div>
 <div class="keyrow"><kbd class="wide">SPACE</kbd><span>Charge ki</span></div></section><hr>
-<p>All modded fighters use Z Legends 3's real in-game moves, animations, hitboxes, cutscenes, and sounds with modded pixel art, HUD portraits, and stats.</p>
+<p>All 135 modded forms keep Z Legends 3's real hand-drawn art, movesets, animations, hitboxes, Ultimate cutscenes, and sounds — upgraded with targeted palette remapping, rim light, aura FX, and Overdrive balance.</p>
 <button type="button" id="fullscreen" class="primary">Fullscreen</button><div class="tip"><p><strong>Made and ported by ndx · Mods made by ndx.</strong><br>If directions feel reversed, use the switches above. Click inside the game to focus it. Some moves need energy or a particular situation.</p></div></aside>
 </main><script src="shell.js"></script></body></html>

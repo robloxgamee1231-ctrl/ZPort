@@ -1,232 +1,190 @@
+'use strict';
 const assert = require('node:assert/strict');
-const vm = require('node:vm');
 const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
 
-let observed = [], deleted = 0, throwWebGL = false;
-function Sprite() {}
-Sprite.prototype.Instance = function () {};
-Sprite.prototype.Instance.prototype.drawGL = function () { observed.push(this.curWebGLTexture); };
-Sprite.prototype.Instance.prototype.draw = function () { observed.push(this.curFrame.texture_img); };
-const gl = {
-  loadTexture: image => {
-    if (throwWebGL) throw new Error('WebGL OOM');
-    return { fan: image.src || image.kind, tag: image.tag };
-  },
-  deleteTexture: () => deleted++
-};
-const beh = { maxspeed: 400, acc: 1000, dec: 1000, jumpstrength: 600 };
-const hitbox = { behavior_insts: [beh] };
-const activeSprite = { type: { name: 't57' } };
-const gVars = [
-  { name: 'Jogador', data: 46 },
-  { name: 'BLOQUEAR_CONTROLES', data: 0 }
-];
-const runtime = {
-  running_layout: { name: 'Cena De Luta' },
-  timescale: 1,
-  all_global_vars: gVars,
-  glwrap: gl,
-  linearSampling: true,
-  redraw: false,
-  types_by_index: [
-    { name: 't384', instances: [hitbox] },
-    { name: 't403', instances: [activeSprite] }
-  ]
-};
-class FakeImage {
-  set src(value) { this._src = value; this.width = 64; this.height = 64; if (this.onload) this.onload(); }
-  get src() { return this._src; }
+function makeFakeCanvas(w = 64, h = 64) {
+  const buf = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < buf.length; i += 4) {
+    // Mix of peach skin, dark outline, and orange gi pixels
+    const x = (i >> 2) % w;
+    if (x < 4) { buf[i] = 12; buf[i + 1] = 12; buf[i + 2] = 16; buf[i + 3] = 255; }
+    else if (x < 24) { buf[i] = 242; buf[i + 1] = 188; buf[i + 2] = 146; buf[i + 3] = 255; }
+    else { buf[i] = 225; buf[i + 1] = 110; buf[i + 2] = 30; buf[i + 3] = 255; }
+  }
+  let lastPut = null;
+  return {
+    width: w,
+    height: h,
+    getContext() {
+      return {
+        drawImage() {},
+        getImageData: () => ({ data: buf, width: w, height: h }),
+        putImageData(id) { lastPut = id; },
+      };
+    },
+    _buf: buf,
+    _lastPut: () => lastPut,
+  };
 }
+
+const origDrawGL = function (glw) {
+  this._seen = { tex: this.curWebGLTexture, frame: this.curFrame };
+  return 'ok-gl';
+};
+const origDraw2D = function (ctx) {
+  this._seen2d = { img: this.curFrame.texture_img, frame: this.curFrame };
+  return 'ok-2d';
+};
+
+const SpriteProto = { drawGL: origDrawGL, draw: origDraw2D };
+const runtime = {
+  linearSampling: false,
+  running_layout: { name: 'Cena De Luta' },
+  redraw: false,
+  timescale: 1,
+  all_global_vars: [{ name: 'Jogador', data: 2 }, { name: 'BLOQUEAR_CONTROLES', data: 0 }],
+  glwrap: {
+    loadTexture(src) { return { src, id: Math.random() }; },
+    deleteTexture() {},
+  },
+  types_by_index: [],
+};
+
 const createdCanvases = [];
-const badgeKids = [];
-const mockBadge = {
-  addEventListener() {},
-  hidden: false,
-  style: {},
-  get firstChild() { return badgeKids[0] || null; },
-  appendChild(c) { badgeKids.push(c); return c; },
-  removeChild(c) { const i = badgeKids.indexOf(c); if (i >= 0) badgeKids.splice(i, 1); }
-};
-let fakeNow = 1000;
-const canvasListeners = {};
-const window = {
-  ZLBuildId: 'testbuild42',
-  cr_getC2Runtime: () => runtime,
-  ZLInGameSelect: { MOD_ORDER: ['gogito', 'lol', 'ndx', ...Array(20).fill('gogito'), 'god-kid-buu'] }
-};
-const ctx = {
-  cr: { plugins_: { Sprite } },
-  window,
+const sandbox = {
+  console,
+  Math,
+  Date,
+  Event: class Event { constructor(t) { this.type = t; } },
+  Map,
+  Set,
+  Array,
+  Object,
+  Number,
+  String,
+  Boolean,
+  Promise,
+  encodeURIComponent,
+  setInterval: () => 0,
+  cr: { plugins_: { Sprite: { prototype: { Instance: { prototype: SpriteProto } } } } },
+  Image: class Image { constructor() { this.onload = null; this.onerror = null; } set src(v) { this._src = v; if (this.onload) this.onload(); } },
   document: {
-    body: { appendChild() {} },
-    createElement: tag => {
+    body: { appendChild() {}, firstChild: null },
+    getElementById: () => null,
+    createElement(tag) {
       if (tag === 'canvas') {
-        const c = { kind: 'filtered-canvas', width: 0, height: 0, getContext: () => ({ filter: '', drawImage() {} }) };
+        const c = makeFakeCanvas();
         createdCanvases.push(c);
         return c;
       }
-      return { style: {}, src: '', alt: '', textContent: '' };
+      return { style: {}, setAttribute() {}, appendChild() {}, removeChild() {}, firstChild: null };
     },
-    getElementById: id => id === 'zl-mod-badge'
-      ? mockBadge
-      : { addEventListener(evt, fn) { canvasListeners[evt] = fn; } }
   },
-  Image: FakeImage,
-  console,
-  Map,
-  WeakMap,
-  Date: { now: () => fakeNow },
-  Math
+  window: null,
 };
-vm.runInNewContext(fs.readFileSync('fan-skins.js', 'utf8'), ctx);
-const proto = Sprite.prototype.Instance.prototype;
+sandbox.window = sandbox;
+sandbox.cr_getC2Runtime = () => runtime;
+sandbox.ZLBuildId = 'testbuild1';
+sandbox.dispatchEvent = () => {};
 
-function fighter(type, file = 'images/vegettossjblue_inimigo-sheet1.png', extra = {}) {
-  return Object.assign({
-    type: { name: type },
-    runtime,
-    x: 200,
-    cur_animation: null,
-    cur_frame: 0,
-    curFrame: { texture_file: file, texture_img: { naturalWidth: 64, naturalHeight: 64, complete: true, id: 'orig-img' }, pixelformat: 0 },
-    curWebGLTexture: 'original-texture'
-  }, extra);
-}
+vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'pixel-fx.js'), 'utf8'), sandbox, { filename: 'pixel-fx.js' });
+vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'fan-skins.js'), 'utf8'), sandbox, { filename: 'fan-skins.js' });
 
-// 1) Legacy lol fan-sprite behavior + subdir isolation + cache-busting + cleanup
-const player = fighter('t57'), other = fighter('t56');
-proto.drawGL.call(player, gl); assert.equal(observed.pop(), 'original-texture');
-window.ZLFanSkins.set('lol');
-proto.drawGL.call(other, gl); assert.equal(observed.pop(), 'original-texture');
-proto.drawGL.call(player, gl); assert.match(observed.pop().fan, /fan-sprites\/lol\/vegettossjblue.*\?v=testbuild42$/);
-assert.equal(player.curWebGLTexture, 'original-texture');
-proto.draw.call(player, {}); assert.match(observed.pop().src, /fan-sprites\/lol\/vegettossjblue.*\?v=testbuild42$/);
-assert.equal(player.curFrame.texture_img.id, 'orig-img');
-assert.equal(window.ZLFanSkins.status().textures.length, 1);
-window.ZLFanSkins.set('original'); assert.equal(deleted, 1); assert.equal(window.ZLFanSkins.status().textures.length, 0);
-proto.drawGL.call(player, gl); assert.equal(observed.pop(), 'original-texture');
+// 1) Register mock roster (all 45 fighters x 3 forms)
+const samplePalette = {
+  dark: [18, 22, 58],
+  mid: [56, 178, 255],
+  lit: [228, 248, 255],
+  trim: [255, 214, 92],
+  outline: [12, 16, 40],
+  rim: [128, 244, 255],
+  keep_skin: true,
+  split_right: { mid: [255, 198, 52], lit: [255, 248, 196], rim: [255, 222, 92] },
+};
+const roster = {
+  edition: 'NDX Overdrive 45x3',
+  fighterCount: 2,
+  formCount: 2,
+  palettes: { 'gogito-fusion': samplePalette },
+  fighters: [
+    {
+      fighterId: 2, type: 't56', prefix: 'gogetassjblue_', label: 'Gogeta Blue', archetype: 'Fusion',
+      cutscenePrefixes: ['GogetaBlue_', 'Gogeta_'],
+      forms: [
+        { id: 'f2-m1', formIdx: 1, name: 'GOGITO Fusion', ultName: 'Soul Punisher Overdrive', paletteMode: 'gogito-fusion', fx: 'sparks', aura1: [110, 242, 255], aura2: [255, 212, 92], accent: '#6ef2ff', speed: 1.24, jump: 1.15, beamDmg: 1.32, ultMult: 1.60 },
+      ],
+    },
+    {
+      fighterId: 1, type: 't55', prefix: 'gokuui_', label: 'Goku Ultra Instinct', archetype: 'Autonomous',
+      cutscenePrefixes: ['GokuUi_', 'GokuMUI_'],
+      forms: [
+        { id: 'f1-m1', formIdx: 1, name: 'Shadow UI Goku', ultName: 'Eclipse Kamehameha', paletteMode: 'gogito-fusion', fx: 'lightning', aura1: [160, 110, 255], aura2: [64, 200, 255], accent: '#a870ff', speed: 1.28, jump: 1.18, beamDmg: 1.30, ultMult: 1.58 },
+      ],
+    },
+  ],
+};
+sandbox.ZLFanSkins.registerRoster(roster);
+assert.equal(sandbox.ZLFanSkins.BASE_FIGHTERS.length, 45);
+assert.equal(sandbox.ZLFanSkins.getFormsForFighter(2).length, 2); // Base + 1 modded form in mock
 
-// 2) Roster + 24 modded fighters all have isolated baked subdirs, fighterId, cutscenePrefixes, and NO hue-rotate t267Filter
-assert.equal(window.ZLFanSkins.BASE_FIGHTERS.length, 45);
-assert.equal(Object.keys(window.ZLFanSkins.PRESETS).length, 24);
-for (const [id, preset] of Object.entries(window.ZLFanSkins.PRESETS)) {
-  assert.match(preset.source, /^fan-sprites\/[a-z0-9-]+$/, `Preset ${id} should use its own baked pixel-art subdir`);
-  assert.ok(preset.fighterId >= 1 && preset.fighterId <= 45, `Missing fighterId for ${id}`);
-  assert.ok(Array.isArray(preset.cutscenePrefixes) && preset.cutscenePrefixes.length > 0, `Missing cutscenePrefixes for ${id}`);
-  assert.equal(preset.t267Filter, undefined, `Preset ${id} must not apply hue-rotate t267Filter`);
-}
+// 2) Equip f2-m1 via setForm(2, 1)
+assert.equal(sandbox.ZLFanSkins.setForm(2, 1), 'f2-m1');
 
-// 3) Modded fighter preset loads baked pixel-art sheet AND applies speed/jump stats, then restores
-window.ZLFanSkins.set('ue-vegito');
-assert.equal(beh.maxspeed, 400 * 1.18);
-assert.equal(beh.jumpstrength, 600 * 1.08);
-proto.drawGL.call(player, gl); assert.match(observed.pop().fan, /fan-sprites\/ue-vegito\/vegettossjblue/);
-window.ZLFanSkins.set('original');
-assert.equal(beh.maxspeed, 400);
-assert.equal(beh.jumpstrength, 600);
+// 3) Battle sprite drawGL remaps REAL sheet via ZLPixelFX (preserves skin, changes gi!)
+const battleInst = {
+  type: { name: 't56' },
+  runtime,
+  cur_frame: 0,
+  curWebGLTexture: 'orig-tex',
+  curFrame: { texture_file: 'images/gogetassjblue_jogador-sheet0.png', texture_img: { naturalWidth: 64, naturalHeight: 64 }, width: 64, height: 64 },
+};
+assert.equal(SpriteProto.drawGL.call(battleInst, runtime.glwrap), 'ok-gl');
+assert.notEqual(battleInst._seen.tex, 'orig-tex');
+assert.equal(battleInst.curWebGLTexture, 'orig-tex'); // Restored cleanly!
+const cBuf = createdCanvases[0]._buf;
+// Skin pixel at x=12 stays warm peach (R>200, G>150, B<180)!
+assert.ok(cBuf[12 * 4] > 200 && cBuf[12 * 4 + 1] > 150 && cBuf[12 * 4 + 2] < 180, 'Skin tone must be preserved');
+// Fusion left half (x=28) vs right half (x=48) gi pixels must be distinctly colored!
+assert.notEqual(cBuf[28 * 4], cBuf[48 * 4], 'Split fusion palette should tint left/right halves differently');
 
-// 4) Black Frieza preset swaps baked sheet + widescreen cut-in card (t267) + left-side t247 HUD faceset + t236 Select preview + shared _inimigo fallback
-activeSprite.type.name = 't89';
-const frieza = fighter('t89', 'images/freeza_inimigo-sheet0.png');
-window.ZLFanSkins.set('black-frieza');
-proto.drawGL.call(frieza, gl); assert.match(observed.pop().fan, /fan-sprites\/black-frieza\/freeza_inimigo-sheet0\.png\?v=testbuild42$/);
+// 4) t267 Ultimate cutscene sub-rect transform works cleanly (standalone spritesheeted: false!)
+const csInst = {
+  type: { name: 't267' },
+  runtime,
+  cur_animation: { name: 'GogetaBlue_Ultimate' },
+  curWebGLTexture: 'cs-orig-tex',
+  curFrame: {
+    spritesheeted: true,
+    offx: 100, offy: 50, width: 256, height: 144,
+    texture_file: 'images/cutscenes_sheet0.png',
+    texture_img: { naturalWidth: 2048, naturalHeight: 2048 },
+  },
+};
+assert.equal(SpriteProto.drawGL.call(csInst, runtime.glwrap), 'ok-gl');
+assert.notEqual(csInst._seen.tex, 'cs-orig-tex');
+assert.equal(csInst._seen.frame.spritesheeted, false);
+assert.equal(csInst._seen.frame.width, 256);
+assert.equal(csInst._seen.frame.height, 144);
+assert.equal(csInst.curFrame.spritesheeted, true); // Restored cleanly!
 
-// Shared secondary _inimigo sheet borrowed inside t89 falls back to custom preview pose (never original fighter!)
-const borrowed = fighter('t89', 'images/gokublue_inimigo-sheet0.png', { cur_animation: { name: 'Ultimate_Beam' } });
-proto.drawGL.call(borrowed, gl); assert.match(observed.pop().fan, /mod-previews\/black-frieza\/power\.png\?v=testbuild42$/);
-assert.equal(borrowed.curFrame.spritesheeted, undefined);
+// 5) t247 HUD faceset swaps for player side only (x < 542)
+const hudP1 = {
+  type: { name: 't247' },
+  runtime,
+  x: 100,
+  cur_frame: 1, // fighterId 2 -> index 1
+  curWebGLTexture: 'hud-orig',
+  curFrame: { spritesheeted: true, offx: 0, offy: 0, width: 40, height: 56, texture_file: 'images/personagem_select_sprite-sheet0.png', texture_img: { naturalWidth: 1024, naturalHeight: 1024 } },
+};
+assert.equal(SpriteProto.drawGL.call(hudP1, runtime.glwrap), 'ok-gl');
+assert.notEqual(hudP1._seen.tex, 'hud-orig');
+assert.ok(String(hudP1._seen.frame.texture_file).includes('mod-portraits/2-1.png'));
 
-// t267 cutscenes swap to lightweight 256x144 widescreen card (zero 2048x2048 canvases)
-const cs1 = fighter('t267', 'images/cutscene-sheet0.png', { cur_animation: { name: 'Freeza_Ultimate' } });
-const csOther = fighter('t267', 'images/cutscene-sheet0.png', { cur_animation: { name: 'Cell_Intro' } });
-proto.drawGL.call(csOther, gl); assert.equal(observed.pop(), 'original-texture');
-proto.drawGL.call(cs1, gl); assert.match(observed.pop().fan, /mod-previews\/black-frieza\/cutin\.png\?v=testbuild42$/);
+// 6) Watchdog clamps illegal Jogador > 45 back to active fighterId (2)
+runtime.all_global_vars[0].data = 55;
+sandbox.ZLFanSkins.runWatchdog(runtime);
+assert.equal(runtime.all_global_vars[0].data, 2);
 
-// Character Select big preview t236 (left P1 side x < 542 only) swaps to custom pixel-art preview!
-runtime.running_layout.name = 'Nova Selecao De Personagens';
-const selP1 = fighter('t236', 'images/select_big-sheet0.png', { x: 200 });
-const selP2 = fighter('t236', 'images/select_big-sheet0.png', { x: 800 });
-proto.drawGL.call(selP2, gl); assert.equal(observed.pop(), 'original-texture');
-proto.drawGL.call(selP1, gl); assert.match(observed.pop().fan, /mod-previews\/black-frieza\/(0|1)\.png\?v=testbuild42$/);
-runtime.running_layout.name = 'Cena De Luta';
-
-// WebGL fallback when loadTexture throws on fighter sprite
-throwWebGL = true;
-const fErr = fighter('t89', 'images/freeza_inimigo-sheet9.png');
-proto.drawGL.call(fErr, gl); assert.equal(observed.pop(), 'original-texture');
-throwWebGL = false;
-
-// t247 HUD faceset swap: left side (x < 542) with matching frame (fighterId - 1 = 34) swaps to mod-portraits/black-frieza.png
-const p1Face = fighter('t247', 'images/hud_faceset_sprite-sheet0.png', { x: 100, cur_frame: 34 });
-const cpuFace = fighter('t247', 'images/hud_faceset_sprite-sheet0.png', { x: 900, cur_frame: 34 });
-const wrongFrame = fighter('t247', 'images/hud_faceset_sprite-sheet0.png', { x: 100, cur_frame: 12 });
-proto.drawGL.call(cpuFace, gl); assert.equal(observed.pop(), 'original-texture');
-proto.drawGL.call(wrongFrame, gl); assert.equal(observed.pop(), 'original-texture');
-proto.drawGL.call(p1Face, gl); assert.match(observed.pop().fan, /mod-portraits\/black-frieza\.png\?v=testbuild42$/);
-assert.equal(window.ZLFanSkins.status().facesetTextures, 1);
-
-// Missing curFrame/runtime draw guard never throws
-proto.drawGL.call({ curWebGLTexture: 'original-texture' }, gl);
-assert.equal(observed.pop(), 'original-texture');
-
-// WebGL context lost/restored guard prevents draws/uploads while lost, then recovers cleanly
-assert.equal(typeof canvasListeners.webglcontextlost, 'function');
-assert.equal(typeof canvasListeners.webglcontextrestored, 'function');
-canvasListeners.webglcontextlost();
-assert.equal(window.ZLFanSkins.status().glLost, true);
-proto.drawGL.call(frieza, gl);
-assert.equal(observed.pop(), 'original-texture');
-canvasListeners.webglcontextrestored();
-assert.equal(window.ZLFanSkins.status().glLost, false);
-proto.drawGL.call(frieza, gl);
-assert.match(observed.pop().fan, /fan-sprites\/black-frieza\/freeza_inimigo-sheet0\.png\?v=testbuild42$/);
-
-window.ZLFanSkins.set('original');
-assert.equal(window.ZLFanSkins.status().facesetTextures, 0);
-assert.equal(window.ZLFanSkins.status().previewTextures, 0);
-assert.equal(window.ZLFanSkins.status().glLost, false);
-activeSprite.type.name = 't57';
-
-// 5) Gogito fusion preset works on BOTH Gogeta Blue (t56) and Vegito Blue (t57)
-activeSprite.type.name = 't56';
-window.ZLFanSkins.set('gogito');
-proto.drawGL.call(fighter('t56', 'images/gogetassjblue_inimigo-sheet0.png'), gl);
-assert.match(observed.pop().fan, /fan-sprites\/gogito\/gogetassjblue/);
-activeSprite.type.name = 't57';
-proto.drawGL.call(fighter('t57', 'images/vegettossjblue_inimigo-sheet1.png'), gl);
-assert.match(observed.pop().fan, /fan-sprites\/gogito\/vegettossjblue/);
-assert.equal(badgeKids.length, 1);
-assert.match(badgeKids[0].textContent, /GOGITO.*by ndx/);
-
-// 6) Silent anti-softlock watchdog clamps Jogador 46..69 and unsticks timescale & BLOQUEAR_CONTROLES
-gVars[0].data = 69; // god-kid-buu (slot 23 -> base fighterId 33!)
-window.ZLFanSkins.runWatchdog(runtime);
-assert.equal(gVars[0].data, 33);
-gVars[0].data = 46;
-runtime.timescale = 0.25;
-gVars[1].data = 1;
-fakeNow = 1000;
-window.ZLFanSkins.runWatchdog(runtime);
-assert.equal(gVars[0].data, 2); // Gogito native base fighterId = 2!
-assert.equal(runtime.timescale, 0.25); // Not yet timed out at t=1000
-assert.equal(gVars[1].data, 1);
-fakeNow = 2600;
-window.ZLFanSkins.runWatchdog(runtime); // > 1500ms timescale freeze -> restored to 1!
-assert.equal(runtime.timescale, 1);
-assert.equal(gVars[1].data, 1);
-fakeNow = 6600;
-window.ZLFanSkins.runWatchdog(runtime); // > 5500ms control lock -> cleared to 0!
-assert.equal(gVars[1].data, 0);
-
-// 7) Custom fighter profile targeting any base fighter still works cleanly
-activeSprite.type.name = 't73';
-window.ZLFanSkins.setProfile({ id: 'custom-1', name: 'Test Hero', type: 't73', hue: 120, sat: 150, bright: 110, speed: 1.5, jump: 1.25 });
-assert.equal(beh.maxspeed, 600);
-assert.equal(beh.jumpstrength, 750);
-proto.drawGL.call(fighter('t73', 'images/gokublackrose_inimigo-sheet0.png'), gl);
-assert.equal(observed.pop().fan, 'filtered-canvas');
-window.ZLFanSkins.set('original');
-assert.equal(beh.maxspeed, 400);
-assert.equal(beh.jumpstrength, 600);
-
-console.log('Fan skin, 45-fighter roster, baked pixel-art sheets, zero hue-rotate t267, WebGL guards, t247 HUD faceset swap, watchdog, and cleanup checks passed');
+console.log('fan-skins-unit.cjs PASSED');
