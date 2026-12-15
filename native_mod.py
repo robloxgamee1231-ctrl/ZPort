@@ -170,6 +170,17 @@ def _patch_english_default(project: list) -> dict:
     return {'patched': False, 'reason': 'variable-not-found'}
 
 
+COMBAT_GLOBALS = (
+    'Kamehameha_Dano',
+    'Kamehameha_Empurrar',
+    'EsferaDeKiGigante_Dano',
+    'ContadorDeHits',
+    'UltimateDoJogador',
+    'DISPUTA_DE_SOCOS',
+    'INICIAR_DRAMATIC_FINISH',
+)
+
+
 def _extract_type_anims(type_obj: list) -> list[dict]:
     out = []
     if not isinstance(type_obj, list) or len(type_obj) < 8 or not isinstance(type_obj[7], list):
@@ -178,12 +189,43 @@ def _extract_type_anims(type_obj: list) -> list[dict]:
         if not isinstance(anim, list) or not anim or not isinstance(anim[0], str):
             continue
         frame_count = len(anim[7]) if len(anim) > 7 and isinstance(anim[7], list) else 0
-        out.append({'name': anim[0], 'frames': frame_count})
+        raw_speed = anim[3] if len(anim) > 3 and isinstance(anim[3], (int, float)) else None
+        is_loop = bool(anim[2]) if len(anim) > 2 else False
+        out.append({
+            'name': anim[0],
+            'frames': frame_count,
+            'speed': round(float(raw_speed), 3) if raw_speed is not None else None,
+            'loop': is_loop,
+        })
     return out
 
 
+def _inspect_combat_globals(project: list) -> dict:
+    """Record which real Construct 2 combat globals exist and their initial values."""
+    found = {}
+    if len(project) <= 6 or not isinstance(project[6], list):
+        return found
+
+    def walk(nodes: list):
+        for node in nodes:
+            if not isinstance(node, list):
+                continue
+            if (len(node) >= 4
+                    and node[0] == 1 and isinstance(node[1], str)
+                    and node[1] in COMBAT_GLOBALS
+                    and isinstance(node[2], int) and not isinstance(node[3], list)):
+                found[node[1]] = node[3]
+            else:
+                walk(node)
+
+    for ev in project[6]:
+        if isinstance(ev, list) and len(ev) >= 2 and isinstance(ev[1], list):
+            walk(ev[1])
+    return found
+
+
 def _build_real_moves_manifest(types_arr: list) -> dict:
-    """Extract every modded fighter's REAL in-game Construct 2 move animations & t267 cutscenes."""
+    """Extract every modded fighter's FULL real Construct 2 move animations & t267 cutscenes."""
     t267 = _find_type(types_arr, 't267')
     all_cutscenes = [a['name'] for a in _extract_type_anims(t267)] if t267 else []
 
@@ -193,6 +235,7 @@ def _build_real_moves_manifest(types_arr: list) -> dict:
         if not meta:
             continue
         categorized = {k: [] for k in MOVE_CATEGORY_PATTERNS}
+        anim_meta = {}
         total_anims = 0
         source_types = []
         for tname in meta['playerTypes']:
@@ -205,19 +248,24 @@ def _build_real_moves_manifest(types_arr: list) -> dict:
             for anim in anims:
                 name = anim['name']
                 for cat, pat in MOVE_CATEGORY_PATTERNS.items():
-                    if pat.search(name) and len(categorized[cat]) < 24:
-                        categorized[cat].append(name)
+                    if pat.search(name):
+                        if name not in categorized[cat]:
+                            categorized[cat].append(name)
+                        if cat in ('specials', 'ultimates', 'normals'):
+                            key = f'{tname}:{name}' if len(meta['playerTypes']) > 1 else name
+                            anim_meta[key] = {'frames': anim['frames'], 'speed': anim['speed'], 'loop': anim['loop']}
                         break
         cutscenes = [
             cs for cs in all_cutscenes
             if any(cs.startswith(pref) for pref in meta['cutscenePrefixes'])
-        ][:16]
+        ]
         manifest[mod_id] = {
             'fighterId': meta['fighterId'],
             'playerTypes': source_types,
             'totalNativeAnims': total_anims,
             'cutscenePrefixes': meta['cutscenePrefixes'],
             'nativeCutscenes': cutscenes,
+            'animMeta': anim_meta,
             **categorized,
         }
     return manifest
@@ -240,6 +288,7 @@ def apply_native_mods(staging: Path, placed_select_frames: list[dict]) -> dict:
     t240_info = _patch_t240_select(types_arr, placed_select_frames, atlas_bytes)
     t247_info = _patch_t247_faceset(types_arr, placed_select_frames, atlas_bytes)
     lang_info = _patch_english_default(project)
+    combat_globals = _inspect_combat_globals(project)
     moves_manifest = _build_real_moves_manifest(types_arr)
 
     serialized = json.dumps(raw_obj, separators=(',', ':'), ensure_ascii=False)
@@ -251,6 +300,7 @@ def apply_native_mods(staging: Path, placed_select_frames: list[dict]) -> dict:
         'native_select': t240_info,
         'hud_faceset': t247_info,
         'english_default': lang_info,
+        'combat_globals': combat_globals,
         'mod_moves_fighters': len(moves_manifest),
         'mod_moves_total_anims': sum(m['totalNativeAnims'] for m in moves_manifest.values()),
     }
