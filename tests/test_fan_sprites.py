@@ -3,7 +3,10 @@ import unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from PIL import Image
-from fan_sprites import tint_purple, tint_gogito, build_mod_portraits, MOD_PORTRAITS, CELL_W, CELL_H, STEP_X, STEP_Y, COLS
+from fan_sprites import (
+    tint_purple, tint_gogito, build_fan_sprites, build_mod_portraits,
+    MOD_FIGHTERS, MOD_PORTRAITS, TINT_FUNCS, CELL_W, CELL_H, STEP_X, STEP_Y, COLS
+)
 
 class FanSpriteTests(unittest.TestCase):
     def test_palette_alpha_and_dimensions(self):
@@ -58,8 +61,74 @@ class FanSpriteTests(unittest.TestCase):
             self.assertEqual(gogito.size, (CELL_W, CELL_H))
             # Center seam exists on real Gogito pixel-art split portrait.
             self.assertEqual(gogito.getpixel((CELL_W // 2, 0))[3], 210)
+            # Corner arcade pixel bracket exists.
+            self.assertEqual(gogito.getpixel((0, 0))[3], 235)
             self.assertTrue((root / 'mod-portraits' / 'black-frieza.png').is_file())
             self.assertTrue((root / 'mod-portraits' / 'lol.png').is_file())
+
+    def test_build_fan_sprites_all_15_mods_real_sheets(self):
+        import tempfile
+        # Representative pixel swatches covering every fighter's base palette + skin/outline/alpha.
+        swatches = [
+            (240, 198, 165, 255),  # skin
+            (12, 12, 16, 255),     # outline
+            (40, 190, 255, 255),   # SSJ Blue hair
+            (20, 60, 150, 255),    # dark blue gi
+            (255, 190, 30, 255),   # gold trim
+            (245, 110, 20, 255),   # orange gi
+            (245, 245, 248, 255),  # white armor/hair
+            (120, 122, 130, 255),  # gray
+            (140, 60, 185, 255),   # purple
+            (130, 225, 65, 255),   # lime green
+            (220, 35, 45, 255),    # crimson red
+            (255, 105, 180, 255),  # rose pink
+            (0, 0, 0, 0),          # transparent
+        ]
+        sample = Image.new('RGBA', (len(swatches), 4), (0, 0, 0, 0))
+        for i, c in enumerate(swatches):
+            for y in range(4):
+                sample.putpixel((i, y), c)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            images = root / 'images'
+            images.mkdir()
+            # Legacy 10 fusion sheets (gogetassjblue_ & vegettossjblue_)
+            for pref in ('gogetassjblue_', 'vegettossjblue_'):
+                for kind in ('inimigo-sheet0.png', 'inimigo-sheet1.png', 'jogador-sheet0.png', 'jogador-sheet1.png', 'inimigo-sheet2.png'):
+                    sample.save(images / f'{pref}{kind}')
+            # Remaining 10 modded fighters' base sheets
+            for pref in ('freeza_', 'cooler_', 'gokuui_', 'gokugt_', 'brolyz_', 'gokublackrose_', 'gohanbeast_', 'gokussj_', 'jiren_', 'miraitrunks_'):
+                sample.save(images / f'{pref}inimigo-sheet0.png')
+            # Minimal select atlas
+            atlas = Image.new('RGBA', (1024, 1024), (0, 0, 0, 0))
+            for fid in range(1, 46):
+                x0 = (fid % COLS) * STEP_X + 1
+                y0 = (fid // COLS) * STEP_Y + 1
+                atlas.paste(Image.new('RGBA', (CELL_W, CELL_H), (40, 190, 255, 255)), (x0, y0))
+            atlas.save(images / 'personagem_select_sprite-sheet0.png')
+
+            counts = build_fan_sprites(root)
+            self.assertEqual(len(counts), len(MOD_FIGHTERS))
+            self.assertEqual(counts['gogito'], 10)
+            self.assertEqual(counts['lol'], 5)
+            self.assertEqual(counts['ndx'], 5)
+            for mod_id, _, mode, subdir, prefixes, _, _ in MOD_FIGHTERS:
+                self.assertGreater(counts[mod_id], 0)
+                folder = root / 'fan-sprites' / subdir if subdir else root / 'fan-sprites'
+                baked = list(folder.glob(f'{prefixes[0]}*.png'))
+                self.assertGreater(len(baked), 0, f'Missing baked sheet for {mod_id}')
+                out = Image.open(baked[0])
+                self.assertEqual(out.size, sample.size)
+                # Transparency preserved
+                self.assertEqual(out.getpixel((len(swatches) - 1, 0))[3], 0)
+                # Skin & outlines preserved on human/Saiyan mods
+                if mode not in ('purple', 'black-frieza', 'golden-cooler', 'void-jiren'):
+                    self.assertEqual(out.getpixel((0, 0)), swatches[0], f'{mod_id} altered skin')
+                    self.assertEqual(out.getpixel((1, 0)), swatches[1], f'{mod_id} altered outline')
+                # At least one palette swatch actually changed
+                changed = sum(1 for i in range(len(swatches) - 1) if out.getpixel((i, 0)) != swatches[i])
+                self.assertGreaterEqual(changed, 2, f'{mod_id} barely altered palette')
 
 if __name__ == '__main__':
     unittest.main()

@@ -137,7 +137,8 @@
     if (preset.speed && preset.speed !== 1) parts.push(`${Number(preset.speed).toFixed(2)}× speed`);
     if (preset.jump && preset.jump !== 1) parts.push(`${Number(preset.jump).toFixed(2)}× jump`);
     const statsText = parts.length ? ` (${parts.join(', ')})` : '';
-    modHelp.textContent = `Pick ${preset.baseLabel || 'the matching fighter'} in-game to play as ${preset.name}${statsText}.`;
+    const kind = customProfile ? 'Custom palette built from' : 'Real pixel-art sheets baked from';
+    modHelp.textContent = `${kind} ${preset.baseLabel || 'the base fighter'} — pick ${preset.baseLabel || 'the matching fighter'} in-game (or click its tile on Character Select) to play as ${preset.name}${statsText}.`;
   }
 
   function applyFanSkin() {

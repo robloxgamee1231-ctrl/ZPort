@@ -67,18 +67,18 @@
     },
     lol: { id: 'lol', name: 'Lol', baseLabel: 'Vegito Blue', type: 't57', prefix: 'vegettossjblue_', fighterId: 3, source: 'fan-sprites', speed: 1, jump: 1 },
     ndx: { id: 'ndx', name: 'Ndx', baseLabel: 'Gogeta Blue', type: 't56', prefix: 'gogetassjblue_', fighterId: 2, source: 'fan-sprites', speed: 1, jump: 1 },
-    'ue-vegito': { id: 'ue-vegito', name: 'Ultra Ego Vegito', baseLabel: 'Vegito Blue', type: 't57', prefix: 'vegettossjblue_', fighterId: 3, source: 'filter', hue: 78, sat: 165, bright: 96, contrast: 112, speed: 1.18, jump: 1.08, badge: '#c06bff' },
-    'ue-gogeta': { id: 'ue-gogeta', name: 'Ultra Ego Gogeta', baseLabel: 'Gogeta Blue', type: 't56', prefix: 'gogetassjblue_', fighterId: 2, source: 'filter', hue: 85, sat: 175, bright: 94, contrast: 114, speed: 1.22, jump: 1.10, badge: '#b85cff' },
-    'black-frieza': { id: 'black-frieza', name: 'Black Frieza', baseLabel: 'Frieza', type: 't89', prefix: 'freeza_', fighterId: 35, source: 'filter', hue: 15, sat: 90, bright: 68, contrast: 138, speed: 1.28, jump: 1.14, badge: '#a389ff' },
-    'golden-cooler': { id: 'golden-cooler', name: 'Golden Cooler', baseLabel: 'Cooler', type: 't95', prefix: 'cooler_', fighterId: 41, source: 'filter', hue: -215, sat: 185, bright: 114, contrast: 115, speed: 1.16, jump: 1.06, badge: '#ffd24d' },
-    'shadow-ui-goku': { id: 'shadow-ui-goku', name: 'Shadow UI Goku', baseLabel: 'Goku Ultra Instinct', type: 't55', prefix: 'gokuui_', fighterId: 1, source: 'filter', hue: 210, sat: 135, bright: 88, contrast: 122, speed: 1.32, jump: 1.16, badge: '#99b8ff' },
-    'ssj5-goku': { id: 'ssj5-goku', name: 'SSJ5 Goku', baseLabel: 'Goku GT', type: 't99', prefix: 'gokugt_', fighterId: 45, source: 'filter', hue: 180, sat: 45, bright: 124, contrast: 118, speed: 1.24, jump: 1.12, badge: '#e8edf7' },
-    'broly-ssj4-berserk': { id: 'broly-ssj4-berserk', name: 'Broly Berserk', baseLabel: 'Broly Z', type: 't69', prefix: 'brolyz_', fighterId: 9, source: 'filter', hue: -40, sat: 165, bright: 96, contrast: 118, speed: 1.14, jump: 1.10, badge: '#ff5252' },
-    'xeno-goku-black': { id: 'xeno-goku-black', name: 'Xeno Goku Black', baseLabel: 'Goku Black Rosé', type: 't73', prefix: 'gokublackrose_', fighterId: 19, source: 'filter', hue: 26, sat: 170, bright: 84, contrast: 124, speed: 1.26, jump: 1.12, badge: '#ff6ec7' },
-    'gohan-beast-max': { id: 'gohan-beast-max', name: 'Gohan Beast Max', baseLabel: 'Gohan Beast', type: 't68', prefix: 'gohanbeast_', fighterId: 15, source: 'filter', hue: -24, sat: 145, bright: 112, contrast: 116, speed: 1.25, jump: 1.14, badge: '#ff7a7a' },
-    'kaioken-100': { id: 'kaioken-100', name: 'Kaioken ×100 Goku', baseLabel: 'Goku SSJ', type: 't72', prefix: 'gokussj_', fighterId: 18, source: 'filter', hue: -52, sat: 205, bright: 102, contrast: 118, speed: 1.35, jump: 1.16, badge: '#ff3b3b' },
-    'void-jiren': { id: 'void-jiren', name: 'Void Jiren', baseLabel: 'Jiren', type: 't76', prefix: 'jiren_', fighterId: 22, source: 'filter', hue: 245, sat: 135, bright: 78, contrast: 132, speed: 1.18, jump: 1.12, badge: '#ff6b6b' },
-    'shadow-trunks': { id: 'shadow-trunks', name: 'Shadow Trunks', baseLabel: 'Future Trunks', type: 't74', prefix: 'miraitrunks_', fighterId: 20, source: 'filter', hue: 140, sat: 145, bright: 88, contrast: 120, speed: 1.28, jump: 1.14, badge: '#54e6ff' }
+    'ue-vegito': { id: 'ue-vegito', name: 'Ultra Ego Vegito', baseLabel: 'Vegito Blue', type: 't57', prefix: 'vegettossjblue_', fighterId: 3, source: 'fan-sprites/ue-vegito', speed: 1.18, jump: 1.08, badge: '#c06bff' },
+    'ue-gogeta': { id: 'ue-gogeta', name: 'Ultra Ego Gogeta', baseLabel: 'Gogeta Blue', type: 't56', prefix: 'gogetassjblue_', fighterId: 2, source: 'fan-sprites/ue-gogeta', speed: 1.22, jump: 1.10, badge: '#b85cff' },
+    'black-frieza': { id: 'black-frieza', name: 'Black Frieza', baseLabel: 'Frieza', type: 't89', prefix: 'freeza_', fighterId: 35, source: 'fan-sprites/black-frieza', speed: 1.28, jump: 1.14, badge: '#a389ff' },
+    'golden-cooler': { id: 'golden-cooler', name: 'Golden Cooler', baseLabel: 'Cooler', type: 't95', prefix: 'cooler_', fighterId: 41, source: 'fan-sprites/golden-cooler', speed: 1.16, jump: 1.06, badge: '#ffd24d' },
+    'shadow-ui-goku': { id: 'shadow-ui-goku', name: 'Shadow UI Goku', baseLabel: 'Goku Ultra Instinct', type: 't55', prefix: 'gokuui_', fighterId: 1, source: 'fan-sprites/shadow-ui-goku', speed: 1.32, jump: 1.16, badge: '#99b8ff' },
+    'ssj5-goku': { id: 'ssj5-goku', name: 'SSJ5 Goku', baseLabel: 'Goku GT', type: 't99', prefix: 'gokugt_', fighterId: 45, source: 'fan-sprites/ssj5-goku', speed: 1.24, jump: 1.12, badge: '#e8edf7' },
+    'broly-ssj4-berserk': { id: 'broly-ssj4-berserk', name: 'Broly Berserk', baseLabel: 'Broly Z', type: 't69', prefix: 'brolyz_', fighterId: 9, source: 'fan-sprites/broly-ssj4-berserk', speed: 1.14, jump: 1.10, badge: '#ff5252' },
+    'xeno-goku-black': { id: 'xeno-goku-black', name: 'Xeno Goku Black', baseLabel: 'Goku Black Rosé', type: 't73', prefix: 'gokublackrose_', fighterId: 19, source: 'fan-sprites/xeno-goku-black', speed: 1.26, jump: 1.12, badge: '#ff6ec7' },
+    'gohan-beast-max': { id: 'gohan-beast-max', name: 'Gohan Beast Max', baseLabel: 'Gohan Beast', type: 't68', prefix: 'gohanbeast_', fighterId: 15, source: 'fan-sprites/gohan-beast-max', speed: 1.25, jump: 1.14, badge: '#ff7a7a' },
+    'kaioken-100': { id: 'kaioken-100', name: 'Kaioken ×100 Goku', baseLabel: 'Goku SSJ', type: 't72', prefix: 'gokussj_', fighterId: 18, source: 'fan-sprites/kaioken-100', speed: 1.35, jump: 1.16, badge: '#ff3b3b' },
+    'void-jiren': { id: 'void-jiren', name: 'Void Jiren', baseLabel: 'Jiren', type: 't76', prefix: 'jiren_', fighterId: 22, source: 'fan-sprites/void-jiren', speed: 1.18, jump: 1.12, badge: '#ff6b6b' },
+    'shadow-trunks': { id: 'shadow-trunks', name: 'Shadow Trunks', baseLabel: 'Future Trunks', type: 't74', prefix: 'miraitrunks_', fighterId: 20, source: 'fan-sprites/shadow-trunks', speed: 1.28, jump: 1.14, badge: '#54e6ff' }
   };
 
   let selected = 'original';
@@ -96,7 +96,7 @@
   }
 
   function isStaticSource(src) {
-    return src === 'fan-sprites' || src === 'fan-sprites/gogito';
+    return typeof src === 'string' && (src === 'fan-sprites' || /^fan-sprites\/[a-z0-9-]+$/.test(src));
   }
 
   function normalizeProfile(raw) {

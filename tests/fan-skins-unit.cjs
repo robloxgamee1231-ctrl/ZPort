@@ -69,16 +69,27 @@ assert.equal(window.ZLFanSkins.status().textures.length, 1);
 window.ZLFanSkins.set('original'); assert.equal(deleted, 1); assert.equal(window.ZLFanSkins.status().textures.length, 0);
 proto.drawGL.call(player, gl); assert.equal(observed.pop(), 'original-texture');
 
-// Modded fighter preset applies both dynamic palette recolor AND speed/jump stats, then restores
+// Modded fighter preset loads real baked pixel-art sprite sheet AND applies speed/jump stats, then restores
 assert.equal(window.ZLFanSkins.BASE_FIGHTERS.length, 45);
-assert.ok(Object.keys(window.ZLFanSkins.PRESETS).length >= 14);
+assert.equal(Object.keys(window.ZLFanSkins.PRESETS).length, 15);
+for (const [id, preset] of Object.entries(window.ZLFanSkins.PRESETS)) {
+  assert.match(preset.source, /^fan-sprites(\/[a-z0-9-]+)?$/, `Preset ${id} should use baked pixel-art sheets`);
+}
 window.ZLFanSkins.set('ue-vegito');
 assert.equal(beh.maxspeed, 400 * 1.18);
 assert.equal(beh.jumpstrength, 600 * 1.08);
-proto.drawGL.call(player, gl); assert.equal(observed.pop().fan, 'filtered-canvas');
+proto.drawGL.call(player, gl); assert.match(observed.pop().fan, /fan-sprites\/ue-vegito\/vegettossjblue/);
 window.ZLFanSkins.set('original');
 assert.equal(beh.maxspeed, 400);
 assert.equal(beh.jumpstrength, 600);
+
+// Black Frieza preset loads real baked pixel-art sprite sheet for Frieza (t89)
+activeSprite.type.name = 't89';
+const frieza = fighter('t89', 'images/freeza_inimigo-sheet0.png');
+window.ZLFanSkins.set('black-frieza');
+proto.drawGL.call(frieza, gl); assert.match(observed.pop().fan, /fan-sprites\/black-frieza\/freeza_inimigo-sheet0\.png$/);
+window.ZLFanSkins.set('original');
+activeSprite.type.name = 't57';
 
 // User-created custom fighter targeting any of the 45 base fighters (e.g. Black Rosé t73)
 activeSprite.type.name = 't73';

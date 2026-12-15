@@ -56,7 +56,11 @@
     const moveHint = entry.id === 'gogito'
       ? ` (${fighterId === 2 ? 'Gogeta' : 'Vegito'} moveset · click again to swap)`
       : '';
-    setStatus(`${entry.name} ready${moveHint} — press Start!`);
+    const statParts = [];
+    if (entry.speed && entry.speed !== 1) statParts.push(`${entry.speed.toFixed(2)}× SPD`);
+    if (entry.jump && entry.jump !== 1) statParts.push(`${entry.jump.toFixed(2)}× JMP`);
+    const statHint = statParts.length ? ` · ${statParts.join(' · ')}` : '';
+    setStatus(`${entry.name}${statHint}${moveHint} — press Start!`);
   }
 
   function setStatus(text) {
@@ -137,6 +141,8 @@
         name: p.name,
         shortName: shortLabels[id] || p.name.slice(0, 6).toUpperCase(),
         fighterId: p.fighterId,
+        speed: p.speed,
+        jump: p.jump,
         portrait: `mod-portraits/${id}.png`
       });
     }
@@ -147,6 +153,8 @@
         name: c.name,
         shortName: c.name.slice(0, 6).toUpperCase(),
         fighterId: base?.fighterId,
+        speed: c.speed,
+        jump: c.jump,
         color: c.badge || '#3a6ea5',
         custom: c
       });

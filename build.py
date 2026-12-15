@@ -103,7 +103,7 @@ def main():
             from optimize import optimize
             optimize(staging)
         from fan_sprites import build_fan_sprites
-        build_fan_sprites(staging)
+        mod_sheet_counts = build_fan_sprites(staging)
         for name in ('data.js', 'c2runtime.js', 'jquery-3.4.1.min.js'):
             source_path = staging / name
             with source_path.open('rb') as source, (staging / (name + '.gz')).open('wb') as output:
@@ -156,6 +156,7 @@ def main():
             'largest_file_mb': round(largest.stat().st_size / (1024 * 1024), 2),
             'scaled_textures': len(scaled_map),
             'fan_sprites': fan_count,
+            'mod_sheets': mod_sheet_counts,
             'mod_portraits': portrait_count,
             'english_audio': {'replaced_count': len(en_replaced), 'replaced': en_replaced, 'skipped': en_skipped},
             'png_count': len(png_stats),
