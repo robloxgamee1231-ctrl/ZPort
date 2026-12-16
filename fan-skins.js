@@ -753,10 +753,10 @@
       if (!targetRel || targetRel === origRel) continue;
       queueBakedTex(targetRel, glwrap);
     }
-    // Preload ONLY the exact 1-4 intro cutscene sheets (never all 15x 2048x2048 cutscene sheets at once!).
+    // Preload ALL exact baked intro/cutscene sheets for this form (capped at 8, never 15+ full sheets!).
     const introSheets = introCutsceneSheetsMap[profile.id];
     if (Array.isArray(introSheets)) {
-      for (const targetRel of introSheets.slice(0, 4)) {
+      for (const targetRel of introSheets.slice(0, 8)) {
         queueBakedTex(targetRel, glwrap);
       }
     }

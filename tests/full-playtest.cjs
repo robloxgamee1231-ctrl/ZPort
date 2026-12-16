@@ -275,7 +275,8 @@ async function main() {
           const r = cr_getC2Runtime();
           const gv = n => r.all_global_vars.find(v => v.name === n)?.data;
           const p1 = r.types_by_index.find(t => t.name === 't403')?.instances?.[0];
-          const t267 = r.types_by_index.find(t => t.name === 't267')?.instances?.find(i => i.visible && i.opacity > 0.1);
+          const t267All = r.types_by_index.find(t => t.name === 't267')?.instances || [];
+          const t267 = t267All.find(i => i.visible && i.opacity > 0.01);
           const t247 = r.types_by_index.find(t => t.name === 't247')?.instances?.find(i => i.x < 542);
           return {
             layout: r.running_layout?.name,
@@ -283,6 +284,8 @@ async function main() {
             introFlag: gv('INTRO_DOS_PERSONAGENS'),
             p1Type: p1?.type?.name,
             p1Anim: p1?.cur_animation?.name,
+            p1Frame: p1?.cur_frame,
+            p1Speed: p1?.cur_animation?.speed,
             p1File: p1?.curFrame?.texture_file,
             p1Iv: p1?.type?.instvar_names?.map((n, i) => [n, p1.instance_vars?.[i]]).filter(([n]) => /ki|energ|vida|hp/i.test(String(n))).slice(0, 8),
             cutAnim: t267?.cur_animation?.name || null,
@@ -292,8 +295,8 @@ async function main() {
           };
         });
         if (st.cutAnim || (st.p1Anim && /intro/i.test(st.p1Anim))) {
-          introSeen.push({ t: Date.now() - introStart, p1Anim: st.p1Anim, cutAnim: st.cutAnim, cutFile: st.cutFile, blocked: st.blocked });
-          if (!introCaptured && opts.captureIntro) {
+          introSeen.push({ t: Date.now() - introStart, p1Anim: st.p1Anim, p1Frame: st.p1Frame, p1Speed: st.p1Speed, cutAnim: st.cutAnim, cutFile: st.cutFile, blocked: st.blocked });
+          if (!introCaptured && opts.captureIntro && (st.cutAnim || step >= 3)) {
             await snapPng(`${label}_intro`);
             introCaptured = true;
             info.introShots.push(`${label}_intro`);

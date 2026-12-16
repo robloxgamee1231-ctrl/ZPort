@@ -1319,7 +1319,8 @@ def _render_splash_cutscene_frame(
     base_scale = max(fw / max(1, splash.width), fh / max(1, splash.height))
     sw = max(fw, int(round(splash.width * base_scale * zoom)))
     sh = max(fh, int(round(splash.height * base_scale * zoom)))
-    scaled = splash.resize((sw, sh), Image.Resampling.NEAREST)
+    resample = Image.Resampling.LANCZOS if (sw < splash.width or sh < splash.height) else Image.Resampling.NEAREST
+    scaled = splash.resize((sw, sh), resample)
     ox = int(round((sw - fw) * (0.5 + 0.05 * math.sin(p * math.pi * 2.0))))
     oy = int(round((sh - fh) * 0.34))
     ox = max(0, min(sw - fw, ox))
@@ -1429,7 +1430,8 @@ def _render_anime_portrait_cutscene_frame(
     if pw > int(fw * 0.84):
         pw = int(fw * 0.84)
         ph = max(10, int(round(pw * (portrait.height / max(1, portrait.width)))))
-    p_art = portrait.resize((pw, ph), Image.NEAREST)
+    p_resample = Image.Resampling.LANCZOS if (pw < portrait.width or ph < portrait.height) else Image.Resampling.NEAREST
+    p_art = portrait.resize((pw, ph), p_resample)
     pad_x = max(4, pw // 10)
     px = max(0, min(fw - pw, (fw - pw) // 2))
     py = max(0, min(fh - ph, (fh - ph) // 2))
@@ -1549,7 +1551,8 @@ def _fit_sprite(im: Image.Image, max_w: int, max_h: int) -> Image.Image:
     nh = max(1, int(round(im.height * scale)))
     if nw == im.width and nh == im.height:
         return im
-    return im.resize((nw, nh), Image.NEAREST)
+    resample = Image.Resampling.LANCZOS if (nw < im.width or nh < im.height) else Image.Resampling.NEAREST
+    return im.resize((nw, nh), resample)
 
 
 def _draw_fusion_burst(canvas: Image.Image, t: float) -> None:
@@ -2852,7 +2855,7 @@ def _bake_spotlight_start_cutscenes(
             results[form_key] = {
                 'patched_cells': patched_cells,
                 'sheets_touched': len(opened),
-                'intro_sheets': sorted(str(p.relative_to(root)).replace('\\', '/') for p in opened.keys())[:3],
+                'intro_sheets': sorted(str(p.relative_to(root)).replace('\\', '/') for p in opened.keys())[:8],
             }
     return results
 
@@ -3026,7 +3029,7 @@ def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tu
             if rel not in merged:
                 merged.append(rel)
     for fk in list(intro_cutscene_sheets.keys()):
-        intro_cutscene_sheets[fk] = intro_cutscene_sheets[fk][:4]
+        intro_cutscene_sheets[fk] = intro_cutscene_sheets[fk][:8]
 
     # Prune untouched duplicate cutscene PNGs so runtime never downloads vanilla copies!
     pruned_cutscenes: dict[str, dict[str, str]] = {}
