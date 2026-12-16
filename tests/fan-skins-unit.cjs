@@ -335,4 +335,50 @@ assert.equal(sandbox.ZLFanSkins.status().selected, 'custom-test');
 assert.equal(SpriteProto.drawGL.call(gogetaInst, auraGl), 'ok-gl');
 sandbox.ZLFanSkins.clearTextures();
 
+// 1k) Full Mod Mode: ALL Character Select slots + enemy fighters + enemy HUD nameplates transform!
+sandbox.ZLFanSkins.registerRoster({
+  edition: 'Z Legends 3 — 45x3 Character Mods', fighterCount: 2, formCount: 2,
+  palettes: { 'gogito-fusion': samplePalette },
+  bakedSheets: {
+    'images/gogetassjblue_inimigo-sheet0.png': {
+      '0': 'images/gogetassjblue_inimigo-sheet0.png',
+      '1': 'images/ml3-p1/f2-m1/gogetassjblue_inimigo-sheet0.png',
+      '2': 'images/ml3-p1/f2-m2/gogetassjblue_inimigo-sheet0.png',
+    },
+    'images/gokuui_inimigo-sheet0.png': {
+      '0': 'images/gokuui_inimigo-sheet0.png',
+      '1': 'images/ml3-p1/f1-m1/gokuui_inimigo-sheet0.png',
+    },
+  },
+  fighters: [
+    { fighterId: 1, type: 't55', prefix: 'gokuui_', label: 'Goku UI', baseHair: 'silver', archetype: 'Saiyan', cutscenePrefixes: ['Goku_'], forms: [{ id: 'f1-m1', formIdx: 1, atlasFrame: 46, hudFrame: 45, name: 'True MUI Goku', paletteMode: 'gogito-fusion', fx: 'halo', aura1: [220, 240, 255], aura2: [90, 180, 255], accent: '#eef8ff' }] },
+    { fighterId: 2, type: 't56', prefix: 'gogetassjblue_', label: 'Gogeta Blue', baseHair: 'blue', archetype: 'Fusion', cutscenePrefixes: ['Gogeta_'], forms: [{ id: 'f2-m1', formIdx: 1, atlasFrame: 49, hudFrame: 48, name: 'GOGITO Fusion', paletteMode: 'gogito-fusion', fx: 'halo', aura1: [110, 242, 255], aura2: [255, 212, 92], accent: '#6ef2ff' }] },
+  ],
+});
+assert.equal(sandbox.ZLFanSkins.isFullMod(), false, 'Raw default must remain false for legacy test compatibility');
+assert.equal(sandbox.ZLFanSkins.setFullMod(true), true);
+assert.equal(sandbox.ZLFanSkins.status().fullMod, true);
+assert.equal(sandbox.ZLFanSkins.setForm(2, 1), 'f2-m1');
+// In Select, slot 1 (unequipped Goku) now borrows Form 1 atlasFrame 46!
+runtime.running_layout.name = 'Nova Selecao De Personagens';
+assert.equal(SpriteProto.drawGL.call(slot1, runtime.glwrap), 'ok-gl');
+assert.equal(slot1._seen.frame.idx, 46, 'Full Mod ON must mod ALL select slots (slot 1 borrows frame 46)!');
+// In Battle, enemy Goku t55 swaps to its pre-baked f1-m1 sheet AND right-side t253 nameplate swaps!
+runtime.running_layout.name = 'Cena De Luta';
+assert.equal(SpriteProto.drawGL.call(gokuOtherInst, runtime.glwrap), 'ok-gl');
+assert.notEqual(gokuOtherInst._seen.tex, 'orig-goku-tex', 'Full Mod ON must swap enemy t55 to baked f1-m1 sheet!');
+const foePlate = { type: { name: 't253' }, x: 820, y: 40, text: 'Goku UI' };
+runtime.types_by_index.push({ name: 't253', instances: [foePlate] });
+sandbox.ZLFanSkins.setFullMod(false);
+sandbox.ZLFanSkins.setFullMod(true);
+assert.equal(foePlate.text, 'True MUI Goku', 'Full Mod ON must swap enemy right-side t253 nameplate!');
+sandbox.ZLFanSkins.setFullMod(false);
+assert.equal(foePlate.text, 'Goku UI', 'Full Mod OFF must restore enemy right-side t253 nameplate!');
+runtime.types_by_index.pop();
+// Restore vanilla slot 1 when Full Mod is OFF
+runtime.running_layout.name = 'Nova Selecao De Personagens';
+assert.equal(SpriteProto.drawGL.call(slot1, runtime.glwrap), 'ok-gl');
+assert.equal(slot1._seen.frame.idx, 1, 'Full Mod OFF must restore slot 1 back to vanilla frame 1!');
+sandbox.ZLFanSkins.clearTextures();
+
 console.log('fan-skins-unit.cjs PASSED');

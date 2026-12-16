@@ -111,6 +111,8 @@
     const idx = Number(formIdx);
     const key = idx >= 1 && idx <= 9 ? skins.setForm(fid, idx) : skins.set('original');
     if (runtime && fid >= 1 && fid <= 45) {
+      const jogObj = getGlobalObj(runtime, 'Jogador');
+      if (jogObj) jogObj.data = fid;
       setPreviewAnim(runtime, ANIM_BY_FIGHTER_ID[fid]);
       runtime.redraw = true;
     }

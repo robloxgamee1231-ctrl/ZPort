@@ -20,6 +20,7 @@ on:
       - 'game-mod.js'
       - 'mod-movesets.js'
       - 'in-game-select.js'
+      - 'custom-select.js'
       - 'resolution.js'
       - 'assets/**'
       - 'tests/**'
