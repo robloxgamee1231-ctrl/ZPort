@@ -80,12 +80,12 @@
       #zl-menu-banner button:hover { filter: brightness(1.12); transform: translateY(-1px); }
 
       #zl-cs-bar {
-        position: fixed; top: 6px; left: 50%; transform: translateX(-50%);
-        width: min(76vw, 760px); display: none; flex-direction: column; gap: 3px;
-        padding: 4px 7px 5px; border-radius: 10px;
-        border: 1px solid rgba(110,242,255,0.52);
-        background: linear-gradient(180deg, rgba(6,13,26,0.9), rgba(8,18,36,0.84));
-        box-shadow: 0 6px 24px rgba(0,0,0,0.62), inset 0 1px 0 rgba(255,255,255,0.12);
+        position: fixed; top: 0; left: 50%; transform: translateX(-50%);
+        width: min(82vw, 790px); display: none; flex-direction: column; gap: 2px;
+        padding: 2px 6px 4px; border-radius: 0 0 10px 10px;
+        border: 1px solid rgba(110,242,255,0.52); border-top: 0;
+        background: linear-gradient(180deg, rgba(6,13,26,0.92), rgba(8,18,36,0.86));
+        box-shadow: 0 5px 18px rgba(0,0,0,0.62), inset 0 -1px 0 rgba(255,255,255,0.08);
         pointer-events: auto; backdrop-filter: blur(5px);
       }
       .zl-cs-head { display: flex; align-items: center; gap: 8px; }
@@ -114,8 +114,8 @@
         scrollbar-width: thin; scrollbar-color: rgba(110,242,255,0.4) transparent;
       }
       .zl-cs-card {
-        position: relative; flex: none; width: 49px; padding: 2px 2px 2px;
-        border-radius: 6px; border: 1.5px solid rgba(142,190,238,0.3);
+        position: relative; flex: none; width: 47px; padding: 1px 2px 2px;
+        border-radius: 5px; border: 1.5px solid rgba(142,190,238,0.3);
         background: linear-gradient(180deg, rgba(18,30,54,0.92), rgba(8,14,28,0.96));
         cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 1px;
         transition: transform .12s, border-color .14s, box-shadow .14s;
@@ -127,18 +127,18 @@
         box-shadow: 0 0 0 1px rgba(255,255,255,0.35), 0 0 14px var(--c1, #6ef2ff);
       }
       .zl-cs-card img {
-        width: 34px; height: 42px; object-fit: cover; border-radius: 4px;
+        width: 31px; height: 34px; object-fit: cover; border-radius: 3px;
         image-rendering: pixelated; background: #09101f; display: block;
       }
       .zl-cs-tag {
-        position: absolute; top: 3px; right: 3px; font-size: 7.5px; font-weight: 900;
-        padding: 1px 3px; border-radius: 3px; color: #050c18;
-        background: var(--c1, #ffd84c); line-height: 1.1;
+        position: absolute; top: 2px; right: 2px; font-size: 6.8px; font-weight: 900;
+        padding: 0 3px; border-radius: 3px; color: #050c18;
+        background: var(--c1, #ffd84c); line-height: 1.15;
       }
       .zl-cs-name {
-        width: 100%; font-size: 7.8px; font-weight: 850; color: #f0f6ff;
+        width: 100%; font-size: 7px; font-weight: 850; color: #f0f6ff;
         text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-        line-height: 1.1;
+        line-height: 1.08;
       }
 
       #zl-cs-grid-wrap {

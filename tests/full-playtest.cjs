@@ -346,6 +346,14 @@ async function main() {
           .filter(t => t && Array.isArray(t.instances) && t.instances.some(i => typeof i?.text === 'string'))
           .flatMap(t => t.instances.filter(i => typeof i.text === 'string' && i.x < 480 && i.y < 140 && i.text.trim()).map(i => ({ type: t.name, text: i.text.trim().slice(0, 32), x: Math.round(i.x), y: Math.round(i.y) })))
           .slice(0, 8);
+        st.rightHudTexts = r.types_by_index
+          .filter(t => t && Array.isArray(t.instances) && t.instances.some(i => typeof i?.text === 'string'))
+          .flatMap(t => t.instances.filter(i => typeof i.text === 'string' && i.x >= 480 && i.y < 140 && i.text.trim()).map(i => ({ type: t.name, text: i.text.trim().slice(0, 32), x: Math.round(i.x), y: Math.round(i.y) })))
+          .slice(0, 8);
+        st.customBarHiddenInBattle = (() => {
+          const b = document.getElementById('zl-cs-bar');
+          return !b || getComputedStyle(b).display === 'none';
+        })();
         return st;
       });
 

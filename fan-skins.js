@@ -1288,10 +1288,11 @@
     const baseNorm = profile?.baseLabel ? normName(profile.baseLabel) : '';
     for (const type of runtime.types_by_index) {
       if (!type || !Array.isArray(type.instances)) continue;
-      // Match C2 Text, Spritefont2, and the game's actual Battle HUD nameplate object (t253)
+      // Match C2 Text, Spritefont2, and ANY Battle HUD nameplate object (t253, P2 nameplate, etc.)
       const isTextType = (textPlugin && type.plugin === textPlugin) ||
         (sfPlugin && type.plugin === sfPlugin) ||
-        type.name === 't253';
+        type.name === 't253' ||
+        (layout === BATTLE_LAYOUT && type.instances.some(i => i && typeof i.text === 'string' && typeof i.y === 'number' && i.y < 140 && i.text.trim().length > 0));
       if (!isTextType) continue;
       for (const inst of type.instances) {
         if (!inst || typeof inst.text !== 'string') continue;
@@ -1299,8 +1300,14 @@
         if (layout === BATTLE_LAYOUT && typeof inst.x === 'number' && inst.x >= 480) {
           if (fullMod) {
             const curTextR = inst.text.trim();
+            if (!curTextR) continue;
             const curNormR = normName(curTextR);
-            const foeBase = BASE_FIGHTERS.find(bf => normName(bf.label) === curNormR);
+            let foeBase = BASE_FIGHTERS.find(bf => normName(bf.label) === curNormR);
+            if (!foeBase && typeof inst.y === 'number' && inst.y < 140 && !/^[\d\s:%./+-]+$/.test(curTextR) && curTextR.length >= 3 && curTextR.length <= 28) {
+              const iniVar = runtime.all_global_vars?.find(v => v && v.name === 'Inimigo');
+              const iniId = iniVar ? Number(iniVar.data || 0) : 0;
+              if (iniId >= 1 && iniId <= 45) foeBase = baseById.get(iniId);
+            }
             if (foeBase) {
               const foeIdx = (activeProfile && activeProfile.fighterId === foeBase.fighterId && activeProfile.formIdx === 1) ? 2 : 1;
               const foeProf = getFormProfileForFighter(foeBase.fighterId, foeIdx) || getFormProfileForFighter(foeBase.fighterId, 1);
