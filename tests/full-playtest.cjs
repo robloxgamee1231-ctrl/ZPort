@@ -166,6 +166,13 @@ async function main() {
       await page.mouse.click(box.x + (box.width * x) / 960, box.y + (box.height * y) / 514);
     };
 
+    // Verify Overdrive Title Banner on Menu Inicial
+    report.menuBanner = await gf.evaluate(() => {
+      const mb = document.getElementById('zl-menu-banner');
+      return { visible: !!mb && getComputedStyle(mb).display !== 'none', text: mb?.textContent || '', fullMod: !!window.ZLFanSkins?.isFullMod?.() };
+    });
+    console.log('MENU_BANNER', JSON.stringify(report.menuBanner));
+
     // Go to Character Select
     await clickCanvas(150, 150);
     await gf.waitForFunction(
@@ -174,25 +181,32 @@ async function main() {
       { timeout: 60000 }
     );
     await sleep(1400);
+    report.select.customBar = await gf.evaluate(() => {
+      const bar = document.getElementById('zl-cs-bar');
+      const cards = document.querySelectorAll('#zl-cs-strip .zl-cs-card');
+      return { visible: !!bar && getComputedStyle(bar).display !== 'none', featuredCount: cards.length, fullMod: !!window.ZLFanSkins?.isFullMod?.() };
+    });
+    console.log('CUSTOM_SELECT_BAR', JSON.stringify(report.select.customBar));
     await snapPng('02_select_vanilla');
 
-    // Cycle SSJ5 GOGITO (f2-m4) and SSJ5 Goku GT (f45-m1) on Character Select!
-    await page.selectOption('#fan-skin', 'f2-m4');
-    await sleep(1200);
+    // Click SSJ5 GOGITO directly inside the in-game Custom Characters bar!
     await gf.evaluate(() => {
-      const r = cr_getC2Runtime();
-      const j = r.all_global_vars.find(v => v.name === 'Jogador');
-      if (j) j.data = 2;
-      window.ZLInGameSelect?.selectForm?.(2, 4);
-      r.redraw = true;
+      document.querySelector('#zl-cs-strip .zl-cs-card[data-mod-id="f2-m4"]')?.click?.();
     });
-    await sleep(900);
+    await sleep(1100);
     report.select.gogito5 = await gf.evaluate(() => ({
       skin: window.ZLFanSkins.status(),
       t240Len: cr_getC2Runtime().types_by_index.find(t => t.name === 't240')?.animations?.[0]?.frames?.length,
       slot2Frame: cr_getC2Runtime().types_by_index.find(t => t.name === 't240')?.instances?.find(i => i.cur_frame === 2 || i.cur_frame >= 46)?.cur_frame,
     }));
     await snapPng('03_select_ssj5_gogito');
+
+    // Also test expanding & closing the ALL 153 searchable custom grid!
+    await gf.evaluate(() => window.ZLCustomSelect?.openGrid?.(true));
+    await sleep(500);
+    report.select.gridCount = await gf.evaluate(() => document.querySelectorAll('#zl-cg-body .zl-cs-card').length);
+    await gf.evaluate(() => window.ZLCustomSelect?.openGrid?.(false));
+    console.log('CUSTOM_GRID_COUNT', report.select.gridCount);
 
     // Test cycling form count on Gogeta (must cycle past 3 into 4, 5, 6!)
     const cycleSeq = await gf.evaluate(() => {
@@ -209,17 +223,11 @@ async function main() {
     report.select.gogetaCycleSeq = cycleSeq;
     console.log('GOGETA_CYCLE_SEQ', JSON.stringify(cycleSeq));
 
-    // Show SSJ5 Goku GT (f45-m1) on Character Select
-    await page.selectOption('#fan-skin', 'f45-m1');
-    await sleep(1000);
+    // Click SSJ5 Goku GT (f45-m1) directly inside the in-game Custom Characters bar!
     await gf.evaluate(() => {
-      const r = cr_getC2Runtime();
-      const j = r.all_global_vars.find(v => v.name === 'Jogador');
-      if (j) j.data = 45;
-      window.ZLInGameSelect?.selectForm?.(45, 1);
-      r.redraw = true;
+      document.querySelector('#zl-cs-strip .zl-cs-card[data-mod-id="f45-m1"]')?.click?.();
     });
-    await sleep(900);
+    await sleep(1100);
     await snapPng('04_select_ssj5_gokugt');
 
     // Helper: start a real battle cleanly through Character Select

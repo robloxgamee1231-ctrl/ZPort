@@ -99,10 +99,12 @@
 
   let selected = 'original';
   let activeProfile = null;
+  let fullMod = false;
   let glLost = false;
   let blockedSince = 0;
 
-  const MAX_BAKED_CACHE = 12;
+  const MAX_BAKED_CACHE = 24;
+  const normalizedPresetCache = new Map();
   const sheetCache = new Map();
   const bakedTexCache = new Map();
   const cutinCache = new Map();
@@ -149,6 +151,7 @@
     bakedCutscenesMap = data.bakedCutscenes || {};
     introCutsceneSheetsMap = data.introCutsceneSheets || {};
     rosterByFighterId = new Map();
+    normalizedPresetCache.clear();
     for (const k of Object.keys(PRESETS)) delete PRESETS[k];
     for (const f of data.fighters) {
       const meta = baseById.get(f.fighterId);
@@ -821,29 +824,86 @@
     return paintCustomFilter(img, profile, sx, sy, sw, sh);
   }
 
+  function getFormProfileForFighter(fighterId, formIdx) {
+    const key = `f${Number(fighterId)}-m${Number(formIdx || 1)}`;
+    let p = normalizedPresetCache.get(key);
+    if (p) return p;
+    const raw = PRESETS[key];
+    if (!raw) return null;
+    p = normalizeProfile(raw);
+    if (p) normalizedPresetCache.set(key, p);
+    return p;
+  }
+
+  function resolveBattleProfile(instance) {
+    const tname = instance?.type?.name;
+    const texFile = instance?.curFrame?.texture_file || '';
+    if (activeProfile && matchesType(activeProfile, tname) && matchesPrefixFile(activeProfile, texFile)) {
+      if (fullMod && String(texFile).toLowerCase().includes('_inimigo-') && typeof instance.x === 'number') {
+        const jogVar = instance.runtime?.all_global_vars?.find(v => v && v.name === 'Jogador');
+        const jog = jogVar ? Number(jogVar.data || 0) : 0;
+        const player = jog > 0 ? findPlayerInst(instance.runtime, activeProfile) : null;
+        if (player && player !== instance) {
+          const altIdx = activeProfile.formIdx === 1 ? 2 : 1;
+          return getFormProfileForFighter(activeProfile.fighterId, altIdx) || activeProfile;
+        }
+      }
+      return activeProfile;
+    }
+    if (!fullMod) return null;
+    const bf = baseByType.get(tname);
+    if (!bf || !texFile.includes('/' + bf.prefix)) return null;
+    const isP1Mirror = activeProfile && activeProfile.fighterId === bf.fighterId;
+    const idx = isP1Mirror ? (activeProfile.formIdx === 1 ? 2 : 1) : 1;
+    return getFormProfileForFighter(bf.fighterId, idx) || getFormProfileForFighter(bf.fighterId, 1);
+  }
+
+  function getBakedSheetEntryForProfile(instance, texFile, fk, profile) {
+    if (!profile || !texFile) return null;
+    const mapEntry = bakedSheetsMap[texFile];
+    const targetRel = mapEntry?.[fk];
+    if (!targetRel) return null;
+    if (targetRel === texFile) return { nativeBaked: true };
+    const entry = queueBakedTex(targetRel, instance?.runtime?.glwrap);
+    return entry?.ready ? entry : null;
+  }
+
   function getModdedSheetEntry(instance) {
-    const profile = activeProfile;
-    if (!profile) return null;
     const frame = instance?.curFrame;
     if (!frame || !frame.texture_file || !frame.texture_file.endsWith('.png')) return null;
     const layout = instance?.runtime?.running_layout?.name;
     const tname = instance?.type?.name;
 
-    // Strictly match ONLY the single equipped fighter's type AND texture prefix!
-    const isBattleFighter = layout === BATTLE_LAYOUT &&
-      matchesType(profile, tname) && matchesPrefixFile(profile, frame.texture_file);
-    const isPlayerFx = !isBattleFighter && isPlayerAuraOrEffect(instance, profile);
+    let profile = null;
+    let isBattleFighter = false;
+    let isPlayerFx = false;
     let isSelectPreview = false;
-    if (layout === SELECT_LAYOUT && tname === 't236' && (typeof instance.x !== 'number' || instance.x < 542)) {
+
+    if (layout === BATTLE_LAYOUT) {
+      profile = resolveBattleProfile(instance);
+      if (profile) {
+        isBattleFighter = true;
+      } else if (activeProfile && isPlayerAuraOrEffect(instance, activeProfile)) {
+        profile = activeProfile;
+        isPlayerFx = true;
+      }
+    } else if (layout === SELECT_LAYOUT && tname === 't236' && (typeof instance.x !== 'number' || instance.x < 542)) {
       const animName = instance?.cur_animation?.name || '';
-      isSelectPreview = !!profile.previewAnim && !!animName && animName.toLowerCase() === profile.previewAnim.toLowerCase();
+      if (activeProfile && activeProfile.previewAnim && animName && animName.toLowerCase() === activeProfile.previewAnim.toLowerCase()) {
+        profile = activeProfile;
+        isSelectPreview = true;
+      } else if (fullMod && animName) {
+        const bf = BASE_FIGHTERS.find(f => f.previewAnim && f.previewAnim.toLowerCase() === animName.toLowerCase());
+        const fp = bf ? getFormProfileForFighter(bf.fighterId, 1) : null;
+        if (fp) { profile = fp; isSelectPreview = true; }
+      }
     }
-    if (!isBattleFighter && !isPlayerFx && !isSelectPreview) return null;
+    if (!profile || (!isBattleFighter && !isPlayerFx && !isSelectPreview)) return null;
 
     // Load the pre-baked full-res PNG from images/ml3-p1/f{fid}-m{1..9}/ (zero CPU lag, zero hue overlay!).
     if ((isBattleFighter || isSelectPreview) && profile.source === 'pixel-fx' && profile.formIdx >= 1 && profile.formIdx <= 9) {
       const fk = String(profile.formIdx);
-      const baked = getBakedSheetEntry(instance, frame.texture_file, fk);
+      const baked = getBakedSheetEntryForProfile(instance, frame.texture_file, fk, profile);
       if (baked?.nativeBaked) return null;
       if (baked) return baked;
       if (bakedSheetsMap[frame.texture_file]?.[fk]) return null;
@@ -1001,16 +1061,35 @@
   }
 
   function getBorrowedAtlasPortrait(instance) {
-    const profile = activeProfile;
-    if (!profile || !profile.formIdx) return null;
     const tname = instance?.type?.name;
     const layout = instance?.runtime?.running_layout?.name;
     const cf = instance?.cur_frame;
-    const isSelectSlot = layout === SELECT_LAYOUT && tname === 't240' && profile.fighterIds.includes(cf);
-    const isHudFaceset = layout === BATTLE_LAYOUT && tname === 't247' &&
-      (typeof instance.x !== 'number' || instance.x < 542) &&
-      (profile.fighterIds.some(fid => fid > 0 && cf === fid - 1) || (profile.hudFrame > 0 && cf === profile.hudFrame));
-    if (!isSelectSlot && !isHudFaceset) return null;
+    let profile = null;
+    let isSelectSlot = false;
+    let isHudFaceset = false;
+
+    if (layout === SELECT_LAYOUT && tname === 't240') {
+      if (activeProfile && activeProfile.formIdx && activeProfile.fighterIds.includes(cf)) {
+        profile = activeProfile;
+        isSelectSlot = true;
+      } else if (fullMod && cf >= 1 && cf <= 45) {
+        const fp = getFormProfileForFighter(cf, 1);
+        if (fp) { profile = fp; isSelectSlot = true; }
+      }
+    } else if (layout === BATTLE_LAYOUT && tname === 't247') {
+      const isLeft = typeof instance.x !== 'number' || instance.x < 542;
+      if (isLeft && activeProfile && activeProfile.formIdx &&
+        (activeProfile.fighterIds.some(fid => fid > 0 && cf === fid - 1) || (activeProfile.hudFrame > 0 && cf === activeProfile.hudFrame))) {
+        profile = activeProfile;
+        isHudFaceset = true;
+      } else if (fullMod && cf >= 0 && cf < 45) {
+        const fid = cf + 1;
+        const idx = (!isLeft && activeProfile && activeProfile.fighterId === fid && activeProfile.formIdx === 1) ? 2 : 1;
+        const fp = getFormProfileForFighter(fid, idx) || getFormProfileForFighter(fid, 1);
+        if (fp) { profile = fp; isHudFaceset = true; }
+      }
+    }
+    if (!profile || (!isSelectSlot && !isHudFaceset)) return null;
 
     const animFrames = instance?.cur_animation?.frames;
     if (isSelectSlot) {
@@ -1020,7 +1099,7 @@
       }
     }
     // For Battle HUD faceset (t247), ALWAYS serve our crisp standalone 40x56 mod-portraits PNG
-    // so atlas sub-rect offsets can never zoom into 4x5 pixel corners (e.g. f1-m1 / f2-m1 / f2-m2 / f2-m4)!
+    // so atlas sub-rect offsets can never zoom into 4x5 pixel corners!
     let entry = facesetCache.get(profile.id);
     if (entry?.failed) {
       const targetIdx = isSelectSlot ? profile.atlasFrame : profile.hudFrame;
@@ -1035,7 +1114,7 @@
       entry = { img, source: img, ready: false, texture: null, failed: false, standalone: true, url };
       facesetCache.set(profile.id, entry);
       img.onload = () => {
-        if (activeProfile !== profile || entry.failed) return;
+        if (entry.failed) return;
         entry.ready = true;
         if (instance.runtime) instance.runtime.redraw = true;
       };
@@ -1068,9 +1147,12 @@
 
   sprite.drawGL = function (glw) {
     if (glLost || !glw || !this?.curFrame || !this?.runtime) return drawGL.call(this, glw);
-    // Always draw aura + signature burst for modded fighters, even on nativeBaked sheets or while loading!
+    // Always draw aura + signature burst for modded fighters (and modded opponents in Full Mod mode!).
     if (activeProfile && isAuraEligible(this, activeProfile)) {
       drawAuraBehindGL(this, glw, activeProfile);
+    } else if (fullMod && this.runtime.running_layout?.name === BATTLE_LAYOUT) {
+      const foeProf = resolveBattleProfile(this);
+      if (foeProf && foeProf.formIdx) drawAuraBehindGL(this, glw, foeProf);
     }
     const entry = resolveEntry(this);
     if (!entry) return drawGL.call(this, glw);
@@ -1107,6 +1189,9 @@
     if (!ctx || !this?.curFrame || !this?.runtime) return draw2d.call(this, ctx);
     if (activeProfile && isAuraEligible(this, activeProfile)) {
       drawAuraBehind2D(this, ctx, activeProfile);
+    } else if (fullMod && this?.runtime?.running_layout?.name === BATTLE_LAYOUT) {
+      const foeProf = resolveBattleProfile(this);
+      if (foeProf && foeProf.formIdx) drawAuraBehind2D(this, ctx, foeProf);
     }
     const entry = resolveEntry(this);
     if (!entry) return draw2d.call(this, ctx);
@@ -1210,12 +1295,29 @@
       if (!isTextType) continue;
       for (const inst of type.instances) {
         if (!inst || typeof inst.text !== 'string') continue;
+        // Handle P2 / opponent side nameplate in battle (Full Mod transforms opponents too!)
+        if (layout === BATTLE_LAYOUT && typeof inst.x === 'number' && inst.x >= 480) {
+          if (fullMod) {
+            const curTextR = inst.text.trim();
+            const curNormR = normName(curTextR);
+            const foeBase = BASE_FIGHTERS.find(bf => normName(bf.label) === curNormR);
+            if (foeBase) {
+              const foeIdx = (activeProfile && activeProfile.fighterId === foeBase.fighterId && activeProfile.formIdx === 1) ? 2 : 1;
+              const foeProf = getFormProfileForFighter(foeBase.fighterId, foeIdx) || getFormProfileForFighter(foeBase.fighterId, 1);
+              if (foeProf && curTextR !== foeProf.name) {
+                savedTexts.set(inst, inst.text);
+                if (setInstText(inst, foeProf.name)) runtime.redraw = true;
+              }
+            }
+          } else if (savedTexts.has(inst)) {
+            if (setInstText(inst, savedTexts.get(inst))) runtime.redraw = true;
+          }
+          continue;
+        }
         if (!profile || (!profile.formIdx && profile.source !== 'filter')) {
           if (savedTexts.has(inst) && setInstText(inst, savedTexts.get(inst))) runtime.redraw = true;
           continue;
         }
-        // Only swap P1 side nameplate (left half of screen in battle) so P2's mirror name stays untouched!
-        if (layout === BATTLE_LAYOUT && typeof inst.x === 'number' && inst.x >= 480) continue;
         const curText = inst.text.trim();
         if (!curText || curText === profile.name) continue;
         // Match against CURRENT inst.text first so pooled/reused t253 instances from a previous match
@@ -1345,6 +1447,20 @@
     },
     matchesCutsceneAnim(animName) { return matchesCutsceneAnim(activeProfile, animName); },
     getEffectiveProfile() { return activeProfile; },
+    setFullMod(on) {
+      const next = !!on;
+      if (fullMod !== next) {
+        fullMod = next;
+        const rt = window.cr_getC2Runtime?.();
+        if (rt) {
+          try { updateNativeNameplate(rt, activeProfile); } catch (_) {}
+          rt.redraw = true;
+        }
+      }
+      return fullMod;
+    },
+    isFullMod: () => fullMod,
+    getForm1Profile: fid => getFormProfileForFighter(fid, 1),
     triggerSignatureFx,
     clearTextures,
     runWatchdog,
@@ -1352,6 +1468,7 @@
       const bakedReady = [...bakedTexCache.values()].filter(e => e && e.ready).length;
       return {
         selected,
+        fullMod,
         profile: activeProfile,
         effectiveProfile: activeProfile,
         textures: [...sheetCache.entries()].map(([name, e]) => ({ name, ready: e.ready, uploaded: !!e.texture, failed: e.failed })),
@@ -1372,7 +1489,7 @@
     setInterval(() => { try { applyStatsAndNameplate(); } catch (_) {} }, 250);
     setInterval(() => {
       try {
-        if (!activeProfile || (!activeProfile.formIdx && activeProfile.source !== 'filter')) return;
+        if (!fullMod && (!activeProfile || (!activeProfile.formIdx && activeProfile.source !== 'filter'))) return;
         const rt = window.cr_getC2Runtime?.();
         const layout = rt?.running_layout?.name;
         if (layout === BATTLE_LAYOUT || layout === SELECT_LAYOUT) {

@@ -248,7 +248,9 @@
     syncThemeAndQuickPicks(id, preset, customProfile);
     if (!modHelp) return;
     if (!preset) {
-      modHelp.textContent = 'All 45 fighters are original vanilla. Pick ONE modded character above — or press F / Tab / 1–7 on a fighter in Character Select — to equip ONLY that fighter (all others stay original!).';
+      modHelp.textContent = fullModEnabled
+        ? 'Full Mod is ON — all 45 fighters & enemies transform automatically. Click any portrait in the in-game Custom Characters bar (or pick a form above)!'
+        : 'All 45 fighters are original vanilla. Click Full Mod: ON or pick any custom fighter above — or press F / Tab / 1–7 in Character Select!';
       return;
     }
     const parts = [];
@@ -279,7 +281,9 @@
     }
     let saved = prev;
     if (restoreSaved && (!saved || saved === 'original')) {
-      try { saved = localStorage.getItem('ZLegendsFanSkinV3') || 'original'; } catch (_) {}
+      try {
+        saved = localStorage.getItem('ZLegendsFanSkinV3') || (fullModEnabled ? 'f2-m4' : 'original');
+      } catch (_) {}
     }
     if (saved && [...fanSkin.options].some(o => o.value === saved)) fanSkin.value = saved;
   }
@@ -291,8 +295,45 @@
   const cpuGuardBox = document.getElementById('cpu-guard');
   function modApi() { try { return frame.contentWindow?.ZLGameMod; } catch (_) { return null; } }
 
+  const fullModBtn = document.getElementById('full-mod-toggle');
+  let fullModEnabled = true;
+  try {
+    const savedFm = localStorage.getItem('ZLegendsFullMod');
+    fullModEnabled = savedFm !== '0';
+  } catch (_) {}
+
+  function syncFullModUI(on) {
+    fullModEnabled = !!on;
+    if (fullModBtn) {
+      fullModBtn.textContent = fullModEnabled
+        ? '🔥 Full Mod: ON (All Fighters + Enemies)'
+        : 'Full Mod: OFF (Single Fighter / Vanilla)';
+      fullModBtn.classList?.toggle('is-active', fullModEnabled);
+      fullModBtn.style.filter = fullModEnabled ? '' : 'grayscale(0.65) brightness(0.88)';
+    }
+  }
+  window.ZLSyncFullModUI = syncFullModUI;
+  syncFullModUI(fullModEnabled);
+  if (fullModBtn) {
+    fullModBtn.addEventListener('click', () => {
+      const next = !fullModEnabled;
+      syncFullModUI(next);
+      try { localStorage.setItem('ZLegendsFullMod', next ? '1' : '0'); } catch (_) {}
+      skinApi()?.setFullMod?.(next);
+      if (stageModeSel && !next && stageModeSel.value === 'hyper') {
+        stageModeSel.value = 'normal';
+        applyStageMode();
+      } else if (stageModeSel && next && stageModeSel.value === 'normal') {
+        stageModeSel.value = 'hyper';
+        applyStageMode();
+      }
+      frame.contentWindow?.ZLCustomSelect?.refresh?.();
+      frame.contentWindow?.focus?.();
+    });
+  }
+
   function applyStageMode() {
-    const mode = stageModeSel?.value || 'normal';
+    const mode = stageModeSel?.value || 'hyper';
     modApi()?.setStageMode?.(mode);
     try { localStorage.setItem('ZLegendsStageMode', mode); } catch (_) {}
   }
@@ -311,7 +352,7 @@
     } catch (_) {}
   }
   if (stageModeSel) {
-    try { stageModeSel.value = localStorage.getItem('ZLegendsStageMode') || 'normal'; } catch (_) {}
+    try { stageModeSel.value = localStorage.getItem('ZLegendsStageMode') || (fullModEnabled ? 'hyper' : 'normal'); } catch (_) {}
     stageModeSel.addEventListener('change', applyStageMode);
   }
   if (cpuDiffSel) {
@@ -358,6 +399,12 @@
   for (const qbtn of document.querySelectorAll('[data-quick]')) {
     qbtn.addEventListener('click', () => {
       const target = qbtn.getAttribute('data-quick') || 'original';
+      if (target === 'original') {
+        syncFullModUI(false);
+        try { localStorage.setItem('ZLegendsFullMod', '0'); } catch (_) {}
+        skinApi()?.setFullMod?.(false);
+        if (stageModeSel) { stageModeSel.value = 'normal'; applyStageMode(); }
+      }
       populateAllModsDropdown();
       if ([...fanSkin.options].some(o => o.value === target)) {
         fanSkin.value = target;
@@ -366,6 +413,7 @@
         skinApi()?.set?.(target);
       }
       applyFanSkin();
+      frame.contentWindow?.ZLCustomSelect?.refresh?.();
       frame.contentWindow?.focus?.();
     });
   }
@@ -373,9 +421,10 @@
   function applyFanSkin(restoreSaved = false) {
     populateBaseFighters();
     populateAllModsDropdown(restoreSaved);
+    skinApi()?.setFullMod?.(fullModEnabled);
     applyStageMode();
     applyModeSettings();
-    const val = fanSkin.value || 'original';
+    const val = fanSkin.value || (fullModEnabled ? 'f2-m4' : 'original');
     const custom = customFighters.find(f => f.id === val) || null;
     if (custom) skinApi()?.setProfile(custom);
     else skinApi()?.set(val);
@@ -385,6 +434,7 @@
       try { frame.contentWindow?.ZLInGameSelect?.syncPreview?.(activePreset.fighterId); } catch (_) {}
     }
     updateModHelp(val, custom);
+    frame.contentWindow?.ZLCustomSelect?.refresh?.();
   }
   const randomModBtn = document.getElementById('random-mod');
   if (randomModBtn) {
@@ -409,8 +459,11 @@
   };
 
   renderCustomOptions();
-  try { fanSkin.value = localStorage.getItem('ZLegendsFanSkinV3') || 'original'; } catch (_) {}
-  if (!fanSkin.value) fanSkin.value = 'original';
+  try {
+    const savedSkin = localStorage.getItem('ZLegendsFanSkinV3');
+    fanSkin.value = savedSkin || (fullModEnabled ? 'f2-m4' : 'original');
+  } catch (_) {}
+  if (!fanSkin.value) fanSkin.value = fullModEnabled ? 'f2-m4' : 'original';
   fanSkin.addEventListener('change', () => applyFanSkin(false));
   frame.addEventListener('load', () => {
     applyFanSkin(true);
@@ -494,6 +547,7 @@
       renderCustomOptions();
       fanSkin.value = id;
       applyFanSkin();
+      frame.contentWindow?.ZLCustomSelect?.refresh?.();
       if (cfName) cfName.value = '';
       if (creatorDrawer) creatorDrawer.open = false;
     });
@@ -507,6 +561,7 @@
       renderCustomOptions();
       fanSkin.value = 'original';
       applyFanSkin();
+      frame.contentWindow?.ZLCustomSelect?.refresh?.();
     });
   }
 
