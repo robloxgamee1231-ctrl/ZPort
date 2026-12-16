@@ -1208,20 +1208,31 @@
       if (!isTextType) continue;
       for (const inst of type.instances) {
         if (!inst || typeof inst.text !== 'string') continue;
-        // Never freeze an empty string before Construct 2 finishes populating the HUD nameplate!
-        if (!savedTexts.has(inst) && inst.text.trim() !== '' && (!profile || inst.text !== profile.name)) {
-          savedTexts.set(inst, inst.text);
-        }
-        const orig = savedTexts.has(inst) ? savedTexts.get(inst) : inst.text;
         if (!profile || (!profile.formIdx && profile.source !== 'filter')) {
-          if (savedTexts.has(inst) && setInstText(inst, orig)) runtime.redraw = true;
+          if (savedTexts.has(inst) && setInstText(inst, savedTexts.get(inst))) runtime.redraw = true;
           continue;
         }
         // Only swap P1 side nameplate (left half of screen in battle) so P2's mirror name stays untouched!
         if (layout === BATTLE_LAYOUT && typeof inst.x === 'number' && inst.x >= 480) continue;
-        const origLow = orig.trim().toLowerCase();
-        if ((baseNeedle && origLow === baseNeedle) || (baseNorm && normName(orig) === baseNorm)) {
+        const curText = inst.text.trim();
+        if (!curText || curText === profile.name) continue;
+        // Match against CURRENT inst.text first so pooled/reused t253 instances from a previous match
+        // (e.g. Match 1 Goku GT -> Match 2 Gogeta Ssj Blue -> Match 6 Goku Ultra Instinto) always swap!
+        const curLow = curText.toLowerCase();
+        const curMatches = (baseNeedle && curLow === baseNeedle) || (baseNorm && normName(curText) === baseNorm);
+        if (curMatches) {
+          savedTexts.set(inst, inst.text);
           if (setInstText(inst, profile.name)) runtime.redraw = true;
+          continue;
+        }
+        // Also support switching directly between two modded forms of the same fighter (e.g. f2-m1 -> f2-m2)
+        // where inst.text is currently the previous mod's name and savedTexts holds the real base label.
+        if (savedTexts.has(inst)) {
+          const orig = savedTexts.get(inst);
+          const origLow = orig.trim().toLowerCase();
+          if ((baseNeedle && origLow === baseNeedle) || (baseNorm && normName(orig) === baseNorm)) {
+            if (setInstText(inst, profile.name)) runtime.redraw = true;
+          }
         }
       }
     }

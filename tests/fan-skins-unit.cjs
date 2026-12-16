@@ -276,7 +276,7 @@ const unbakedCut = {
 };
 assert.equal(SpriteProto.drawGL.call(unbakedCut, auraGl), 'ok-gl');
 
-// 1h) Delayed empty t253 nameplate & alias ('Gogeta SSJ Blue') swap properly!
+// 1h) Delayed empty t253 nameplate & pooled-instance reuse across matches swap properly!
 const delayedNameplate = { text: '', x: 120, y: 40, type: { name: 't253', plugin: {} } };
 runtime.types_by_index.push({ name: 't253', instances: [delayedNameplate] });
 sandbox.ZLFanSkins.setForm(2, 1);
@@ -288,6 +288,14 @@ assert.equal(delayedNameplate.text, 'GOGITO Mod Test', 'Delayed t253 nameplate m
 // Reverting to original restores the exact original C2 nameplate text!
 sandbox.ZLFanSkins.set('original');
 assert.equal(delayedNameplate.text, 'Gogeta SSJ Blue', 'Reverting to original must restore original nameplate!');
+// Simulate pooled t253 reused in next match with a different fighter's base label ('Goku GT' -> 'Gogeta Ssj Blue')!
+delayedNameplate.text = 'Goku GT';
+sandbox.ZLFanSkins.setProfile(Object.assign({}, sandbox.ZLFanSkins.PRESETS['f2-m1'], { name: 'TempGT', baseLabel: 'Goku GT', fighterId: 45 }));
+assert.equal(delayedNameplate.text, 'TempGT');
+// Next match C2 sets the SAME pooled instance text to 'Gogeta Ssj Blue'
+delayedNameplate.text = 'Gogeta Ssj Blue';
+sandbox.ZLFanSkins.setProfile(Object.assign({}, sandbox.ZLFanSkins.PRESETS['f2-m1'], { name: 'SSJ5 GOGITO', baseLabel: 'Gogeta Blue', fighterId: 2 }));
+assert.equal(delayedNameplate.text, 'SSJ5 GOGITO', 'Pooled t253 reused across matches must update to new fighter name!');
 runtime.types_by_index.pop();
 
 // 1i) Mirror-match P2 aura isolation: when t403 holds P1 & P2 of the same fighter, only P1 gets aura!

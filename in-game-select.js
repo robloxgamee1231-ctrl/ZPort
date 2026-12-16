@@ -43,19 +43,34 @@
     return list.slice().sort((a, b) => a.x - b.x).slice(0, 8);
   }
 
+  function resolvePreviewAnimName(t236, targetName) {
+    if (!targetName) return '';
+    const anims = Array.isArray(t236?.animations) ? t236.animations : [];
+    if (!anims.length) return targetName;
+    const exact = anims.find(a => a && a.name === targetName);
+    if (exact) return exact.name;
+    const low = targetName.toLowerCase();
+    const ci = anims.find(a => a && typeof a.name === 'string' && a.name.toLowerCase() === low);
+    if (ci) return ci.name;
+    const pref = anims.find(a => a && typeof a.name === 'string' && a.name.toLowerCase().startsWith(low));
+    return pref ? pref.name : targetName;
+  }
+
   function setPreviewAnim(runtime, targetName) {
     const t236 = runtime?.types_by_index?.find(t => t && t.name === 't236');
     if (!t236 || !targetName || !Array.isArray(t236.instances)) return;
+    const resolved = resolvePreviewAnimName(t236, targetName);
     const setAnim = t236.plugin?.acts?.SetAnim || window.cr?.plugins_?.Sprite?.prototype?.acts?.SetAnim;
     for (const inst of t236.instances) {
       if ((inst.x || 0) >= 542) continue;
       inst.visible = true;
       inst.opacity = 1;
       if (typeof setAnim === 'function') {
-        try { setAnim.call(inst, targetName, 1); } catch (_) {}
-      } else if (Array.isArray(t236.animations)) {
-        const anim = t236.animations.find(a => a && a.name === targetName);
-        if (anim) {
+        try { setAnim.call(inst, resolved, 1); } catch (_) {}
+      }
+      if (Array.isArray(t236.animations)) {
+        const anim = t236.animations.find(a => a && a.name === resolved);
+        if (anim && inst.cur_animation !== anim) {
           inst.cur_animation = anim;
           inst.cur_frame = 0;
           inst.curFrame = anim.frames?.[0] || inst.curFrame;
