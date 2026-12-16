@@ -38,10 +38,10 @@
   };
 
   const BASE_FIGHTERS = [
-    { type: 't55', prefix: 'gokuui_', label: 'Goku Ultra Instinct', fighterId: 1, previewAnim: 'GokuUi', cutscenePrefixes: ['GokuUi_', 'GokuMUI_', 'GokuBlue_'] },
-    { type: 't56', prefix: 'gogetassjblue_', label: 'Gogeta Blue', fighterId: 2, previewAnim: 'GogetaBlue', cutscenePrefixes: ['GogetaBlue_', 'Gogeta_', 'GogetaVsJanemba_', 'GogetaBlueVsGogetaSsj4_'] },
-    { type: 't57', prefix: 'vegettossjblue_', label: 'Vegito Blue', fighterId: 3, previewAnim: 'VegettoBlue', cutscenePrefixes: ['VegettoBlue_', 'Vegetto_'] },
-    { type: 't60', prefix: 'gogetassj4_', label: 'Gogeta SSJ4', fighterId: 4, previewAnim: 'GogetaSsj4', cutscenePrefixes: ['GogetaSsj4_', 'Gogeta_', 'GogetaBlueVsGogetaSsj4_'] },
+    { type: 't55', prefix: 'gokuui_', label: 'Goku Ultra Instinct', fighterId: 1, previewAnim: 'GokuUi', cutscenePrefixes: ['GokuUi_', 'GokuMUI_'] },
+    { type: 't56', prefix: 'gogetassjblue_', label: 'Gogeta Blue', fighterId: 2, previewAnim: 'GogetaBlue', cutscenePrefixes: ['GogetaBlue_'] },
+    { type: 't57', prefix: 'vegettossjblue_', label: 'Vegito Blue', fighterId: 3, previewAnim: 'VegettoBlue', cutscenePrefixes: ['VegettoBlue_'] },
+    { type: 't60', prefix: 'gogetassj4_', label: 'Gogeta SSJ4', fighterId: 4, previewAnim: 'GogetaSsj4', cutscenePrefixes: ['GogetaSsj4_'] },
     { type: 't59', prefix: 'moro73_', label: 'Moro 73', fighterId: 5, previewAnim: 'Moro73', cutscenePrefixes: ['Moro_'] },
     { type: 't63', prefix: 'gohanssj2_', label: 'Gohan SSJ2', fighterId: 6, previewAnim: 'GohanSsj2', cutscenePrefixes: ['GohanSsj2_', 'Gohan_'] },
     { type: 't64', prefix: 'raditz_', label: 'Raditz', fighterId: 7, previewAnim: 'Raditz', cutscenePrefixes: ['Raditz_'] },
@@ -51,7 +51,7 @@
     { type: 't58', prefix: 'vegetasagasaiyan_', label: 'Vegeta (Saiyan Saga)', fighterId: 11, previewAnim: 'VegetaSagaSaiyan', cutscenePrefixes: ['VegetaSagaSaiyan_', 'Vegeta_'] },
     { type: 't62', prefix: 'hitto_', label: 'Hit', fighterId: 12, previewAnim: 'Hitto', cutscenePrefixes: ['Hitto_', 'Hit_'] },
     { type: 't67', prefix: 'bardock_', label: 'Bardock', fighterId: 13, previewAnim: 'Bardock', cutscenePrefixes: ['Bardock_'] },
-    { type: 't65', prefix: 'bardockssj_', label: 'Bardock SSJ', fighterId: 14, previewAnim: 'BardockSsj', cutscenePrefixes: ['BardockSsj', 'Bardock_'] },
+    { type: 't65', prefix: 'bardockssj_', label: 'Bardock SSJ', fighterId: 14, previewAnim: 'BardockSsj', cutscenePrefixes: ['BardockSsj_', 'BardockSsj'] },
     { type: 't68', prefix: 'gohanbeast_', label: 'Gohan Beast', fighterId: 15, previewAnim: 'GohanBeast', cutscenePrefixes: ['GohanBeast_', 'GohanMistico_'] },
     { type: 't70', prefix: 'brolyikari_', label: 'Broly Ikari', fighterId: 16, previewAnim: 'BrolyDBS', cutscenePrefixes: ['BrolyDbs_', 'BrolyIkari_', 'Broly_'] },
     { type: 't71', prefix: 'gokubase_', label: 'Goku Base', fighterId: 17, previewAnim: 'GokuBase', cutscenePrefixes: ['GokuBase_', 'Goku_'] },
@@ -82,7 +82,7 @@
     { type: 't96', prefix: 'krillin_', label: 'Krillin', fighterId: 42, previewAnim: 'Krillin', cutscenePrefixes: ['Krillin_'] },
     { type: 't97', prefix: 'supertrunks_', label: 'Super Trunks', fighterId: 43, previewAnim: 'SuperTrunks', cutscenePrefixes: ['SuperTrunks_', 'Trunks_'] },
     { type: 't98', prefix: 'android21_', label: 'Android 21', fighterId: 44, previewAnim: 'Android21', cutscenePrefixes: ['Android21_'] },
-    { type: 't99', prefix: 'gokugt_', label: 'Goku GT', fighterId: 45, previewAnim: 'GokuGT', cutscenePrefixes: ['GokuGT_', 'GokuSsj4_'] },
+    { type: 't99', prefix: 'gokugt_', label: 'Goku GT', fighterId: 45, previewAnim: 'GokuGT', cutscenePrefixes: ['GokuGT_', 'GokuGt_'] },
   ];
 
   const baseByType = new Map(BASE_FIGHTERS.map(f => [f.type, f]));
@@ -753,10 +753,10 @@
       if (!targetRel || targetRel === origRel) continue;
       queueBakedTex(targetRel, glwrap);
     }
-    // Preload ONLY the exact 1-3 intro cutscene sheets (never all 15x 2048x2048 cutscene sheets at once!).
+    // Preload ONLY the exact 1-4 intro cutscene sheets (never all 15x 2048x2048 cutscene sheets at once!).
     const introSheets = introCutsceneSheetsMap[profile.id];
     if (Array.isArray(introSheets)) {
-      for (const targetRel of introSheets.slice(0, 3)) {
+      for (const targetRel of introSheets.slice(0, 4)) {
         queueBakedTex(targetRel, glwrap);
       }
     }
@@ -986,53 +986,35 @@
       if (!ctx || typeof ctx.fillRect !== 'function' || typeof ctx.drawImage !== 'function') return null;
       const c1 = Array.isArray(profile.aura1) ? profile.aura1 : [110, 242, 255];
       const c2 = Array.isArray(profile.aura2) ? profile.aura2 : [255, 214, 72];
-      // Deep split anime sky backdrop
+      // Clean dark anime backdrop (zero spoke wheels across faces!)
       const grad = typeof ctx.createLinearGradient === 'function' ? ctx.createLinearGradient(0, 0, W, 0) : null;
       if (grad) {
-        grad.addColorStop(0, `rgb(${Math.round(c1[0] * 0.24 + 10)},${Math.round(c1[1] * 0.24 + 12)},${Math.round(c1[2] * 0.28 + 20)})`);
-        grad.addColorStop(1, `rgb(${Math.round(c2[0] * 0.24 + 10)},${Math.round(c2[1] * 0.24 + 12)},${Math.round(c2[2] * 0.28 + 20)})`);
+        grad.addColorStop(0, `rgb(${Math.round(c1[0] * 0.20 + 8)},${Math.round(c1[1] * 0.20 + 10)},${Math.round(c1[2] * 0.24 + 18)})`);
+        grad.addColorStop(1, `rgb(${Math.round(c2[0] * 0.20 + 8)},${Math.round(c2[1] * 0.20 + 10)},${Math.round(c2[2] * 0.24 + 18)})`);
         ctx.fillStyle = grad;
       } else {
-        ctx.fillStyle = '#0e1424';
+        ctx.fillStyle = '#0c1020';
       }
       ctx.fillRect(0, 0, W, H);
-      // Radial anime speedlines
-      if (typeof ctx.beginPath === 'function' && typeof ctx.moveTo === 'function' && typeof ctx.lineTo === 'function' && typeof ctx.stroke === 'function') {
-        ctx.lineWidth = 1.6;
-        for (let i = 0; i < 16; i++) {
-          const ang = (i / 16) * Math.PI * 2;
-          ctx.strokeStyle = i % 2 === 0 ? `rgba(${c1[0]},${c1[1]},${c1[2]},0.55)` : `rgba(${c2[0]},${c2[1]},${c2[2]},0.50)`;
-          ctx.beginPath();
-          ctx.moveTo(W * 0.5 + Math.cos(ang) * 28, H * 0.5 + Math.sin(ang) * 28);
-          ctx.lineTo(W * 0.5 + Math.cos(ang) * 110, H * 0.5 + Math.sin(ang) * 110);
-          ctx.stroke();
-        }
-      }
-      // Crisp diagonal anime portrait cut-in panel
-      const ph = Math.round(H * 1.10);
-      const pw = Math.round(ph * (40 / 56));
+      // Full uncropped portrait (head, hair spikes, halo, jaw) centered cleanly with side accent bars
+      const srcW = Number(pEnt.source.naturalWidth || pEnt.source.width || 40) || 40;
+      const srcH = Number(pEnt.source.naturalHeight || pEnt.source.height || 56) || 56;
+      const ph = Math.round(H * 0.90);
+      const pw = Math.round(ph * (srcW / srcH));
       const px = Math.round((W - pw) * 0.5);
       const py = Math.round((H - ph) * 0.5);
-      const slant = 9;
-      if (typeof ctx.save === 'function' && typeof ctx.clip === 'function' && typeof ctx.restore === 'function') {
-        ctx.save();
-        ctx.beginPath();
-        ctx.moveTo(px + slant, 0); ctx.lineTo(px + pw, 0);
-        ctx.lineTo(px + pw - slant, H); ctx.lineTo(px, H);
-        ctx.closePath();
-        ctx.fillStyle = '#0d1020';
-        ctx.fill();
-        ctx.clip();
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(pEnt.source, px, py, pw, ph);
-        ctx.restore();
-        ctx.lineWidth = 2.5;
-        ctx.strokeStyle = `rgb(${c1[0]},${c1[1]},${c1[2]})`;
-        ctx.beginPath(); ctx.moveTo(px + slant, 0); ctx.lineTo(px, H); ctx.stroke();
-        ctx.strokeStyle = `rgb(${c2[0]},${c2[1]},${c2[2]})`;
-        ctx.beginPath(); ctx.moveTo(px + pw, 0); ctx.lineTo(px + pw - slant, H); ctx.stroke();
-      } else {
-        ctx.drawImage(pEnt.source, px, py, pw, ph);
+      const pad = 6;
+      ctx.fillStyle = '#0c0f1d';
+      ctx.fillRect(Math.max(0, px - pad), 0, Math.min(W, pw + pad * 2), H);
+      const prevSmooth = ctx.imageSmoothingEnabled;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(pEnt.source, px, py, pw, ph);
+      ctx.imageSmoothingEnabled = prevSmooth;
+      if (typeof ctx.fillRect === 'function') {
+        ctx.fillStyle = `rgb(${c1[0]},${c1[1]},${c1[2]})`;
+        ctx.fillRect(Math.max(0, px - pad), 0, 2, H);
+        ctx.fillStyle = `rgb(${c2[0]},${c2[1]},${c2[2]})`;
+        ctx.fillRect(Math.min(W - 2, px + pw + pad - 2), 0, 2, H);
       }
       evictOldest(cutinCache, MAX_CUTIN_CACHE, runtime?.glwrap);
       const ent = { img: pEnt.source, source: canvas, ready: true, texture: null, failed: false, standalone: true, width: W, height: H };
@@ -1054,14 +1036,14 @@
     const animName = instance?.cur_animation?.name || '';
     if (!matchesCutsceneAnim(profile, animName)) return null;
     const bakedCut = bakedCutscenesMap[profile.id]?.[frame.texture_file];
-    if (bakedCut) {
-      activeCutsceneSheet = bakedCut;
-      const bent = queueBakedTex(bakedCut, instance?.runtime?.glwrap);
-      if (bent?.ready) return bent;
-      // Never flash original vanilla t267 frame while baked cutscene sheet is still loading!
-      return buildDynamicCutsceneEntry(profile, animName, instance.runtime);
+    if (!bakedCut) {
+      // Let unbaked multi-frame native animations play smoothly instead of freezing every frame onto one static portrait!
+      return null;
     }
-    // Replace original vanilla cutscene with a crisp custom anime slash cut-in for ANY modded fighter!
+    activeCutsceneSheet = bakedCut;
+    const bent = queueBakedTex(bakedCut, instance?.runtime?.glwrap);
+    if (bent?.ready) return bent;
+    // Only show clean uncropped cut-in while the baked cutscene sheet is actively loading!
     return buildDynamicCutsceneEntry(profile, animName, instance.runtime);
   }
 
@@ -1139,6 +1121,7 @@
     const src = entry.source || entry.img;
     return Object.assign({}, oldFrame, {
       spritesheeted: false,
+      trimmed: false,
       offx: 0,
       offy: 0,
       sheetTex: { left: 0, top: 0, right: 1, bottom: 1 },
@@ -1364,6 +1347,7 @@
     }
     if (runtime.running_layout?.name !== BATTLE_LAYOUT) {
       blockedSince = 0;
+      activeCutsceneSheet = '';
       protectedEnemySheets.clear();
       return;
     }
@@ -1374,7 +1358,7 @@
     const lock = getVar('BLOQUEAR_CONTROLES');
     if (lock && lock.data === 1 && !inWin) {
       if (!blockedSince) blockedSince = now;
-      else if ((!inIntro && now - blockedSince > 5500) || (inIntro && now - blockedSince > 12000)) {
+      else if ((!inIntro && now - blockedSince > 5500) || (inIntro && now - blockedSince > 9000)) {
         lock.data = 0;
         if (inIntro && introVar) introVar.data = 0;
         blockedSince = 0;

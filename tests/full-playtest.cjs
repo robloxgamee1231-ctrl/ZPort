@@ -355,10 +355,28 @@ async function main() {
           const b = document.getElementById('zl-cs-bar');
           return !b || getComputedStyle(b).display === 'none';
         })();
+        const t267Type = r.types_by_index.find(t => t && t.name === 't267');
+        const cutSample = (t267Type?.animations || [])
+          .filter(a => /^(GogetaBlue|VegettoBlue|GokuGT|GokuGt|GokuUi)/i.test(String(a?.name || '')))
+          .slice(0, 30)
+          .map(a => ({
+            name: a.name,
+            n: (a.frames || []).length,
+            f0: a.frames?.[0] ? [a.frames[0].texture_file?.split('/').pop(), a.frames[0].width, a.frames[0].height] : null,
+          }));
+        const rosterInfo = window.ZLFanSkins?.getRoster?.() || {};
+        st.cutsceneAudit = {
+          bakedCutKeys: Object.keys(rosterInfo.bakedCutscenes || {}),
+          introCutKeys: Object.keys(rosterInfo.introCutsceneSheets || {}),
+          f45IntroSheets: rosterInfo.introCutsceneSheets?.['f45-m1'] || [],
+          f2m1IntroSheets: rosterInfo.introCutsceneSheets?.['f2-m1'] || [],
+          f2m4IntroSheets: rosterInfo.introCutsceneSheets?.['f2-m4'] || [],
+          cutSample,
+        };
         const fam403 = r.types_by_index.find(t => t && t.name === 't403');
         st.battleSprites = (fam403?.instances || []).map(i => ({
           type: i?.type?.name, x: Math.round(i?.x || 0), tex: i?.curFrame?.texture_file,
-          inMap: !!(window.ZLFanSkins?.getRoster?.()?.bakedSheets?.[i?.curFrame?.texture_file]),
+          inMap: !!(rosterInfo.bakedSheets?.[i?.curFrame?.texture_file]),
         }));
         return st;
       });

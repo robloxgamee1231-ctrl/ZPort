@@ -586,6 +586,47 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
         self.assertEqual(f_fin.size, (160, 90))
         self.assertNotEqual(f_pt1.tobytes(), f_fin.tobytes())
 
+    def test_cutscene_quality_no_opaque_recolor_aspect_preserve_and_case_insensitive(self):
+        # 1) _is_start_cutscene_anim must be case-insensitive (GokuGT_ vs GokuGt_, GokuUI vs GokuUi)
+        self.assertTrue(fan_sprites._is_start_cutscene_anim('gokugt_intro_pt1', ('GokuGT_',)))
+        self.assertTrue(fan_sprites._is_start_cutscene_anim('GokuUI', ('GokuUi',)))
+        self.assertTrue(fan_sprites._is_start_cutscene_anim('vegettoblue_vitoria_pt1', ('VegettoBlue_',)))
+        # 2) _bake_spotlight_cutscenes must NEVER recolor opaque full-screen t267 frames (sky/opponents stay verbatim!)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            img_dir = root / 'images'
+            p1_root = img_dir / 'ml3-p1'
+            img_dir.mkdir(parents=True)
+            cut = Image.new('RGBA', (320, 90), (24, 132, 224, 255))
+            d = ImageDraw.Draw(cut)
+            d.rectangle([160, 0, 319, 89], fill=(224, 118, 32, 255))
+            cut.save(img_dir / 'cutscenes_sprite-sheet0.png')
+            data_doc = {'project': [0] * 28}
+            data_doc['project'][3] = [
+                ['t267', 9, 0, 0, 0, 0, 0, [
+                    ['GogetaBlue_Pt1', 10, False, 1, 0, False, 0, [['images/cutscenes_sprite-sheet0.png', 0, 0, 0, 160, 90]]],
+                    ['GogetaBlue_Ultimate', 10, False, 1, 0, False, 0, [['images/cutscenes_sprite-sheet0.png', 0, 160, 0, 160, 90]]],
+                ]],
+            ]
+            (root / 'data.js').write_text(json.dumps(data_doc), encoding='utf-8')
+            cut_map, _ = fan_sprites._bake_spotlight_cutscenes(root, p1_root, mod_data.build_roster_dict())
+            self.assertIn('f2-m1', cut_map)
+            with Image.open(p1_root / 'f2-m1' / 'cutscenes_sprite-sheet0.png') as cimg:
+                # Untouched Ultimate cell stays exact original orange (NOT corrupted by remap_sheet_image!)
+                self.assertEqual(cimg.getpixel((240, 45)), (224, 118, 32, 255))
+                # Vanilla Pt1 copy stays exact original sky blue until _bake_gogito_cutscenes_into_sheets replaces it!
+                self.assertEqual(cimg.getpixel((80, 45)), (24, 132, 224, 255))
+        # 3) _render_splash_cutscene_frame handles non-16:9 cells (tall/square) without crashing or distorting
+        splash = Image.new('RGBA', (160, 90), (20, 40, 90, 255))
+        tall = fan_sprites._render_splash_cutscene_frame(120, 240, splash, (100, 240, 255), (255, 214, 72), 0.5)
+        self.assertEqual(tall.size, (120, 240))
+        # 4) _render_anime_portrait_cutscene_frame keeps full portrait uncropped inside height (top/bottom margins exist)
+        port = Image.new('RGBA', (40, 56), (0, 0, 0, 0))
+        ImageDraw.Draw(port).rectangle([6, 4, 34, 52], fill=(242, 188, 146, 255))
+        framed = fan_sprites._render_anime_portrait_cutscene_frame(160, 90, port, (100, 240, 255), (255, 214, 72), 0.5, stage='final')
+        self.assertEqual(framed.size, (160, 90))
+        self.assertNotEqual(framed.getpixel((80, 45)), framed.getpixel((80, 1)), 'Portrait top hair must stay inside frame margin!')
+
 
 if __name__ == '__main__':
     unittest.main()

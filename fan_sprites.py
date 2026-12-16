@@ -1312,32 +1312,22 @@ def _render_splash_cutscene_frame(
     progress: float,
     flash_start: float = 0.0,
 ) -> Image.Image:
-    """Animate a crisp 160x90 pixel-art cutscene splash with smooth push-in zoom, subtle
-    horizontal energy pan, radial speedlines, and dramatic opening flash."""
-    zoom = 1.0 + 0.14 * max(0.0, min(1.0, progress))
-    sw = max(fw, int(round(fw * zoom)))
-    sh = max(fh, int(round(fh * zoom)))
+    """Animate a crisp 160x90 pixel-art cutscene splash using aspect-ratio-preserving
+    cover scaling (never squashes or stretches non-16:9 t267 cells!) with subtle push-in zoom."""
+    p = max(0.0, min(1.0, progress))
+    zoom = 1.0 + 0.10 * p
+    base_scale = max(fw / max(1, splash.width), fh / max(1, splash.height))
+    sw = max(fw, int(round(splash.width * base_scale * zoom)))
+    sh = max(fh, int(round(splash.height * base_scale * zoom)))
     scaled = splash.resize((sw, sh), Image.Resampling.NEAREST)
-    ox = int(round((sw - fw) * (0.5 + 0.08 * math.sin(progress * math.pi * 2.0))))
-    oy = int(round((sh - fh) * 0.42))
+    ox = int(round((sw - fw) * (0.5 + 0.05 * math.sin(p * math.pi * 2.0))))
+    oy = int(round((sh - fh) * 0.34))
     ox = max(0, min(sw - fw, ox))
     oy = max(0, min(sh - fh, oy))
     canvas = scaled.crop((ox, oy, ox + fw, oy + fh)).convert('RGBA')
-    # Subtle animated rim lightning arcs kept strictly along outer borders (never across faces!)
-    ov = Image.new('RGBA', (fw, fh), (0, 0, 0, 0))
-    d = ImageDraw.Draw(ov, 'RGBA')
-    for i in range(4):
-        ang = (i / 4.0) * math.pi * 2.0 + progress * 3.8
-        x0 = fw * 0.5 + math.cos(ang) * fw * 0.44
-        y0 = fh * 0.5 + math.sin(ang) * fh * 0.42
-        x1 = fw * 0.5 + math.cos(ang + 0.18) * fw * 0.62
-        y1 = fh * 0.5 + math.sin(ang + 0.18) * fh * 0.62
-        col = (*c1, 145) if i % 2 == 0 else (*c2, 135)
-        d.line((x0, y0, x1, y1), fill=col, width=max(1, fh // 70))
-    canvas.alpha_composite(ov, (0, 0))
-    if flash_start > 0.0 and progress < flash_start:
-        t = 1.0 - (progress / flash_start)
-        canvas.alpha_composite(Image.new('RGBA', (fw, fh), (255, 255, 255, int(round(190 * t)))), (0, 0))
+    if flash_start > 0.0 and p < flash_start:
+        t = 1.0 - (p / flash_start)
+        canvas.alpha_composite(Image.new('RGBA', (fw, fh), (255, 255, 255, int(round(72 * t)))), (0, 0))
     return canvas
 
 
@@ -1430,39 +1420,27 @@ def _render_anime_portrait_cutscene_frame(
         d.line((x, 0, x, fh), fill=(min(255, r), min(255, g), min(255, b), 255))
     _draw_anime_speedlines(canvas, c1, c2, progress, radial=('final' in stage.lower()))
 
-    # Diagonal comic slash backing panel tightly cropped to the portrait so ZERO blank triangles appear!
+    # Keep full portrait (head, hair spikes, halo, jaw) cleanly inside the frame with zero corner clipping!
     low = stage.lower()
-    zoom = (1.12 + 0.08 * progress) if 'final' in low else (1.02 + 0.10 * progress)
+    p = max(0.0, min(1.0, progress))
+    zoom = (0.90 + 0.06 * p) if 'final' in low else (0.86 + 0.06 * p)
     ph = max(12, int(round(fh * zoom)))
     pw = max(10, int(round(ph * (portrait.width / max(1, portrait.height)))))
-    if pw > int(fw * 0.88):
-        pw = int(fw * 0.88)
+    if pw > int(fw * 0.84):
+        pw = int(fw * 0.84)
         ph = max(10, int(round(pw * (portrait.height / max(1, portrait.width)))))
     p_art = portrait.resize((pw, ph), Image.NEAREST)
-    slant = max(4, min(fw // 14, max(4, pw // 6)))
+    pad_x = max(4, pw // 10)
     px = max(0, min(fw - pw, (fw - pw) // 2))
     py = max(0, min(fh - ph, (fh - ph) // 2))
-    box_l = px + slant // 2
-    box_r = px + pw - slant // 2
-    if box_r <= box_l + 6:
-        box_l, box_r = px, px + pw
-    poly = [(box_l + slant, 0), (box_r + slant, 0), (box_r - slant, fh), (box_l - slant, fh)]
-    d.polygon(poly, fill=(14, 16, 30, 245))
-    mask = Image.new('L', (fw, fh), 0)
-    ImageDraw.Draw(mask).polygon(poly, fill=255)
-    # Paint dark navy backing underneath portrait inside the slash, then alpha_composite ONLY opaque portrait pixels
-    art_layer = Image.new('RGBA', (fw, fh), (14, 16, 30, 255))
-    art_layer.alpha_composite(p_art, (px, py))
-    masked = Image.new('RGBA', (fw, fh), (0, 0, 0, 0))
-    masked.paste(art_layer, (0, 0), mask)
-    canvas.alpha_composite(masked, (0, 0))
-    # Razor-sharp double border lines along the anime slash panel
-    border_w = max(2, fw // 75)
-    d.line((box_l + slant, 0, box_l - slant, fh), fill=(*c1, 255), width=border_w)
-    d.line((box_r + slant, 0, box_r - slant, fh), fill=(*c2, 255), width=border_w)
-    if 'pt1' in low and progress < 0.28:
-        flash = Image.new('RGBA', (fw, fh), (255, 255, 255, int(round(135 * (1.0 - progress / 0.28)))))
-        canvas.alpha_composite(flash, (0, 0))
+    box_l = max(0, px - pad_x)
+    box_r = min(fw, px + pw + pad_x)
+    d.rectangle((box_l, 0, box_r, fh), fill=(12, 14, 26, 240))
+    canvas.alpha_composite(p_art, (px, py))
+    # Crisp thin side accent bars matching the fighter's aura (zero harsh white flash!)
+    border_w = max(1, min(3, fw // 96))
+    d.line((box_l, 0, box_l, fh), fill=(*c1, 235), width=border_w)
+    d.line((box_r, 0, box_r, fh), fill=(*c2, 235), width=border_w)
     return canvas
 
 
@@ -1575,23 +1553,23 @@ def _fit_sprite(im: Image.Image, max_w: int, max_h: int) -> Image.Image:
 
 
 def _draw_fusion_burst(canvas: Image.Image, t: float) -> None:
-    """Crisp pixel-art cyan/gold/white fusion core drawn directly into a native C2 Intro frame."""
+    """Crisp pixel-art cyan/gold/white fusion star-core drawn directly into a native C2 Intro frame."""
     w, h = canvas.size
     cx, cy = w * 0.5, h * 0.54
     d = ImageDraw.Draw(canvas, 'RGBA')
-    max_r = max(8.0, min(w, h) * (0.34 + 0.36 * t))
+    max_r = max(6.0, min(w, h) * (0.20 + 0.22 * max(0.0, min(1.0, t))))
     outer_r = int(round(max_r))
-    mid_r = max(4, int(round(max_r * 0.68)))
-    core_r = max(2, int(round(max_r * 0.36)))
-    d.ellipse((cx - outer_r, cy - outer_r, cx + outer_r, cy + outer_r), fill=(72, 224, 255, int(135 + 80 * t)))
-    d.ellipse((cx - mid_r, cy - mid_r, cx + mid_r, cy + mid_r), fill=(255, 220, 74, int(185 + 55 * t)))
-    d.ellipse((cx - core_r, cy - core_r, cx + core_r, cy + core_r), fill=(255, 255, 255, 245))
+    mid_r = max(3, int(round(max_r * 0.62)))
+    core_r = max(2, int(round(max_r * 0.34)))
+    d.ellipse((cx - outer_r, cy - outer_r, cx + outer_r, cy + outer_r), fill=(72, 224, 255, int(92 + 52 * t)))
+    d.ellipse((cx - mid_r, cy - mid_r, cx + mid_r, cy + mid_r), fill=(255, 220, 74, int(130 + 48 * t)))
+    d.ellipse((cx - core_r, cy - core_r, cx + core_r, cy + core_r), fill=(255, 255, 255, 225))
     for i in range(8):
         ang = i * (math.pi / 4.0) + t * 0.6
-        rx = cx + math.cos(ang) * max_r * 1.15
-        ry = cy + math.sin(ang) * max_r * 1.05
-        col = (104, 245, 255, 220) if i % 2 == 0 else (255, 222, 84, 220)
-        d.line((cx, cy, rx, ry), fill=col, width=max(1, min(w, h) // 28))
+        rx = cx + math.cos(ang) * max_r * 1.45
+        ry = cy + math.sin(ang) * max_r * 1.32
+        col = (104, 245, 255, 195) if i % 2 == 0 else (255, 222, 84, 195)
+        d.line((cx, cy, rx, ry), fill=col, width=max(1, min(w, h) // 40))
 
 
 def _render_gogito_intro_frame(
@@ -1641,14 +1619,10 @@ def _render_gogito_intro_frame(
         right_x = int(round((fw - v_fit.width) - (fw * 0.5 - v_fit.width * 0.65) * gap_t))
         left_x = max(0, min(fw - g_fit.width, left_x))
         right_x = max(0, min(fw - v_fit.width, right_x))
-        # Center tall narrow cells (e.g. Vegito Blue Intro_Pt1 204x421) instead of pinning tiny fighters to bottom!
+        # Center tall narrow cells (e.g. Vegito Blue Intro_Pt1 204x421) without painting blocky bars over sprites!
         if fh > fw * 1.35:
             gy_top = max(0, int(round(fh * 0.62 - g_fit.height * 0.5)))
             vy_top = max(0, int(round(fh * 0.62 - v_fit.height * 0.5)))
-            d = ImageDraw.Draw(canvas, 'RGBA')
-            pw_col = max(6, fw // 5)
-            d.rectangle((fw * 0.5 - pw_col, 0, fw * 0.5 + pw_col, fh), fill=(116, 240, 255, 95))
-            d.rectangle((fw * 0.5 - pw_col * 0.45, 0, fw * 0.5 + pw_col * 0.45, fh), fill=(255, 232, 118, 120))
         else:
             gy_top = max(0, fh - g_fit.height)
             vy_top = max(0, fh - v_fit.height)
@@ -1876,14 +1850,32 @@ def _bake_vegito_gogito_intro_into_sheets(root: Path, p1_root: Path, scale_map: 
     )
 
 
+def _cutscene_anim_prefixes_for_form(form_id: str, fighter: dict) -> tuple[str, ...]:
+    """Return strict animation prefixes belonging strictly to this form's custom cutscene baker.
+    Avoids generic cross-fighter prefixes (Goku_, Vegeta_, Gogeta_, VsJanemba_, etc.) so other
+    characters' cutscenes stay untouched and budget isn't wasted copying duplicate 2048x2048 sheets."""
+    if form_id == 'f2-m1':
+        return ('GogetaBlue_Pt', 'GogetaBlue_Intro_', 'GogetaBlue_Final')
+    if form_id == 'f3-m2':
+        return ('VegettoBlue_Intro_',)
+    if form_id == 'f45-m1':
+        return ('GokuGT_Intro_', 'GokuGt_Intro_', 'GokuGt_Vitoria', 'GokuGT_DragonFist')
+    spec = _SPOTLIGHT_START_SPEC.get(form_id)
+    if spec and spec.get('anim_prefixes'):
+        return tuple(spec['anim_prefixes'])
+    return tuple(p for p in fighter.get('cutscenePrefixes', []) if p)
+
+
 def _bake_spotlight_cutscenes(
     root: Path,
     p1_root: Path,
     roster: dict,
     scale_map: dict[str, int] | None = None,
 ) -> tuple[dict[str, dict[str, str]], dict]:
-    """Pre-bake t267 (cutscenes_sprite) frames directly into images/ml3-p1/{form_id}/
-    for signature spotlight forms so Ultimate & Intro cutscenes render natively with ZERO lag."""
+    """Pre-bake clean vanilla t267 (cutscenes_sprite) sheet copies into images/ml3-p1/{form_id}/
+    strictly for spotlight forms that have dedicated custom cutscene art bakers.
+    NEVER runs remap_sheet_image over opaque full-frame anime backgrounds (which corrupted skies,
+    rocks, subtitles, explosions, and rival fighters!)."""
     data_path = root / 'data.js'
     if not data_path.is_file():
         return {}, {'baked_sheets': 0, 'baked_mb': 0.0, 'forms': []}
@@ -1912,31 +1904,43 @@ def _bake_spotlight_cutscenes(
     for form_id in SPOTLIGHT_CUTSCENE_FORMS:
         if used_bytes >= budget_bytes or form_id not in form_lookup:
             continue
-        fighter, fm = form_lookup[form_id]
-        prefixes = [p.lower() for p in fighter.get('cutscenePrefixes', []) if p]
+        if form_id not in ('f2-m1', 'f3-m2', 'f45-m1') and form_id not in _SPOTLIGHT_START_SPEC:
+            continue
+        fighter, _fm = form_lookup[form_id]
+        prefixes = tuple(p for p in _cutscene_anim_prefixes_for_form(form_id, fighter) if p)
         if not prefixes:
             continue
-        rects_by_sheet: dict[str, set[tuple[int, int, int, int]]] = {}
+        low_prefixes = tuple(p.lower() for p in prefixes)
+        # Identify exclusive rects so we never copy sheets that hold zero replaceable cells!
+        other_rects: set[tuple[str, int, int, int, int]] = set()
+        matched_rects: set[tuple[str, int, int, int, int]] = set()
         for anim in t267[7]:
             if not isinstance(anim, list) or len(anim) < 8 or not isinstance(anim[0], str) or not isinstance(anim[7], list):
                 continue
             alow = anim[0].lower()
-            if not any(alow.startswith(p) for p in prefixes):
-                continue
-            for fr in anim[7]:
-                if isinstance(fr, list) and len(fr) >= 6 and isinstance(fr[0], str):
-                    if not fr[0].lower().startswith('images/cutscenes_sprite-'):
-                        continue
-                    fx, fy, fw, fh = int(fr[2]), int(fr[3]), int(fr[4]), int(fr[5])
-                    if fw > 0 and fh > 0:
-                        rects_by_sheet.setdefault(fr[0], set()).add((fx, fy, fw, fh))
-        if not rects_by_sheet:
+            is_match = any(
+                alow.startswith(p) if p.endswith('_') or p.endswith('_pt') else (alow == p or alow.startswith(p + '_') or alow.startswith(p))
+                for p in low_prefixes
+            )
+            if not is_match:
+                for fr in anim[7]:
+                    if isinstance(fr, list) and len(fr) >= 6 and isinstance(fr[0], str):
+                        other_rects.add((fr[0], int(fr[2]), int(fr[3]), int(fr[4]), int(fr[5])))
+            else:
+                for fr in anim[7]:
+                    if isinstance(fr, list) and len(fr) >= 6 and isinstance(fr[0], str):
+                        if not fr[0].lower().startswith('images/cutscenes_sprite-'):
+                            continue
+                        fx, fy, fw, fh = int(fr[2]), int(fr[3]), int(fr[4]), int(fr[5])
+                        if fw > 0 and fh > 0:
+                            matched_rects.add((fr[0], fx, fy, fw, fh))
+        sheets_needed = sorted({r[0] for r in matched_rects if r not in other_rects})
+        if not sheets_needed:
             continue
         form_entries: dict[str, str] = {}
-        base_hair = fighter.get('baseHair', 'black')
         out_dir = p1_root / form_id
         out_dir.mkdir(parents=True, exist_ok=True)
-        for rel, raw_rects in sorted(rects_by_sheet.items()):
+        for rel in sheets_needed:
             if used_bytes >= budget_bytes:
                 break
             src_path = root / rel
@@ -1945,20 +1949,8 @@ def _bake_spotlight_cutscenes(
             if rel not in sheet_cache:
                 with Image.open(src_path) as cim:
                     sheet_cache[rel] = cim.convert('RGBA')
-            base_im = sheet_cache[rel]
-            patched = base_im.copy()
-            sc = float((scale_map or {}).get(rel, 1.0) or 1.0)
-            for fx, fy, fw, fh in sorted(raw_rects):
-                sx, sy = int(round(fx * sc)), int(round(fy * sc))
-                sw, sh = max(1, int(round(fw * sc))), max(1, int(round(fh * sc)))
-                sx2, sy2 = min(patched.width, sx + sw), min(patched.height, sy + sh)
-                if sx2 <= sx or sy2 <= sy:
-                    continue
-                crop = patched.crop((sx, sy, sx2, sy2))
-                remapped = remap_sheet_image(crop, fm['paletteMode'], base_hair=base_hair)
-                patched.paste(remapped, (sx, sy))
             dst_path = out_dir / Path(rel).name
-            patched.save(dst_path, format='PNG', compress_level=6)
+            sheet_cache[rel].save(dst_path, format='PNG', compress_level=6)
             sz = dst_path.stat().st_size
             used_bytes += sz
             baked_sheets += 1
@@ -2279,41 +2271,19 @@ def _render_ssj5_cutscene_frame(
     charge_art = _load_custom_cutscene_art('ssj5_gokugt_charge.png')
     splash_art = _load_custom_cutscene_art('ssj5_gokugt_splash.png')
     if charge_art is not None and ('pt1' in low or 'pt2' in low):
-        canvas = _render_splash_cutscene_frame(
+        return _render_splash_cutscene_frame(
             fw, fh, charge_art, (238, 248, 255), (255, 206, 78),
-            progress, flash_start=(0.25 if 'pt1' in low else 0.35),
+            progress, flash_start=0.0,
         )
-        if 'pt2' in low:
-            ov = Image.new('RGBA', (fw, fh), (0, 0, 0, 0))
-            d = ImageDraw.Draw(ov, 'RGBA')
-            cx = fw * 0.5
-            for mult, alpha, col in (
-                (0.28, 36, (132, 204, 255)),
-                (0.18, 56, (214, 236, 255)),
-                (0.09, 88, (255, 255, 255)),
-            ):
-                pw = max(3, int(round(fw * (mult + 0.06 * progress))))
-                d.rectangle((cx - pw, 0, cx + pw, fh), fill=(*col, alpha))
-            # Jagged silver + golden lightning bolts flanking the transforming hero
-            for side in (-1, 1):
-                pts = []
-                for step in range(7):
-                    ty = int(round((step / 6.0) * fh))
-                    jx = int(round(cx + side * (fw * 0.14 + math.sin(progress * 12 + step * 2.1 + side) * fw * 0.07)))
-                    pts.append((jx, ty))
-                bolt_col = (255, 224, 108, 220) if side > 0 else (238, 248, 255, 225)
-                d.line(pts, fill=bolt_col, width=max(1, fh // 56))
-            canvas.alpha_composite(ov, (0, 0))
-        return canvas
     if splash_art is not None and 'pt1' not in low and 'pt2' not in low:
         if progress < 0.28 and charge_art is not None:
             t = progress / 0.28
-            canvas = _render_splash_cutscene_frame(fw, fh, charge_art, (242, 248, 255), (255, 212, 82), 0.7 + 0.3 * t)
-            canvas.alpha_composite(Image.new('RGBA', (fw, fh), (255, 255, 255, int(round(220 * t)))), (0, 0))
-            return canvas
+            a = _render_splash_cutscene_frame(fw, fh, charge_art, (242, 248, 255), (255, 212, 82), 0.72 + 0.28 * t)
+            b = _render_splash_cutscene_frame(fw, fh, splash_art, (238, 248, 255), (255, 208, 84), 0.0)
+            return Image.blend(a, b, t)
         reveal_p = max(0.0, (progress - 0.28) / 0.72) if charge_art is not None else progress
         return _render_splash_cutscene_frame(
-            fw, fh, splash_art, (238, 248, 255), (255, 208, 84), reveal_p, flash_start=0.22,
+            fw, fh, splash_art, (238, 248, 255), (255, 208, 84), reveal_p, flash_start=0.0,
         )
 
     canvas = Image.new('RGBA', (fw, fh), (10, 14, 28, 255))
@@ -2470,7 +2440,7 @@ def _bake_ssj5_gokugt_intro_and_cutscenes(
     opened_cut: dict[Path, Image.Image] = {}
     t267 = _find_c2_type(types_arr, 't267')
     if t267 and len(t267) >= 8 and isinstance(t267[7], list) and f45_cuts:
-        target_rx = re.compile(r'^GokuGT_Intro_(Pt[12]|Final)$', re.I)
+        target_rx = re.compile(r'^GokuGT_Intro_(Pt\d+|Final)$', re.I)
         other_rects: set[tuple[str, int, int, int, int]] = set()
         target_anims = []
         for anim in t267[7]:
@@ -2736,25 +2706,22 @@ def _render_hero_start_cutscene_frame(
     s_fit = _fit_sprite(hero_im, max(12, int(fw * 0.62)), max(14, int(fh * 0.88)))
     lx = (fw - s_fit.width) // 2
     ly = max(0, gy - s_fit.height)
-    r_glow = max(10, int(round(min(fw, fh) * (0.36 + 0.08 * progress))))
-    d.ellipse((cx - r_glow, ly + s_fit.height * 0.45 - r_glow, cx, ly + s_fit.height * 0.45 + r_glow), fill=(*c1, 88))
-    d.ellipse((cx, ly + s_fit.height * 0.45 - r_glow, cx + r_glow, ly + s_fit.height * 0.45 + r_glow), fill=(*c2, 88))
     if with_ssj5_mane:
         _draw_ssj5_mane_behind(canvas, cx, ly + s_fit.height * 0.26, max(0.65, min(fw, fh) / 88.0), progress)
-    if 'pt1' in low and progress < 0.30:
-        _draw_fusion_burst(canvas, 0.52 * (1.0 - progress / 0.30))
     canvas.alpha_composite(s_fit, (lx, ly))
     return canvas
 
 
 def _is_start_cutscene_anim(name: str, prefixes: tuple[str, ...]) -> bool:
-    """Replace ALL t267 cutscenes belonging to a spotlight modded fighter — Intro,
-    Victory, WinPose, Dramatic, Special, Ultimate, bare GokuUi / VegetaEgo_Intro, etc."""
+    """Case-insensitively replace t267 cutscenes belonging to a spotlight modded fighter —
+    Intro, Victory, WinPose, Dramatic, Special, Ultimate, bare GokuUi / VegetaEgo_Intro, etc."""
+    low = str(name or '').lower()
     for pf in prefixes:
-        if pf.endswith('_'):
-            if name.startswith(pf):
+        lpf = pf.lower()
+        if lpf.endswith('_'):
+            if low.startswith(lpf):
                 return True
-        elif name == pf or name.startswith(pf + '_'):
+        elif low == lpf or low.startswith(lpf + '_'):
             return True
     return False
 
@@ -2861,11 +2828,11 @@ def _bake_spotlight_start_cutscenes(
                     low_a = aname.lower()
                     src_art = charge_im if (charge_im is not None and ('pt1' in low_a or 'pt2' in low_a)) else splash_im
                     cell = _render_splash_cutscene_frame(
-                        cw, ch, src_art, spec['c1'], spec['c2'], progress, flash_start=(0.24 if 'pt1' in low_a or 'final' in low_a else 0.0),
+                        cw, ch, src_art, spec['c1'], spec['c2'], progress, flash_start=0.0,
                     )
                 elif splash_im is not None:
                     cell = _render_splash_cutscene_frame(
-                        cw, ch, splash_im, spec['c1'], spec['c2'], progress, flash_start=0.18,
+                        cw, ch, splash_im, spec['c1'], spec['c2'], progress, flash_start=0.0,
                     )
                 elif hero_im is not None:
                     cell = _render_hero_start_cutscene_frame(
@@ -3045,14 +3012,40 @@ def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tu
     ssj5_gokugt_stats = _bake_ssj5_gokugt_intro_and_cutscenes(root, p1_root, baked_cutscenes, scale_map)
     spotlight_start_stats = _bake_spotlight_start_cutscenes(root, p1_root, baked_cutscenes, scale_map)
 
-    intro_cutscene_sheets = {
-        k: v[:3] for k, v in (
-            ('f2-m1', gogito_cutscene_stats.get('intro_sheets', [])),
-            ('f3-m2', vegito_gogito_cutscene_stats.get('intro_sheets', [])),
-            ('f45-m1', ssj5_gokugt_stats.get('intro_sheets', [])),
-            *((fk, st.get('intro_sheets', [])) for fk, st in sorted(spotlight_start_stats.items())),
-        ) if v
-    }
+    intro_cutscene_sheets: dict[str, list[str]] = {}
+    for fk, sheets_list in (
+        ('f2-m1', gogito_cutscene_stats.get('intro_sheets', [])),
+        ('f3-m2', vegito_gogito_cutscene_stats.get('intro_sheets', [])),
+        ('f45-m1', ssj5_gokugt_stats.get('intro_sheets', [])),
+        *((fk, st.get('intro_sheets', [])) for fk, st in sorted(spotlight_start_stats.items())),
+    ):
+        if not sheets_list:
+            continue
+        merged = intro_cutscene_sheets.setdefault(fk, [])
+        for rel in sheets_list:
+            if rel not in merged:
+                merged.append(rel)
+    for fk in list(intro_cutscene_sheets.keys()):
+        intro_cutscene_sheets[fk] = intro_cutscene_sheets[fk][:4]
+
+    # Prune untouched duplicate cutscene PNGs so runtime never downloads vanilla copies!
+    pruned_cutscenes: dict[str, dict[str, str]] = {}
+    for fk, sheet_map in baked_cutscenes.items():
+        touched_set = set(intro_cutscene_sheets.get(fk, []))
+        kept: dict[str, str] = {}
+        for orig_rel, dst_rel in sheet_map.items():
+            if dst_rel in touched_set:
+                kept[orig_rel] = dst_rel
+            else:
+                dp = root / dst_rel
+                if dp.is_file():
+                    try:
+                        dp.unlink()
+                    except OSError:
+                        pass
+        if kept:
+            pruned_cutscenes[fk] = kept
+    baked_cutscenes = pruned_cutscenes
     print(
         f"Baked native intros: f2-m1={gogito_intro_stats.get('patched_cells', 0)}c, "
         f"f3-m2={vegito_gogito_intro_stats.get('patched_cells', 0)}c, "
