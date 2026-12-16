@@ -71,18 +71,18 @@ def _sample_ramp(stops, lum_byte: int):
 
 
 def _is_ink_outline(r: int, g: int, b: int, lum_byte: int, mx: int, mn: int) -> bool:
-    """Detect dark anime ink linework while preserving dark navy cloth & black hair shading."""
-    return lum_byte <= 24 or (mx <= 34 and (mx - mn) <= 12)
+    """Detect dark anime ink linework including colored sel-out outlines (navy/brown/indigo/maroon)."""
+    return lum_byte <= 38 or (mx <= 50 and (mx - mn) <= 18)
 
 
 def _is_skin_rgb(r: int, g: int, b: int) -> bool:
     mx = max(r, g, b)
     mn = min(r, g, b)
-    if mx < 100 or g < 68 or mx - mn < 20:
+    if mx < 86 or g < 54 or mx - mn < 20:
         return False
     if r <= g or g <= b:
         return False
-    return b >= 58 and 24 <= (r - b) <= 128 and 8 <= (r - g) <= 92 and (g - b) <= 78
+    return b >= 42 and 20 <= (r - b) <= 132 and 8 <= (r - g) <= 96 and (g - b) <= 82
 
 
 def _is_hair_pixel(r: int, g: int, b: int, lum_byte: int, mx: int, mn: int, base_hair: str, y_frac: float, is_portrait: bool = False) -> bool:
@@ -107,9 +107,8 @@ def _is_hair_pixel(r: int, g: int, b: int, lum_byte: int, mx: int, mn: int, base
     if base_hair in ('silver', 'white'):
         return sat <= 0.26 and 108 <= lum_byte < 232
     if base_hair == 'black':
-        # Unlock interior charcoal hair pixels (lum 15..96) so black-haired fighters (e.g. Kid Goku GT)
-        # transform cleanly while pure <=14 ink outlines remain crisp!
-        return y_frac <= (0.54 if is_portrait else 1.0) and 14 < lum_byte <= 96 and sat <= 0.38 and r <= g + 16
+        # Unlock interior charcoal hair pixels (lum 19..90) while protecting <=18 pure ink outlines & facial lines!
+        return y_frac <= (0.54 if is_portrait else 1.0) and 18 < lum_byte <= 90 and sat <= 0.36 and r <= g + 16
     return False
 
 
@@ -194,10 +193,10 @@ def _apply_skin_tint(rgb: tuple[int, int, int], skin_tint) -> tuple[int, int, in
 
 def _hair_luminance_boost(lum_byte: int, base_hair: str) -> int:
     if base_hair == 'black':
-        return min(255, int(lum_byte * 2.15 + 62))
+        return min(255, int(lum_byte * 1.85 + 78))
     if base_hair in ('silver', 'white'):
-        return min(255, int((lum_byte - 90) * 1.45 + 75))
-    return min(255, int(lum_byte * 1.12 + 12))
+        return max(0, min(255, int((lum_byte - 90) * 1.38 + 65)))
+    return min(255, int(lum_byte * 1.06))
 
 
 def _classify_form_kind(form_name: str, fx: str = '') -> tuple[str, bool]:
@@ -504,8 +503,13 @@ def remap_portrait_pixels(
                 eg = tuple(split_r['eye_glow']) if (split_r and split_r.get('eye_glow') and x >= split_cx) else eye_glow
                 op[x, y] = (*_lerp_rgb(eg, (255, 255, 255), 0.16), a)
                 continue
-            # 3) Keep crisp dark ink outlines & natural human peach skin untouched!
-            if _is_ink_outline(r, g, b, lum_byte, mx, mn):
+            # 3) Keep crisp dark ink outlines, dark contour sel-out pixels, & natural human peach skin untouched!
+            is_edge = (
+                x == 0 or x == w - 1 or y == 0 or y == h - 1
+                or sp[x - 1, y][3] < 16 or sp[x + 1, y][3] < 16
+                or sp[x, y - 1][3] < 16 or sp[x, y + 1][3] < 16
+            )
+            if _is_ink_outline(r, g, b, lum_byte, mx, mn) or (is_edge and lum_byte <= 64):
                 op[x, y] = (r, g, b, a)
                 continue
             if keep_skin and _is_skin_rgb(r, g, b):
@@ -525,31 +529,24 @@ def remap_portrait_pixels(
                     elif dx > -1.2:
                         blend = (dx + 1.2) / 2.4
                         rgb = _lerp_rgb(rgb, _sample_ramp(split_r_hair, h_lum), blend)
-                # Specular hair-strand crown highlight along top edge of real hair spikes
+                # Subtle specular hair-strand crown highlight along top edge of real hair spikes
                 if y > 0 and sp[x, y - 1][3] < 120:
-                    rgb = _lerp_rgb(rgb, hair_glow, 0.44)
-                elif y > 1 and sp[x, y - 2][3] < 100 and h_lum >= 150:
-                    rgb = _lerp_rgb(rgb, (255, 255, 255), 0.22)
+                    rgb = _lerp_rgb(rgb, hair_glow, 0.26)
                 op[x, y] = (max(0, min(255, rgb[0])), max(0, min(255, rgb[1])), max(0, min(255, rgb[2])), a)
             else:
-                # 4) Full 4-zone outfit / gi / armor / carapace / trim remapping!
+                # 4) Full 4-zone outfit / gi / armor / carapace / trim remapping with crisp anime cel shadows!
                 hb = _hue_bucket(r, g, b, mx, mn)
                 if is_orange_namek and base_hair in ('bald', 'horn') and hb == 'green':
-                    # Canon Orange Piccolo: green Namekian body -> blazing orange carapace!
-                    g_lum = min(255, int(lum_byte * 1.18 + 16))
+                    g_lum = min(255, int(lum_byte * 1.06))
                     rgb = _sample_ramp(hair_stops, g_lum)
                 elif gi_bucket is not None and hb != 'neutral' and hb != gi_bucket:
-                    # Secondary outfit hue (sash, shoulder pads, undershirt, bio-gems, collar, belt)
-                    t_lum = min(255, int(lum_byte * 1.14 + 14))
+                    t_lum = min(255, int(lum_byte * 1.04))
                     rgb = _sample_ramp(trim_stops, t_lum)
                 elif gi_bucket is None and hb in ('warm', 'magenta', 'green', 'cool') and ((mx - mn) / max(1, mx)) >= 0.34:
-                    # Bald/neutral armor fighters (e.g. Frieza's purple bio-gems, Jiren's crimson gloves)
-                    t_lum = min(255, int(lum_byte * 1.14 + 14))
+                    t_lum = min(255, int(lum_byte * 1.04))
                     rgb = _sample_ramp(trim_stops, t_lum)
                 else:
-                    # Primary outfit / gi / vest / armor / carapace
-                    g_lum = min(255, int(lum_byte * 1.18 + 8))
-                    rgb = _sample_ramp(gi_stops, g_lum)
+                    rgb = _sample_ramp(gi_stops, lum_byte)
                 op[x, y] = (max(0, min(255, rgb[0])), max(0, min(255, rgb[1])), max(0, min(255, rgb[2])), a)
 
     if bx1 >= bx0 and by1 >= by0 and (form_name or fx):
@@ -669,8 +666,8 @@ def _apply_rim_and_aura(
                 _draw_segment(bp, w, h, pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1],
                               (255, 255, 255), 210, glow_rgb=c1, glow_alpha=110)
     elif fx == 'halo':
-        # Authentic curved tilted golden angel halo ellipse floating cleanly above head
-        hx, hy, rx, ry = w * 0.5, 3.2, 9.6, 2.5
+        # Authentic curved tilted golden angel halo ellipse floating cleanly inside portrait headroom
+        hx, hy, rx, ry = w * 0.5, 4.2, 9.2, 2.3
         segs = 32
         for i in range(segs):
             a0 = (i / segs) * math.pi * 2.0
@@ -679,7 +676,7 @@ def _apply_rim_and_aura(
             x1, y1 = hx + math.cos(a1) * rx, hy + math.sin(a1) * ry
             is_front = math.sin(a0) > 0
             halo_col = (255, 252, 206) if is_front else (255, 208, 58)
-            _draw_segment(bp, w, h, x0, y0, x1, y1, halo_col, 242, glow_rgb=(255, 186, 36), glow_alpha=115)
+            _draw_segment(bp, w, h, x0, y0, x1, y1, halo_col, 232, glow_rgb=(255, 186, 36), glow_alpha=72)
 
     # 4) 2-ring blazing silhouette aura hugging real spiky hair + character body
     aura_outer = Image.new('RGBA', (w, h), (0, 0, 0, 0))
@@ -970,11 +967,11 @@ def remap_sheet_image(
                         continue
                     hb = _hue_bucket(rr, gg, bb, mx0, mn0)
                     if is_orange_namek and not has_hair and hb == 'green':
-                        rgb = _sample_ramp(hair_stops, min(255, int(lum0 * 1.18 + 16)))
+                        rgb = _sample_ramp(hair_stops, min(255, int(lum0 * 1.06)))
                     elif (gi_b is not None and hb != 'neutral' and hb != gi_b) or (gi_b is None and hb != 'neutral' and (mx0 - mn0) / max(1, mx0) >= 0.34):
-                        rgb = _sample_ramp(trim_stops, min(255, int(lum0 * 1.14 + 14)))
+                        rgb = _sample_ramp(trim_stops, min(255, int(lum0 * 1.04)))
                     else:
-                        rgb = _sample_ramp(gi_stops, min(255, int(lum0 * 1.18 + 8)))
+                        rgb = _sample_ramp(gi_stops, lum0)
                     op[xx, yy] = (*rgb, aa)
             if form_kind or has_halo:
                 crop = out.crop((x0, y0, x1, y1))
@@ -1022,9 +1019,9 @@ def remap_sheet_image(
         sb = sub_rgb[..., 2].astype(np.int16)
         sa = sub_rgb[..., 3]
         sk_mask = (
-            (sa >= 16) & (sb >= 58) & (sg >= 68) & (sr > sg) & (sg > sb)
-            & (sr >= 100) & ((sr - sb) >= 24) & ((sr - sb) <= 128)
-            & ((sr - sg) >= 8) & ((sr - sg) <= 92) & ((sg - sb) <= 78)
+            (sa >= 16) & (sb >= 42) & (sg >= 54) & (sr > sg) & (sg > sb)
+            & (sr >= 86) & ((sr - sb) >= 20) & ((sr - sb) <= 132)
+            & ((sr - sg) >= 8) & ((sr - sg) <= 96) & ((sg - sb) <= 82)
         )
         row_counts = np.count_nonzero(sk_mask, axis=1)
         clusters = []
@@ -1082,21 +1079,21 @@ def remap_sheet_image(
             lum = ((r * 77 + g * 150 + b * 29) >> 8).astype(np.uint8)
             sat = np.where(mx > 0, (mx - mn) / np.maximum(1, mx), 0.0)
             is_eye_white = vis & (lum >= 232) & ((mx - mn) <= 30)
-            is_ol = vis & (~is_eye_white) & ((lum <= 24) | ((mx <= 34) & ((mx - mn) <= 12)))
+            a_pad = np.pad(a >= 16, 1, mode='constant', constant_values=False)
+            is_edge = ~(a_pad[:-2, 1:-1] & a_pad[2:, 1:-1] & a_pad[1:-1, :-2] & a_pad[1:-1, 2:])
+            is_ol = vis & (~is_eye_white) & ((lum <= 38) | ((mx <= 50) & ((mx - mn) <= 18)) | (is_edge & (lum <= 64)))
             if base_hair == 'black':
-                a_pad = np.pad(a >= 16, 1, mode='constant', constant_values=False)
-                is_edge = ~(a_pad[:-2, 1:-1] & a_pad[2:, 1:-1] & a_pad[1:-1, :-2] & a_pad[1:-1, 2:])
-                is_hair_interior = vis & (~is_eye_white) & (~is_edge) & (lum <= 104) & (sat <= 0.45) & (r <= g + 16)
+                is_hair_interior = vis & (~is_eye_white) & (~is_edge) & (lum > 18) & (lum <= 90) & (sat <= 0.36) & (r <= g + 16)
                 is_ol_eff = is_ol & (~is_hair_interior)
             else:
                 is_ol_eff = is_ol
             is_skin = (
                 vis & (~is_ol_eff) & (~is_eye_white)
-                & (b >= 58) & (g >= 68) & (r > g) & (g > b)
-                & (mx >= 100) & ((mx - mn) >= 20)
-                & ((r - b) >= 24) & ((r - b) <= 128)
-                & ((r - g) >= 8) & ((r - g) <= 92)
-                & ((g - b) <= 78)
+                & (b >= 42) & (g >= 54) & (r > g) & (g > b)
+                & (mx >= 86) & ((mx - mn) >= 20)
+                & ((r - b) >= 20) & ((r - b) <= 132)
+                & ((r - g) >= 8) & ((r - g) <= 96)
+                & ((g - b) <= 82)
             )
             cand = vis & (~is_ol_eff) & (~is_eye_white) & (~is_skin)
             if base_hair == 'gold':
@@ -1114,17 +1111,17 @@ def remap_sheet_image(
             elif base_hair in ('silver', 'white'):
                 is_hair = cand & (sat <= 0.26) & (lum >= 108) & (lum < 232)
             elif base_hair == 'black':
-                is_hair = cand & (~is_edge) & (lum <= 104) & (sat <= 0.45) & (r <= g + 16)
+                is_hair = cand & (~is_edge) & (lum > 18) & (lum <= 90) & (sat <= 0.36) & (r <= g + 16)
             else:
                 is_hair = np.zeros_like(vis)
 
             if np.any(is_hair):
                 if base_hair == 'black':
-                    h_lum = np.minimum(255, np.rint(lum.astype(np.float32) * 1.95 + 108)).astype(np.uint8)
+                    h_lum = np.minimum(255, np.rint(lum.astype(np.float32) * 1.85 + 78)).astype(np.uint8)
                 elif base_hair in ('silver', 'white'):
-                    h_lum = np.clip(np.rint((lum.astype(np.float32) - 90) * 1.45 + 75), 0, 255).astype(np.uint8)
+                    h_lum = np.clip(np.rint((lum.astype(np.float32) - 90) * 1.38 + 65), 0, 255).astype(np.uint8)
                 else:
-                    h_lum = np.minimum(255, np.rint(lum.astype(np.float32) * 1.12 + 12)).astype(np.uint8)
+                    h_lum = np.minimum(255, np.rint(lum.astype(np.float32) * 1.06)).astype(np.uint8)
                 head_out = out[by0:cy_end, hx0:hx1 + 1]
                 head_out[is_hair, :3] = hair_lut[h_lum[is_hair]]
                 yy, xx = np.nonzero(is_hair)
@@ -1151,7 +1148,7 @@ def remap_sheet_image(
                 if np.any(top_rim):
                     hg_arr = np.array(hair_glow, dtype=np.float32)
                     head_out[top_rim, :3] = np.clip(
-                        np.rint(head_out[top_rim, :3].astype(np.float32) * 0.62 + hg_arr * 0.38), 0, 255
+                        np.rint(head_out[top_rim, :3].astype(np.float32) * 0.74 + hg_arr * 0.26), 0, 255
                     ).astype(np.uint8)
                 done_mask[by0:cy_end, hx0:hx1 + 1] |= is_hair
                 hair_done_mask[by0:cy_end, hx0:hx1 + 1] |= is_hair
@@ -1206,14 +1203,16 @@ def remap_sheet_image(
         b_lum = ((br * 77 + bg * 150 + bb * 29) >> 8).astype(np.uint8)
         b_sat = np.where(b_mx > 0, (b_mx - b_mn) / np.maximum(1, b_mx), 0.0)
         b_white = b_vis & (b_lum >= 244) & ((b_mx - b_mn) <= 16)
-        b_ink = b_vis & (~b_white) & ((b_lum <= 24) | ((b_mx <= 34) & ((b_mx - b_mn) <= 12)))
+        ba_pad = np.pad(ba >= 16, 1, mode='constant', constant_values=False)
+        b_edge = ~(ba_pad[:-2, 1:-1] & ba_pad[2:, 1:-1] & ba_pad[1:-1, :-2] & ba_pad[1:-1, 2:])
+        b_ink = b_vis & (~b_white) & ((b_lum <= 38) | ((b_mx <= 50) & ((b_mx - b_mn) <= 18)) | (b_edge & (b_lum <= 64)))
         b_skin = (
             b_vis & (~b_ink) & (~b_white)
-            & (bb >= 58) & (bg >= 68) & (br > bg) & (bg > bb)
-            & (b_mx >= 100) & ((b_mx - b_mn) >= 20)
-            & ((br - bb) >= 24) & ((br - bb) <= 128)
-            & ((br - bg) >= 8) & ((br - bg) <= 92)
-            & ((bg - bb) <= 78)
+            & (bb >= 42) & (bg >= 54) & (br > bg) & (bg > bb)
+            & (b_mx >= 86) & ((b_mx - b_mn) >= 20)
+            & ((br - bb) >= 20) & ((br - bb) <= 132)
+            & ((br - bg) >= 8) & ((br - bg) <= 96)
+            & ((bg - bb) <= 82)
         )
         b_cloth = b_vis & (~b_white) & (~b_ink) & (~b_skin)
         if np.any(b_cloth):
@@ -1246,13 +1245,12 @@ def remap_sheet_image(
             is_gi = b_cloth & (~is_trim) & (~orange_mask)
 
             if np.any(is_gi):
-                g_lum = np.minimum(255, np.rint(b_lum.astype(np.float32) * 1.18 + 8)).astype(np.uint8)
-                body_out[is_gi, :3] = gi_lut[g_lum[is_gi]]
+                body_out[is_gi, :3] = gi_lut[b_lum[is_gi]]
             if np.any(is_trim):
-                t_lum = np.minimum(255, np.rint(b_lum.astype(np.float32) * 1.14 + 14)).astype(np.uint8)
+                t_lum = np.minimum(255, np.rint(b_lum.astype(np.float32) * 1.04)).astype(np.uint8)
                 body_out[is_trim, :3] = trim_lut[t_lum[is_trim]]
             if np.any(orange_mask):
-                o_lum = np.minimum(255, np.rint(b_lum.astype(np.float32) * 1.18 + 16)).astype(np.uint8)
+                o_lum = np.minimum(255, np.rint(b_lum.astype(np.float32) * 1.06)).astype(np.uint8)
                 body_out[orange_mask, :3] = hair_lut[o_lum[orange_mask]]
             done_mask[by0:by1 + 1, bx0:bx1 + 1] |= b_cloth
 

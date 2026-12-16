@@ -306,10 +306,11 @@
     fullModEnabled = !!on;
     if (fullModBtn) {
       fullModBtn.textContent = fullModEnabled
-        ? '🔥 Full Mod: ON (All Fighters + Enemies)'
+        ? 'Full Mod: ON (All Fighters + Enemies)'
         : 'Full Mod: OFF (Single Fighter / Vanilla)';
       fullModBtn.classList?.toggle('is-active', fullModEnabled);
-      fullModBtn.style.filter = fullModEnabled ? '' : 'grayscale(0.65) brightness(0.88)';
+      fullModBtn.style.opacity = fullModEnabled ? '1' : '0.78';
+      fullModBtn.style.filter = '';
     }
   }
   window.ZLSyncFullModUI = syncFullModUI;
@@ -320,20 +321,13 @@
       syncFullModUI(next);
       try { localStorage.setItem('ZLegendsFullMod', next ? '1' : '0'); } catch (_) {}
       skinApi()?.setFullMod?.(next);
-      if (stageModeSel && !next && stageModeSel.value === 'hyper') {
-        stageModeSel.value = 'normal';
-        applyStageMode();
-      } else if (stageModeSel && next && stageModeSel.value === 'normal') {
-        stageModeSel.value = 'hyper';
-        applyStageMode();
-      }
       frame.contentWindow?.ZLCustomSelect?.refresh?.();
       frame.contentWindow?.focus?.();
     });
   }
 
   function applyStageMode() {
-    const mode = stageModeSel?.value || 'hyper';
+    const mode = stageModeSel?.value || 'normal';
     modApi()?.setStageMode?.(mode);
     try { localStorage.setItem('ZLegendsStageMode', mode); } catch (_) {}
   }
@@ -352,7 +346,7 @@
     } catch (_) {}
   }
   if (stageModeSel) {
-    try { stageModeSel.value = localStorage.getItem('ZLegendsStageMode') || (fullModEnabled ? 'hyper' : 'normal'); } catch (_) {}
+    try { stageModeSel.value = localStorage.getItem('ZLegendsStageMode') || 'normal'; } catch (_) {}
     stageModeSel.addEventListener('change', applyStageMode);
   }
   if (cpuDiffSel) {

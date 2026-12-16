@@ -18,8 +18,8 @@
   const SELECT_LAYOUT = 'Nova Selecao De Personagens';
   const MAX_SHEET_CACHE = 48;
   const MAX_CUTIN_CACHE = 24;
-  const FX_FILE_RE = /(aura|energia|carreg|kamehameha|galick|finalflash|bigbang|esfera|explos|impact|slash|espada|blade|raio|lightn|effect|efeito|efeitodeimpacto|hit_forte|hit_extremamente_forte|brilho|kiblast|godpunisher|genkidama|makankosappo|giganticray|giganticbreaker|giganticchaser|lavaball|eletricattack|telekinesis|rajadarapida|absorcion|timeskip|ikeepimproving|thunder|sparking|specialball|ultimateataque|quebravento|vegetaego_effects|gokuui_effects|gokuui_special|gogetablue_special|gokublackrose_special|zamasueffects|jiren_efeitos|bills_effects|moro73_|superbaby2_objetos|janemba_objetos|trunksobjetos|hitto_special)/i;
-  const FX_SKIP_RE = /(_jogador-|_inimigo-|hud_|personagem_select_|cutscenes_|cenarioselected_|cenarios_|controlscommands_|poeira|impactoderochas|starteffectdust|chaodestruido)/i;
+  const FX_FILE_RE = /(aura|energia|carreg|kamehameha|galick|finalflash|bigbang|esfera|slash|espada|blade|raio|lightn|kiblast|godpunisher|genkidama|makankosappo|giganticray|giganticbreaker|giganticchaser|lavaball|eletricattack|telekinesis|rajadarapida|absorcion|timeskip|ikeepimproving|thunder|sparking|specialball|ultimateataque|quebravento|vegetaego_effects|gokuui_effects|gokuui_special|gogetablue_special|gokublackrose_special|zamasueffects|jiren_efeitos|bills_effects|moro73_|superbaby2_objetos|janemba_objetos|trunksobjetos|hitto_special)/i;
+  const FX_SKIP_RE = /(_jogador-|_inimigo-|hud_|personagem_select_|cutscenes_|cenarioselected_|cenarios_|controlscommands_|poeira|impactoderochas|starteffectdust|chaodestruido|hit_forte|hit_extremamente_forte|explos|efeitodeimpacto)/i;
 
   const LEGACY_ALIASES = {
     lol: 'f3-m1', ndx: 'f2-m1', gogito: 'f2-m1',
@@ -103,7 +103,8 @@
   let glLost = false;
   let blockedSince = 0;
 
-  const MAX_BAKED_CACHE = 24;
+  const MAX_BAKED_CACHE = 40;
+  const protectedEnemySheets = new Set();
   const normalizedPresetCache = new Map();
   const sheetCache = new Map();
   const bakedTexCache = new Map();
@@ -340,6 +341,7 @@
     const runtime = window.cr_getC2Runtime?.();
     activeCutsceneSheet = '';
     sigFxState = null;
+    protectedEnemySheets.clear();
     clearMap(sheetCache, runtime?.glwrap);
     clearMap(bakedTexCache, runtime?.glwrap);
     clearMap(cutinCache, runtime?.glwrap);
@@ -396,56 +398,46 @@
         const phase = f * 1.0471975;
         const cx = W * 0.5, cy = H * 0.58;
         for (let y = 0; y < H; y++) {
-          const ny = (y - cy) / (H * 0.45);
+          const ny = (y - cy) / (H * 0.44);
           const heightBias = 1 - y / (H - 1);
           for (let x = 0; x < W; x++) {
-            const nx = (x - cx) / (W * 0.42);
+            const nx = (x - cx) / (W * 0.40);
             const dist = Math.sqrt(nx * nx + ny * ny);
             const ang = Math.atan2(ny, nx);
             const idx = (y * W + x) * 4;
-            // Sharp upward cel-shaded DBZ flame tongues with clean radial side/top/bottom fade (never clips rect edges!)
-            const spikes = Math.pow(Math.max(0, Math.abs(Math.sin(ang * 4.5 + phase * 0.9))), 1.5) * 0.18
-              + Math.sin(x * 0.65 + phase * 1.3 + y * 0.16) * 0.08
-              + Math.sin(x * 1.35 - y * 0.30 + phase * 2.1) * 0.05;
-            const taper = 0.52 + (1 - heightBias) * 0.28;
+            // Crisp cel-shaded rising flame contour ONLY around the outer rim (never a muddy filled blob!)
+            const spikes = Math.pow(Math.max(0, Math.abs(Math.sin(ang * 5.0 + phase * 1.1))), 2.1) * 0.22
+              + Math.sin(x * 0.72 + phase * 1.4 + y * 0.18) * 0.06;
+            const taper = 0.48 + (1 - heightBias) * 0.22;
             const edge = taper + spikes - dist;
-            if (edge <= 0 || heightBias > 0.94 || y > H - 2) {
+            if (edge <= 0 || edge > 0.30 || heightBias > 0.92 || y > H - 3) {
               d[idx + 3] = 0;
               continue;
             }
-            const fadeTop = Math.min(1, (0.94 - heightBias) * 5.0);
-            const fadeBot = Math.min(1, (H - 1 - y) * 0.20);
-            const fadeSide = Math.max(0, Math.min(1, x / 8, (W - 1 - x) / 8));
+            const fadeTop = Math.min(1, (0.92 - heightBias) * 4.5);
+            const fadeBot = Math.min(1, (H - 2 - y) * 0.25);
+            const fadeSide = Math.max(0, Math.min(1, x / 6, (W - 1 - x) / 6));
             const fade = Math.max(0, Math.min(1, fadeTop * fadeBot * fadeSide));
-            if (fade <= 0.02) {
+            if (fade <= 0.04) {
               d[idx + 3] = 0;
               continue;
             }
-            if (edge > 0.34) {
-              // Crisp white-hot inner anime ki core
-              const hot = Math.min(1, (edge - 0.34) * 2.2);
-              d[idx] = Math.min(255, Math.round(a1[0] + (255 - a1[0]) * (0.28 + hot * 0.60)));
-              d[idx + 1] = Math.min(255, Math.round(a1[1] + (255 - a1[1]) * (0.28 + hot * 0.60)));
-              d[idx + 2] = Math.min(255, Math.round(a1[2] + (255 - a1[2]) * (0.28 + hot * 0.60)));
-              d[idx + 3] = Math.round(fade * (205 + hot * 45));
-            } else if (edge > 0.13) {
-              // Vibrant cel-shaded mid flame band
+            if (edge > 0.19) {
+              // Thin bright cel-shaded inner spark edge
+              d[idx] = Math.min(255, Math.round(a1[0] + (255 - a1[0]) * 0.35));
+              d[idx + 1] = Math.min(255, Math.round(a1[1] + (255 - a1[1]) * 0.35));
+              d[idx + 2] = Math.min(255, Math.round(a1[2] + (255 - a1[2]) * 0.35));
+              d[idx + 3] = Math.round(fade * 140);
+            } else if (edge > 0.08) {
+              // Crisp outer flame band
               d[idx] = a1[0]; d[idx + 1] = a1[1]; d[idx + 2] = a1[2];
-              d[idx + 3] = Math.round(fade * 192);
+              d[idx + 3] = Math.round(fade * 125);
             } else {
-              // Crisp outer form-colored rim band
+              // Sharp colored rim tip
               d[idx] = a2[0]; d[idx + 1] = a2[1]; d[idx + 2] = a2[2];
-              d[idx + 3] = Math.round(fade * (edge / 0.13) * 180);
+              d[idx + 3] = Math.round(fade * (edge / 0.08) * 115);
             }
           }
-        }
-        // Subtle glowing ground shockwave ring beneath the fighter's boots
-        for (let s = 0; s < 32; s++) {
-          const t0 = (s / 32) * Math.PI * 2;
-          const t1 = ((s + 1) / 32) * Math.PI * 2;
-          const rx = 20 + (f % 3) * 1.8;
-          drawAuraSegment(d, W, H, cx + Math.cos(t0) * rx, H - 5 + Math.sin(t0) * 2.8,
-            cx + Math.cos(t1) * rx, H - 5 + Math.sin(t1) * 2.8, a1, 185, a2);
         }
         if (fx === 'lightning') {
           const j = (f % 2) * 3 - 1.5;
@@ -492,10 +484,15 @@
     return frames;
   }
 
+  const NATIVE_KI_ANIM_RE = /(carreg|charge|aura|powerup|transform|intro|win|derrota|ko)/i;
+
   function isAuraEligible(instance, profile) {
     if (!profile || (!profile.formIdx && profile.source !== 'filter') || !instance?.curFrame) return false;
     const layout = instance?.runtime?.running_layout?.name;
     const tname = instance?.type?.name;
+    const animName = instance?.cur_animation?.name || '';
+    // Keep Construct 2's hand-drawn native charging/intro/win ki & poses 100% pure with zero procedural blob behind them!
+    if (animName && NATIVE_KI_ANIM_RE.test(animName)) return false;
     if (layout === BATTLE_LAYOUT && matchesType(profile, tname) && matchesPrefixFile(profile, instance.curFrame.texture_file)) {
       // Avoid painting P1's aura onto a mirror-match enemy when both fighters live in t403.
       const fam = instance.runtime?.types_by_index?.find(t => t && t.name === 't403');
@@ -504,10 +501,6 @@
         if (p1 && p1 !== instance) return false;
       }
       return true;
-    }
-    if (layout === SELECT_LAYOUT && tname === 't236' && (typeof instance.x !== 'number' || instance.x < 542)) {
-      const animName = instance?.cur_animation?.name || '';
-      return !!profile.previewAnim && !!animName && animName.toLowerCase() === profile.previewAnim.toLowerCase();
     }
     return false;
   }
@@ -597,20 +590,21 @@
           try { rec.texture = glw.loadTexture(rec.source, false, false, 0); } catch (_) { rec.failed = true; }
         }
         if (rec.texture) {
-          const pulse = 1 + 0.04 * Math.sin(now * 0.014);
-          // Clamp tall/charging anim frame boxes so the aura + halo stay tightly hugging the body (never float into HUD!)
-          const effW = Math.min(spanW, 130);
-          const effH = Math.min(spanH, 138);
-          const hw = effW * 0.72 * pulse;
-          const hh = effH * 0.70 * pulse;
-          const yLift = effH * 0.08;
-          const alpha = Math.min(0.46, (instance.opacity ?? 1) * (0.34 + 0.10 * Math.sin(now * 0.018)));
+          const pulse = 1 + 0.03 * Math.sin(now * 0.012);
+          const effW = Math.min(spanW, 118);
+          const effH = Math.min(spanH, 124);
+          const hw = effW * 0.62 * pulse;
+          const hh = effH * 0.62 * pulse;
+          const yLift = effH * 0.04;
+          const alpha = Math.min(0.26, (instance.opacity ?? 1) * (0.18 + 0.06 * Math.sin(now * 0.015)));
           try {
             glw.setTexture(rec.texture);
             glw.setOpacity(alpha);
             glw.quad(cx - hw, cy - hh - yLift, cx + hw, cy - hh - yLift, cx + hw, cy + hh - yLift, cx - hw, cy + hh - yLift);
-            glw.setOpacity(instance.opacity ?? 1);
           } catch (_) {}
+          finally {
+            try { glw.setOpacity(instance.opacity ?? 1); } catch (_) {}
+          }
         }
       }
     }
@@ -649,11 +643,11 @@
     const oldAlpha = ctx.globalAlpha;
     if (frames && frames.length) {
       const rec = frames[Math.floor(now / 78) % frames.length];
-      const w = Math.abs(instance.width || 64) * 1.66;
-      const h = Math.abs(instance.height || 80) * 1.56;
+      const w = Math.abs(instance.width || 64) * 1.32;
+      const h = Math.abs(instance.height || 80) * 1.28;
       try {
-        ctx.globalAlpha = (oldAlpha ?? 1) * 0.42;
-        ctx.drawImage(rec.source, instance.x - w * 0.5, instance.y - h * 0.62, w, h);
+        ctx.globalAlpha = (oldAlpha ?? 1) * 0.22;
+        ctx.drawImage(rec.source, instance.x - w * 0.5, instance.y - h * 0.56, w, h);
       } catch (_) {}
       finally { ctx.globalAlpha = oldAlpha; }
     }
@@ -704,7 +698,10 @@
 
   function evictBakedExceptProtected(glwrap) {
     if (bakedTexCache.size < MAX_BAKED_CACHE) return;
-    const protectedSet = new Set((activeProfile && introCutsceneSheetsMap[activeProfile.id]) || []);
+    const protectedSet = new Set([
+      ...((activeProfile && introCutsceneSheetsMap[activeProfile.id]) || []),
+      ...protectedEnemySheets,
+    ]);
     if (activeCutsceneSheet) protectedSet.add(activeCutsceneSheet);
     for (const [k, v] of bakedTexCache.entries()) {
       if (bakedTexCache.size < MAX_BAKED_CACHE) break;
@@ -821,6 +818,8 @@
         paletteMode: profile.paletteMode || '',
       });
     }
+    // Never silently fall back to CSS/Canvas hue-rotate overlays for built-in pixel-fx modded fighters!
+    if (profile.source !== 'filter') return null;
     return paintCustomFilter(img, profile, sx, sy, sw, sh);
   }
 
@@ -864,6 +863,7 @@
     const targetRel = mapEntry?.[fk];
     if (!targetRel) return null;
     if (targetRel === texFile) return { nativeBaked: true };
+    protectedEnemySheets.add(targetRel);
     const entry = queueBakedTex(targetRel, instance?.runtime?.glwrap);
     return entry?.ready ? entry : null;
   }
@@ -1147,10 +1147,12 @@
 
   sprite.drawGL = function (glw) {
     if (glLost || !glw || !this?.curFrame || !this?.runtime) return drawGL.call(this, glw);
-    // Always draw aura + signature burst for modded fighters (and modded opponents in Full Mod mode!).
-    if (activeProfile && isAuraEligible(this, activeProfile)) {
+    const animNow = this?.cur_animation?.name || '';
+    const nativeKi = !!(animNow && NATIVE_KI_ANIM_RE.test(animNow));
+    // Draw subtle aura contour behind idle/combat fighters ONLY (skip native charging/intro/win ki!).
+    if (!nativeKi && activeProfile && isAuraEligible(this, activeProfile)) {
       drawAuraBehindGL(this, glw, activeProfile);
-    } else if (fullMod && this.runtime.running_layout?.name === BATTLE_LAYOUT) {
+    } else if (!nativeKi && fullMod && this.runtime.running_layout?.name === BATTLE_LAYOUT) {
       const foeProf = resolveBattleProfile(this);
       if (foeProf && foeProf.formIdx) drawAuraBehindGL(this, glw, foeProf);
     }
@@ -1187,9 +1189,11 @@
 
   sprite.draw = function (ctx) {
     if (!ctx || !this?.curFrame || !this?.runtime) return draw2d.call(this, ctx);
-    if (activeProfile && isAuraEligible(this, activeProfile)) {
+    const animNow2 = this?.cur_animation?.name || '';
+    const nativeKi2 = !!(animNow2 && NATIVE_KI_ANIM_RE.test(animNow2));
+    if (!nativeKi2 && activeProfile && isAuraEligible(this, activeProfile)) {
       drawAuraBehind2D(this, ctx, activeProfile);
-    } else if (fullMod && this?.runtime?.running_layout?.name === BATTLE_LAYOUT) {
+    } else if (!nativeKi2 && fullMod && this?.runtime?.running_layout?.name === BATTLE_LAYOUT) {
       const foeProf = resolveBattleProfile(this);
       if (foeProf && foeProf.formIdx) drawAuraBehind2D(this, ctx, foeProf);
     }
@@ -1264,6 +1268,7 @@
       .replace(/gohan\s*mistico/g, 'ultimategohan')
       .replace(/mistico/g, 'ultimate')
       .replace(/goku\s*ssj\s*4/g, 'gokugt')
+      .replace(/cell\s*perfeito|perfect\s*cell/g, 'cell')
       .replace(/[^a-z0-9]/g, '');
   }
 
@@ -1302,12 +1307,7 @@
             const curTextR = inst.text.trim();
             if (!curTextR) continue;
             const curNormR = normName(curTextR);
-            let foeBase = BASE_FIGHTERS.find(bf => normName(bf.label) === curNormR);
-            if (!foeBase && typeof inst.y === 'number' && inst.y < 140 && !/^[\d\s:%./+-]+$/.test(curTextR) && curTextR.length >= 3 && curTextR.length <= 28) {
-              const iniVar = runtime.all_global_vars?.find(v => v && v.name === 'Inimigo');
-              const iniId = iniVar ? Number(iniVar.data || 0) : 0;
-              if (iniId >= 1 && iniId <= 45) foeBase = baseById.get(iniId);
-            }
+            const foeBase = BASE_FIGHTERS.find(bf => normName(bf.label) === curNormR);
             if (foeBase) {
               const foeIdx = (activeProfile && activeProfile.fighterId === foeBase.fighterId && activeProfile.formIdx === 1) ? 2 : 1;
               const foeProf = getFormProfileForFighter(foeBase.fighterId, foeIdx) || getFormProfileForFighter(foeBase.fighterId, 1);
@@ -1359,6 +1359,7 @@
     }
     if (runtime.running_layout?.name !== BATTLE_LAYOUT) {
       blockedSince = 0;
+      protectedEnemySheets.clear();
       return;
     }
     const now = Date.now();

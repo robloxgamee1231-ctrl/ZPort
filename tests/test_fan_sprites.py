@@ -84,6 +84,16 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
         # Tall Beast crown spikes baked above original hairline (y < 6) on transparent background!
         self.assertTrue(any(out.getpixel((x, 2))[3] > 200 for x in range(8, 32)), 'Beast spikes should extend above hairline!')
 
+    def test_colored_ink_and_contour_outlines_preserved(self):
+        tile = Image.new('RGBA', (24, 24), (0, 0, 0, 0))
+        d = ImageDraw.Draw(tile)
+        d.rectangle([4, 4, 19, 19], fill=(235, 118, 26, 255))
+        tile.putpixel((4, 10), (58, 42, 46, 255))   # outer dark sel-out contour pixel
+        tile.putpixel((10, 10), (42, 28, 34, 255))  # interior dark colored ink pixel
+        out = fan_sprites.remap_portrait_pixels(tile, 'beast-silver', base_hair='blue')
+        self.assertEqual(out.getpixel((4, 10))[:3], (58, 42, 46), 'Outer dark contour must stay intact!')
+        self.assertEqual(out.getpixel((10, 10))[:3], (42, 28, 34), 'Colored dark ink outline must stay intact!')
+
     def test_build_fan_sprites_stamps_135_dbz_mods_and_custom_art_and_logo(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

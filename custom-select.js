@@ -1,13 +1,11 @@
-/* In-game Custom Character Select Roster & Overdrive Title Banner for Z Legends 3: Overdrive.
-   - On Menu Inicial: sleek non-blocking top emblem with instant "PLAY CUSTOM ROSTER" button.
-   - On Nova Selecao De Personagens: interactive portrait bar of featured custom DBZ characters
-     plus user-created fighters from localStorage['ZLegendsCustomFighters'], AND an expandable
-     "ALL 153" searchable grid covering every modded character/form in mod-roster.json.
-   - On Cena De Luta & other layouts: auto-hides completely so combat stays 100% full-screen. */
+/* In-game Custom Character Select bar for Z Legends 3 (Nova Selecao De Personagens ONLY).
+   - Zero title-screen overlays, zero CSS hue/saturate/blur filters.
+   - Displays 14 featured custom DBZ forms + user-created fighters from localStorage['ZLegendsCustomFighters'],
+     plus an expandable "ALL 153" searchable grid covering every form in mod-roster.json.
+   - Auto-hides completely on Menu Inicial, Cena De Luta, and all other layouts. */
 (() => {
   'use strict';
 
-  const MENU_LAYOUT = 'Menu Inicial';
   const SELECT_LAYOUT = 'Nova Selecao De Personagens';
   const STORAGE_CUSTOM = 'ZLegendsCustomFighters';
 
@@ -29,7 +27,6 @@
   ];
 
   let rootEl = null;
-  let menuBanner = null;
   let selectBar = null;
   let gridOverlay = null;
   let lastLayout = '';
@@ -55,38 +52,14 @@
     style.id = 'zl-custom-select-css';
     style.textContent = `
       #zl-cs-root { position: fixed; inset: 0; pointer-events: none; z-index: 12; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-      #zl-menu-banner {
-        position: fixed; top: 8px; left: 50%; transform: translateX(-50%);
-        display: none; align-items: center; gap: 10px;
-        padding: 5px 10px 5px 13px; border-radius: 999px;
-        border: 1px solid rgba(255, 218, 96, 0.72);
-        background: linear-gradient(90deg, rgba(6,14,28,0.88), rgba(14,28,54,0.92), rgba(6,14,28,0.88));
-        box-shadow: 0 4px 20px rgba(0,0,0,0.55), 0 0 18px rgba(110,242,255,0.28);
-        pointer-events: auto; backdrop-filter: blur(6px); white-space: nowrap;
-      }
-      #zl-menu-banner .mb-badge {
-        font-size: 9px; font-weight: 900; letter-spacing: .12em;
-        padding: 2px 7px; border-radius: 999px; color: #06101d;
-        background: linear-gradient(90deg, #6ef2ff, #ffd84c);
-      }
-      #zl-menu-banner .mb-title { font-size: 11px; font-weight: 850; color: #f4f9ff; letter-spacing: .04em; }
-      #zl-menu-banner .mb-sub { font-size: 10px; font-weight: 700; color: #9ad8ff; }
-      #zl-menu-banner button {
-        border: 0; border-radius: 999px; padding: 4px 10px; cursor: pointer;
-        font-size: 10px; font-weight: 900; letter-spacing: .05em; color: #05101e;
-        background: linear-gradient(135deg, #ffd84c, #ff9a2e);
-        box-shadow: 0 0 10px rgba(255,212,72,0.45);
-      }
-      #zl-menu-banner button:hover { filter: brightness(1.12); transform: translateY(-1px); }
-
       #zl-cs-bar {
         position: fixed; top: 0; left: 50%; transform: translateX(-50%);
         width: min(82vw, 790px); display: none; flex-direction: column; gap: 2px;
-        padding: 2px 6px 4px; border-radius: 0 0 10px 10px;
-        border: 1px solid rgba(110,242,255,0.52); border-top: 0;
-        background: linear-gradient(180deg, rgba(6,13,26,0.92), rgba(8,18,36,0.86));
-        box-shadow: 0 5px 18px rgba(0,0,0,0.62), inset 0 -1px 0 rgba(255,255,255,0.08);
-        pointer-events: auto; backdrop-filter: blur(5px);
+        padding: 2px 6px 4px; border-radius: 0 0 8px 8px;
+        border: 1px solid #355070; border-top: 0;
+        background: #0a1220;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.55);
+        pointer-events: auto;
       }
       .zl-cs-head { display: flex; align-items: center; gap: 8px; }
       .zl-cs-label {
@@ -143,10 +116,10 @@
 
       #zl-cs-grid-wrap {
         position: fixed; inset: 14px 18px 18px; z-index: 15; display: none; flex-direction: column; gap: 8px;
-        padding: 12px 14px; border-radius: 12px;
-        border: 1.5px solid rgba(110,242,255,0.55);
-        background: rgba(6,12,24,0.96); box-shadow: 0 16px 48px rgba(0,0,0,0.85);
-        pointer-events: auto; backdrop-filter: blur(8px);
+        padding: 12px 14px; border-radius: 10px;
+        border: 1.5px solid #487098;
+        background: #08101e; box-shadow: 0 14px 40px rgba(0,0,0,0.82);
+        pointer-events: auto;
       }
       .zl-cg-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
       .zl-cg-search {
@@ -315,9 +288,6 @@
     img.src = entry.img;
     img.alt = entry.name;
     img.loading = 'lazy';
-    if (entry.kind === 'custom' && entry.hue) {
-      img.style.filter = `hue-rotate(${entry.hue}deg) saturate(135%)`;
-    }
     const tag = document.createElement('span');
     tag.className = 'zl-cs-tag';
     tag.textContent = entry.tag;
@@ -343,26 +313,6 @@
     injectStyles();
     rootEl = document.createElement('div');
     rootEl.id = 'zl-cs-root';
-
-    menuBanner = document.createElement('div');
-    menuBanner.id = 'zl-menu-banner';
-    const bBadge = document.createElement('span');
-    bBadge.className = 'mb-badge';
-    bBadge.textContent = 'OVERDRIVE MOD';
-    const bTitle = document.createElement('span');
-    bTitle.className = 'mb-title';
-    bTitle.textContent = 'Z Legends 3';
-    const bSub = document.createElement('span');
-    bSub.className = 'mb-sub';
-    bSub.textContent = '45 Fighters · 153+ Custom Forms';
-    const bBtn = document.createElement('button');
-    bBtn.type = 'button';
-    bBtn.textContent = 'CUSTOM ROSTER →';
-    bBtn.addEventListener('click', ev => {
-      ev.stopPropagation();
-      window.ZLGameMod?.goToLayout?.(SELECT_LAYOUT);
-    });
-    menuBanner.append(bBadge, bTitle, bSub, bBtn);
 
     selectBar = document.createElement('div');
     selectBar.id = 'zl-cs-bar';
@@ -443,7 +393,7 @@
     gBody.id = 'zl-cg-body';
     gridOverlay.append(gTop, chips, gBody);
 
-    rootEl.append(menuBanner, selectBar, gridOverlay);
+    rootEl.append(selectBar, gridOverlay);
     document.body.appendChild(rootEl);
   }
 
@@ -460,9 +410,7 @@
     ensureDom();
     const rt = window.cr_getC2Runtime?.();
     const layout = rt?.running_layout?.name || '';
-    const isMenu = layout === MENU_LAYOUT;
     const isSelect = layout === SELECT_LAYOUT;
-    menuBanner.style.display = isMenu ? 'flex' : 'none';
     selectBar.style.display = isSelect ? 'flex' : 'none';
     gridOverlay.style.display = (isSelect && gridOpen) ? 'flex' : 'none';
     if (!isSelect) {
