@@ -381,4 +381,44 @@ assert.equal(SpriteProto.drawGL.call(slot1, runtime.glwrap), 'ok-gl');
 assert.equal(slot1._seen.frame.idx, 1, 'Full Mod OFF must restore slot 1 back to vanilla frame 1!');
 sandbox.ZLFanSkins.clearTextures();
 
+// 1l) Outline, ki, nameplate & native-aura integrity checks!
+// Right-side nameplate matching must NEVER blindly overwrite 'Cell' with a wrong Inimigo global var (e.g. 34).
+runtime.running_layout.name = 'Cena De Luta';
+const iniVarObj = runtime.all_global_vars.find(v => v && v.name === 'Inimigo');
+if (iniVarObj) iniVarObj.data = 34;
+else runtime.all_global_vars.push({ name: 'Inimigo', data: 34 });
+const cellPlate = { type: { name: 't253' }, x: 820, y: 40, text: 'Cell' };
+runtime.types_by_index.push({ name: 't253', instances: [cellPlate] });
+sandbox.ZLFanSkins.setFullMod(true);
+assert.notEqual(cellPlate.text, 'Ego Vegeta Ultra', 'Wrong Inimigo global must NEVER overwrite Cell nameplate!');
+runtime.types_by_index.pop();
+
+// Procedural aura must NOT draw behind native Construct 2 Charge/Carregando ki animations!
+sandbox.ZLFanSkins.setForm(2, 1);
+const chargeInst = Object.assign({}, gogetaInst, { cur_animation: { name: 'Carregando_Ki' } });
+const qChargeBefore = auraQuadCount;
+SpriteProto.drawGL.call(chargeInst, auraGl);
+assert.equal(auraQuadCount, qChargeBefore, 'Native Charge/Carregando anim must stay pure with zero procedural aura blob!');
+
+// Pixel-FX outline preservation: dark colored ink (42,28,34) and outer contour (58,42,46) MUST stay exact original!
+const outlineBuf = new Uint8ClampedArray([
+  58, 42, 46, 255,   0, 0, 0, 0,   0, 0, 0, 0,
+  42, 28, 34, 255,   235, 118, 26, 255,   0, 0, 0, 0,
+  20, 16, 22, 255,   235, 118, 26, 255,   235, 118, 26, 255,
+]);
+sandbox.ZLPixelFX.remapRgbaBuffer(outlineBuf, 3, 3, samplePalette, { isPortrait: false, baseHair: 'blue' });
+assert.deepEqual([outlineBuf[0], outlineBuf[1], outlineBuf[2]], [58, 42, 46], 'Outer dark contour pixel must stay verbatim!');
+assert.deepEqual([outlineBuf[12], outlineBuf[13], outlineBuf[14]], [42, 28, 34], 'Dark colored ink outline must stay verbatim!');
+
+// Energy remapper preserves dark flame outline & pure white core!
+const energyBuf = new Uint8ClampedArray([
+  12, 10, 14, 255,
+  252, 252, 254, 255,
+  240, 140, 40, 255,
+]);
+sandbox.ZLPixelFX.remapEnergyBuffer(energyBuf, [110, 242, 255], [255, 212, 92]);
+assert.deepEqual([energyBuf[0], energyBuf[1], energyBuf[2]], [12, 10, 14], 'Dark energy outline must stay untouched!');
+assert.deepEqual([energyBuf[4], energyBuf[5], energyBuf[6]], [252, 252, 254], 'White-hot energy core must stay untouched!');
+sandbox.ZLFanSkins.clearTextures();
+
 console.log('fan-skins-unit.cjs PASSED');

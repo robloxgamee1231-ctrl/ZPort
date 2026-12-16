@@ -22,17 +22,18 @@
   }
 
   function isInkOutline(r, g, b, lum, mx, mn) {
-    return lum <= 24 || (mx <= 34 && (mx - mn) <= 12);
+    // Preserve true dark ink linework including dark brown/navy/indigo/maroon sel-out lines!
+    return lum <= 38 || (mx <= 50 && (mx - mn) <= 18);
   }
 
   function isSkinRgb(r, g, b) {
-    if (b < 58 || g < 68 || r <= g || g <= b) return false;
+    if (b < 42 || g < 54 || r <= g || g <= b) return false;
     const mx = r;
     const mn = b;
-    if (mx < 100 || mx - mn < 20) return false;
+    if (mx < 86 || mx - mn < 20) return false;
     const rb = r - b;
     const rg = r - g;
-    return rb >= 24 && rb <= 128 && rg >= 8 && rg <= 92 && (g - b) <= 78;
+    return rb >= 20 && rb <= 132 && rg >= 8 && rg <= 96 && (g - b) <= 82;
   }
 
   function buildRampLut(stops) {
@@ -150,7 +151,7 @@
     }
     if (baseHair === 'black') {
       if (isPortrait && yFrac > 0.54) return false;
-      return lum > 22 && lum <= 84 && sat <= 0.36 && r <= g + 16;
+      return lum > 18 && lum <= 90 && sat <= 0.36 && r <= g + 16;
     }
     return false;
   }
@@ -176,11 +177,11 @@
   }
 
   function hairLumBoost(lum, baseHair) {
-    if (baseHair === 'black') return Math.min(255, Math.round(lum * 2.15 + 62));
+    if (baseHair === 'black') return Math.min(255, Math.round(lum * 1.85 + 78));
     if (baseHair === 'silver' || baseHair === 'white') {
-      return Math.max(0, Math.min(255, Math.round((lum - 90) * 1.45 + 75)));
+      return Math.max(0, Math.min(255, Math.round((lum - 90) * 1.38 + 65)));
     }
-    return Math.min(255, Math.round(lum * 1.12 + 12));
+    return Math.min(255, Math.round(lum * 1.06));
   }
 
   function remapRgbaBuffer(data, w, h, pal, optsOrCutscene) {
@@ -320,7 +321,10 @@
         const lum = (r * 77 + g * 150 + b * 29) >> 8;
         const inFace = inHeadY && px >= hairX0 && px <= hairX1;
         if ((inFace && lum >= 232 && (mx - mn) <= 30) || (lum >= 244 && (mx - mn) <= 16)) continue;
-        if (isInkOutline(r, g, b, lum, mx, mn)) continue;
+        const isEdge = (px === 0 || px === w - 1 || py === 0 || py === h - 1)
+          || data[i - 4 + 3] < 16 || data[i + 4 + 3] < 16
+          || data[i - rowStride + 3] < 16 || data[i + rowStride + 3] < 16;
+        if (isInkOutline(r, g, b, lum, mx, mn) || (isEdge && lum <= 64)) continue;
         if (keepSkin && isSkinRgb(r, g, b)) continue;
 
         if (hasHair && inFace && isHairPixel(r, g, b, lum, mx, mn, baseHair, yFrac, isPortrait)) {
@@ -339,9 +343,9 @@
             }
           }
           if (py > 0 && data[((py - 1) * rowStride) + (px << 2) + 3] < 120 && hairGlow) {
-            nr = lerpByte(nr, hairGlow[0], 0.36);
-            ng = lerpByte(ng, hairGlow[1], 0.36);
-            nb = lerpByte(nb, hairGlow[2], 0.36);
+            nr = lerpByte(nr, hairGlow[0], 0.26);
+            ng = lerpByte(ng, hairGlow[1], 0.26);
+            nb = lerpByte(nb, hairGlow[2], 0.26);
           }
           data[i] = nr; data[i + 1] = ng; data[i + 2] = nb;
           continue;
@@ -349,13 +353,13 @@
 
         const hb = hueBucket(r, g, b, mx, mn);
         if (isOrangeNamek && !hasHair && hb === 'green') {
-          const oLum = Math.min(255, Math.round(lum * 1.18 + 16));
+          const oLum = Math.min(255, Math.round(lum * 1.06));
           data[i] = hair.r[oLum]; data[i + 1] = hair.g[oLum]; data[i + 2] = hair.b[oLum];
         } else if (isTrimPixel(r, g, b, mx, mn, baseHair, giBucket)) {
-          const tLum = Math.min(255, Math.round(lum * 1.14 + 14));
+          const tLum = Math.min(255, Math.round(lum * 1.04));
           data[i] = trim.r[tLum]; data[i + 1] = trim.g[tLum]; data[i + 2] = trim.b[tLum];
         } else {
-          const gLum = Math.min(255, Math.round(lum * 1.18 + 8));
+          const gLum = lum;
           data[i] = gi.r[gLum]; data[i + 1] = gi.g[gLum]; data[i + 2] = gi.b[gLum];
         }
       }
@@ -370,11 +374,13 @@
       const a = data[i + 3];
       if (a < 10) continue;
       const r = data[i], g = data[i + 1], b = data[i + 2];
-      const lum = (r * 77 + g * 150 + b * 29) >> 8;
-      // Rich high-energy emissive curve preserves blinding white cores & saturated outer form flames
       const mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+      const mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+      const lum = (r * 77 + g * 150 + b * 29) >> 8;
+      // Preserve dark flame ink outlines & pure white-hot energy cores verbatim!
+      if (lum <= 24 || (lum >= 235 && (mx - mn) <= 24)) continue;
       const peak = (lum * 3 + mx) >> 2;
-      const eLum = Math.min(255, Math.max(0, (peak * 292) >> 8));
+      const eLum = Math.min(255, Math.max(0, peak));
       data[i] = lut.r[eLum];
       data[i + 1] = lut.g[eLum];
       data[i + 2] = lut.b[eLum];

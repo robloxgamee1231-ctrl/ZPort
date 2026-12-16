@@ -166,11 +166,12 @@ async function main() {
       await page.mouse.click(box.x + (box.width * x) / 960, box.y + (box.height * y) / 514);
     };
 
-    // Verify Overdrive Title Banner on Menu Inicial
-    report.menuBanner = await gf.evaluate(() => {
-      const mb = document.getElementById('zl-menu-banner');
-      return { visible: !!mb && getComputedStyle(mb).display !== 'none', text: mb?.textContent || '', fullMod: !!window.ZLFanSkins?.isFullMod?.() };
-    });
+    // Confirm zero title-screen overlay banner on Menu Inicial
+    report.menuBanner = await gf.evaluate(() => ({
+      visible: !!document.getElementById('zl-menu-banner'),
+      fullMod: !!window.ZLFanSkins?.isFullMod?.(),
+      stageFilter: (document.getElementById('c2canvasdiv') || document.querySelector('canvas'))?.style?.filter || '',
+    }));
     console.log('MENU_BANNER', JSON.stringify(report.menuBanner));
 
     // Go to Character Select
