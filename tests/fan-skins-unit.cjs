@@ -421,6 +421,34 @@ const energyBuf = new Uint8ClampedArray([
 sandbox.ZLPixelFX.remapEnergyBuffer(energyBuf, [110, 242, 255], [255, 212, 92]);
 assert.deepEqual([energyBuf[0], energyBuf[1], energyBuf[2]], [12, 10, 14], 'Dark energy outline must stay untouched!');
 assert.deepEqual([energyBuf[4], energyBuf[5], energyBuf[6]], [252, 252, 254], 'White-hot energy core must stay untouched!');
+// 1h) Watchdog clears stranded full-screen Intro/Victory t267 frames without clobbering opacity or active Ultimates!
+const strandedCut = { visible: true, opacity: 1, cur_animation: { name: 'GokuGT_Intro_Final' }, set_bbox_changed() {} };
+const ultCut = { visible: true, opacity: 1, cur_animation: { name: 'GokuGT_DragonFist' }, set_bbox_changed() {} };
+const wdRt = {
+  running_layout: { name: 'Cena De Luta' },
+  redraw: false,
+  all_global_vars: [
+    { name: 'Jogador', data: 45 },
+    { name: 'BLOQUEAR_CONTROLES', data: 0 },
+    { name: 'INTRO_DOS_PERSONAGENS', data: 0 },
+    { name: 'INTRO_DE_VITORIA_DOS_PERSONAGENS', data: 0 },
+    { name: 'UltimateDoJogador', data: 0 },
+    { name: 'UltimateDoInimigo', data: 0 },
+    { name: 'DRAMATIC_FINISH_JOGADORouINIMIGO', data: 0 },
+  ],
+  types_by_index: [{ name: 't267', instances: [strandedCut] }],
+};
+sandbox.ZLFanSkins.runWatchdog(wdRt);
+assert.equal(strandedCut.visible, false, 'Stranded Intro t267 frame must be hidden once combat starts!');
+assert.equal(strandedCut.opacity, 1, 'Opacity must stay 1 so future Ultimates/Victories render cleanly!');
+assert.equal(wdRt.redraw, true, 'Hiding stranded cutscene must request redraw!');
+
+// Active Ultimate MUST remain untouched!
+wdRt.all_global_vars.find(v => v.name === 'UltimateDoJogador').data = 1;
+wdRt.types_by_index[0].instances = [ultCut];
+sandbox.ZLFanSkins.runWatchdog(wdRt);
+assert.equal(ultCut.visible, true, 'Active Ultimate t267 cutscene must stay visible!');
+
 sandbox.ZLFanSkins.clearTextures();
 
 console.log('fan-skins-unit.cjs PASSED');

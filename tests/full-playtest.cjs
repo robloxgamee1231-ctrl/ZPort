@@ -268,8 +268,9 @@ async function main() {
       );
       const introSeen = [];
       let introCaptured = false;
+      let introCutCaptured = false;
       const introStart = Date.now();
-      for (let step = 0; step < 26; step++) {
+      for (let step = 0; step < 36; step++) {
         await sleep(320);
         const st = await gf.evaluate(() => {
           const r = cr_getC2Runtime();
@@ -296,9 +297,10 @@ async function main() {
         });
         if (st.cutAnim || (st.p1Anim && /intro/i.test(st.p1Anim))) {
           introSeen.push({ t: Date.now() - introStart, p1Anim: st.p1Anim, p1Frame: st.p1Frame, p1Speed: st.p1Speed, cutAnim: st.cutAnim, cutFile: st.cutFile, blocked: st.blocked });
-          if (!introCaptured && opts.captureIntro && (st.cutAnim || step >= 3)) {
+          if (opts.captureIntro && ((st.cutAnim && !introCutCaptured) || (!introCaptured && step >= 3))) {
             await snapPng(`${label}_intro`);
             introCaptured = true;
+            if (st.cutAnim) introCutCaptured = true;
             info.introShots.push(`${label}_intro`);
           }
         }
@@ -359,6 +361,7 @@ async function main() {
           return !b || getComputedStyle(b).display === 'none';
         })();
         const t267Type = r.types_by_index.find(t => t && t.name === 't267');
+        const t267IdleVis = (t267Type?.instances || []).filter(i => i && i.visible).map(i => ({ anim: i.cur_animation?.name || null, op: i.opacity, sheet: i.curFrame?.texture_file || null }));
         const cutSample = (t267Type?.animations || [])
           .filter(a => /^(GogetaBlue|VegettoBlue|GokuGT|GokuGt|GokuUi)/i.test(String(a?.name || '')))
           .slice(0, 30)
@@ -374,6 +377,7 @@ async function main() {
           f45IntroSheets: rosterInfo.introCutsceneSheets?.['f45-m1'] || [],
           f2m1IntroSheets: rosterInfo.introCutsceneSheets?.['f2-m1'] || [],
           f2m4IntroSheets: rosterInfo.introCutsceneSheets?.['f2-m4'] || [],
+          t267AtIdle: t267IdleVis,
           cutSample,
         };
         const fam403 = r.types_by_index.find(t => t && t.name === 't403');
