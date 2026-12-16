@@ -837,8 +837,9 @@
   function resolveBattleProfile(instance) {
     const tname = instance?.type?.name;
     const texFile = instance?.curFrame?.texture_file || '';
+    const lowFile = String(texFile).toLowerCase();
     if (activeProfile && matchesType(activeProfile, tname) && matchesPrefixFile(activeProfile, texFile)) {
-      if (fullMod && String(texFile).toLowerCase().includes('_inimigo-') && typeof instance.x === 'number') {
+      if (fullMod && lowFile.includes('_inimigo-') && typeof instance.x === 'number') {
         const jogVar = instance.runtime?.all_global_vars?.find(v => v && v.name === 'Jogador');
         const jog = jogVar ? Number(jogVar.data || 0) : 0;
         const player = jog > 0 ? findPlayerInst(instance.runtime, activeProfile) : null;
@@ -850,8 +851,12 @@
       return activeProfile;
     }
     if (!fullMod) return null;
-    const bf = baseByType.get(tname);
-    if (!bf || !texFile.includes('/' + bf.prefix)) return null;
+    // Match enemy/AI instances by type OR texture prefix (handles C2 separate enemy object types & _inimigo- sheets!).
+    const bf = baseByType.get(tname) ||
+      (lowFile.includes('_inimigo-') || lowFile.includes('_jogador-')
+        ? BASE_FIGHTERS.find(f => f.prefix && lowFile.includes('/' + f.prefix.toLowerCase()))
+        : null);
+    if (!bf || !lowFile.includes('/' + bf.prefix.toLowerCase())) return null;
     const isP1Mirror = activeProfile && activeProfile.fighterId === bf.fighterId;
     const idx = isP1Mirror ? (activeProfile.formIdx === 1 ? 2 : 1) : 1;
     return getFormProfileForFighter(bf.fighterId, idx) || getFormProfileForFighter(bf.fighterId, 1);

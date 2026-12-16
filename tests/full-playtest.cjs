@@ -355,6 +355,11 @@ async function main() {
           const b = document.getElementById('zl-cs-bar');
           return !b || getComputedStyle(b).display === 'none';
         })();
+        const fam403 = r.types_by_index.find(t => t && t.name === 't403');
+        st.battleSprites = (fam403?.instances || []).map(i => ({
+          type: i?.type?.name, x: Math.round(i?.x || 0), tex: i?.curFrame?.texture_file,
+          inMap: !!(window.ZLFanSkins?.getRoster?.()?.bakedSheets?.[i?.curFrame?.texture_file]),
+        }));
         return st;
       });
 
