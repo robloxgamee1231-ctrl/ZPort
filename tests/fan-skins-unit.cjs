@@ -276,4 +276,43 @@ const unbakedCut = {
 };
 assert.equal(SpriteProto.drawGL.call(unbakedCut, auraGl), 'ok-gl');
 
+// 1h) Delayed empty t253 nameplate & alias ('Gogeta SSJ Blue') swap properly!
+const delayedNameplate = { text: '', x: 120, y: 40, type: { name: 't253', plugin: {} } };
+runtime.types_by_index.push({ name: 't253', instances: [delayedNameplate] });
+sandbox.ZLFanSkins.setForm(2, 1);
+delayedNameplate.text = 'Gogeta SSJ Blue';
+sandbox.ZLFanSkins.runWatchdog(runtime);
+// Trigger applySelection with a fresh profile change to invoke updateNativeNameplate immediately:
+sandbox.ZLFanSkins.setProfile(Object.assign({}, sandbox.ZLFanSkins.PRESETS['f2-m1'], { name: 'GOGITO Mod Test' }));
+assert.equal(delayedNameplate.text, 'GOGITO Mod Test', 'Delayed t253 nameplate must swap after empty initial frame!');
+// Reverting to original restores the exact original C2 nameplate text!
+sandbox.ZLFanSkins.set('original');
+assert.equal(delayedNameplate.text, 'Gogeta SSJ Blue', 'Reverting to original must restore original nameplate!');
+runtime.types_by_index.pop();
+
+// 1i) Mirror-match P2 aura isolation: when t403 holds P1 & P2 of the same fighter, only P1 gets aura!
+const mirrorEnemy = Object.assign({}, gogetaInst, { x: 600 });
+const t403Entry = runtime.types_by_index.find(t => t && t.name === 't403');
+const prevT403 = t403Entry ? t403Entry.instances.slice() : null;
+if (t403Entry) t403Entry.instances = [gogetaInst, mirrorEnemy];
+else runtime.types_by_index.push({ name: 't403', instances: [gogetaInst, mirrorEnemy] });
+sandbox.ZLFanSkins.setForm(2, 1);
+const qBefore = auraQuadCount;
+SpriteProto.drawGL.call(gogetaInst, auraGl);
+assert.equal(auraQuadCount, qBefore + 1, 'P1 must get aura in mirror match');
+SpriteProto.drawGL.call(mirrorEnemy, auraGl);
+assert.equal(auraQuadCount, qBefore + 1, 'Mirror-match P2 must NOT get P1 aura');
+if (t403Entry) t403Entry.instances = prevT403;
+else runtime.types_by_index.pop();
+
+// 1j) Custom filter fighter (source: 'filter') activates custom canvas transform & aura without crashing!
+sandbox.ZLFanSkins.setProfile({
+  id: 'custom-test', name: 'Emerald Gogeta', type: 't56', prefix: 'gogetassjblue_',
+  fighterId: 2, source: 'filter', hue: 120, sat: 140, bright: 110, contrast: 112,
+  aura1: [80, 255, 160], aura2: [20, 180, 255], fx: 'sparks',
+});
+assert.equal(sandbox.ZLFanSkins.status().selected, 'custom-test');
+assert.equal(SpriteProto.drawGL.call(gogetaInst, auraGl), 'ok-gl');
+sandbox.ZLFanSkins.clearTextures();
+
 console.log('fan-skins-unit.cjs PASSED');

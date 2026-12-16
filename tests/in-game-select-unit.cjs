@@ -62,5 +62,16 @@ assert.equal(sandbox.ZLInGameSelect.handleKey('KeyF'), true);
 assert.deepEqual(calls[3], ['set', 'original']);
 assert.equal(sandbox.ZLInGameSelect.handleKey('Digit3'), true);
 assert.deepEqual(calls[4], [2, 2]);
+assert.equal(sandbox.ZLInGameSelect.handleKey('Digit0'), true);
+assert.deepEqual(calls[5], ['set', 'original']);
+assert.equal(sandbox.ZLInGameSelect.handleKey('Digit5'), true);
+assert.deepEqual(calls[6], [2, 4]);
+assert.equal(sandbox.ZLInGameSelect.handleKey('Digit7'), true);
+assert.deepEqual(calls[7], [2, 6]);
+
+// syncPreview updates Jogador and P1 t236 preview pedestal immediately
+assert.equal(sandbox.ZLInGameSelect.syncPreview(45), true);
+assert.equal(runtime.all_global_vars[0].data, 45);
+assert.equal(runtime.redraw, true);
 
 console.log('in-game-select-unit.cjs PASSED');

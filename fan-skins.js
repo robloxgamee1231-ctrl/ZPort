@@ -269,9 +269,36 @@
     };
   }
 
-  function paintCustomFilter() {
-    // Removed CSS hue-rotate overlay — only true baked/source assets are rendered.
-    return null;
+  function paintCustomFilter(img, profile, sx, sy, sw, sh) {
+    if (typeof document === 'undefined' || !document.createElement || !img || !profile) return null;
+    if (img.complete === false) return null;
+    const natW = img.naturalWidth || img.width || 0;
+    const natH = img.naturalHeight || img.height || 0;
+    if (!(natW > 0 && natH > 0)) return null;
+    const fx = sx > 0 ? Math.min(natW - 1, Math.floor(sx)) : 0;
+    const fy = sy > 0 ? Math.min(natH - 1, Math.floor(sy)) : 0;
+    const fw = sw > 0 ? Math.min(natW - fx, Math.ceil(sw)) : natW;
+    const fh = sh > 0 ? Math.min(natH - fy, Math.ceil(sh)) : natH;
+    // Sub-rect safety cap: never run offscreen Canvas filter on huge full 2048x2048 sheets!
+    if (!(fw > 0 && fh > 0 && fw <= 512 && fh <= 512)) return null;
+    const hue = clamp(profile.hue, -360, 360, 0);
+    const sat = clamp(profile.sat, 0, 250, 100);
+    const bright = clamp(profile.bright, 40, 180, 100);
+    const contrast = clamp(profile.contrast, 50, 180, 100);
+    if (hue === 0 && sat === 100 && bright === 100 && contrast === 100) return null;
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = fw;
+      canvas.height = fh;
+      const ctx = canvas.getContext('2d');
+      if (!ctx || typeof ctx.drawImage !== 'function') return null;
+      ctx.filter = `hue-rotate(${hue}deg) saturate(${sat}%) brightness(${bright}%) contrast(${contrast}%)`;
+      ctx.drawImage(img, fx, fy, fw, fh, 0, 0, fw, fh);
+      ctx.filter = 'none';
+      return canvas;
+    } catch (_) {
+      return null;
+    }
   }
 
   function evictOldest(map, maxSize, glwrap) {
@@ -309,10 +336,12 @@
   function clearTextures() {
     const runtime = window.cr_getC2Runtime?.();
     activeCutsceneSheet = '';
+    sigFxState = null;
     clearMap(sheetCache, runtime?.glwrap);
     clearMap(bakedTexCache, runtime?.glwrap);
     clearMap(cutinCache, runtime?.glwrap);
     clearMap(facesetCache, runtime?.glwrap);
+    clearMap(sigBurstCache, runtime?.glwrap);
     clearAuraMap(runtime?.glwrap);
     if (runtime) runtime.redraw = true;
   }
@@ -344,7 +373,7 @@
   }
 
   function getAuraFrames(profile) {
-    if (!profile || !profile.formIdx || typeof document === 'undefined' || !document.createElement) return null;
+    if (!profile || (!profile.formIdx && profile.source !== 'filter') || typeof document === 'undefined' || !document.createElement) return null;
     const key = `${profile.id}:${profile.fx || ''}`;
     const existing = auraCache.get(key);
     if (existing) return existing;
@@ -461,10 +490,16 @@
   }
 
   function isAuraEligible(instance, profile) {
-    if (!profile || !profile.formIdx || !instance?.curFrame) return false;
+    if (!profile || (!profile.formIdx && profile.source !== 'filter') || !instance?.curFrame) return false;
     const layout = instance?.runtime?.running_layout?.name;
     const tname = instance?.type?.name;
     if (layout === BATTLE_LAYOUT && matchesType(profile, tname) && matchesPrefixFile(profile, instance.curFrame.texture_file)) {
+      // Avoid painting P1's aura onto a mirror-match enemy when both fighters live in t403.
+      const fam = instance.runtime?.types_by_index?.find(t => t && t.name === 't403');
+      if (fam && Array.isArray(fam.instances) && fam.instances.length >= 2 && fam.instances.includes(instance)) {
+        const p1 = findPlayerInst(instance.runtime, profile);
+        if (p1 && p1 !== instance) return false;
+      }
       return true;
     }
     if (layout === SELECT_LAYOUT && tname === 't236' && (typeof instance.x !== 'number' || instance.x < 542)) {
@@ -524,10 +559,7 @@
         }
       }
       const entry = { source: canvas, texture: null, failed: false };
-      if (sigBurstCache.size >= 24) {
-        const firstKey = sigBurstCache.keys().next().value;
-        sigBurstCache.delete(firstKey);
-      }
+      evictOldest(sigBurstCache, 24, window.cr_getC2Runtime?.()?.glwrap);
       sigBurstCache.set(key, entry);
       return entry;
     } catch (_) {
@@ -1136,7 +1168,15 @@
       .replace(/vegetto/g, 'vegito')
       .replace(/ssj\s*blue/g, 'blue')
       .replace(/super\s*saiyan/g, 'ssj')
-      .replace(/ultra\s*instinct|ultra\s*instinto/g, 'ui')
+      .replace(/ultra\s*instinct|ultra\s*instinto|instinto\s*superior/g, 'ui')
+      .replace(/vegeta\s*ego\s*superior/g, 'vegetaultraego')
+      .replace(/freeza/g, 'frieza')
+      .replace(/mirai\s*/g, 'future')
+      .replace(/bills/g, 'beerus')
+      .replace(/hitto/g, 'hit')
+      .replace(/gohan\s*mistico/g, 'ultimategohan')
+      .replace(/mistico/g, 'ultimate')
+      .replace(/goku\s*ssj\s*4/g, 'gokugt')
       .replace(/[^a-z0-9]/g, '');
   }
 
@@ -1168,10 +1208,13 @@
       if (!isTextType) continue;
       for (const inst of type.instances) {
         if (!inst || typeof inst.text !== 'string') continue;
-        if (!savedTexts.has(inst)) savedTexts.set(inst, inst.text);
-        const orig = savedTexts.get(inst);
-        if (!profile || !profile.formIdx) {
-          if (setInstText(inst, orig)) runtime.redraw = true;
+        // Never freeze an empty string before Construct 2 finishes populating the HUD nameplate!
+        if (!savedTexts.has(inst) && inst.text.trim() !== '' && (!profile || inst.text !== profile.name)) {
+          savedTexts.set(inst, inst.text);
+        }
+        const orig = savedTexts.has(inst) ? savedTexts.get(inst) : inst.text;
+        if (!profile || (!profile.formIdx && profile.source !== 'filter')) {
+          if (savedTexts.has(inst) && setInstText(inst, orig)) runtime.redraw = true;
           continue;
         }
         // Only swap P1 side nameplate (left half of screen in battle) so P2's mirror name stays untouched!
@@ -1316,7 +1359,7 @@
     setInterval(() => { try { applyStatsAndNameplate(); } catch (_) {} }, 250);
     setInterval(() => {
       try {
-        if (!activeProfile || !activeProfile.formIdx) return;
+        if (!activeProfile || (!activeProfile.formIdx && activeProfile.source !== 'filter')) return;
         const rt = window.cr_getC2Runtime?.();
         const layout = rt?.running_layout?.name;
         if (layout === BATTLE_LAYOUT || layout === SELECT_LAYOUT) {

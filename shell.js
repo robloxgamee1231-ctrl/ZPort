@@ -177,13 +177,16 @@
       for (const sig of data.signatures) {
         const row = document.createElement('div');
         row.className = 'ms-row';
+        if (sig.key === 'E' || sig.key === 'R' || sig.key === 'T') row.dataset.slot = sig.key;
         const key = document.createElement('kbd');
         key.textContent = sig.key;
         const name = document.createElement('span');
         name.textContent = sig.label;
         const bonus = document.createElement('span');
         bonus.className = 'ms-bonus';
-        bonus.textContent = `+${Math.round((sig.dmg - 1) * 100)}% DMG`;
+        const baseBonus = `+${Math.round((sig.dmg - 1) * 100)}% DMG`;
+        bonus.dataset.baseBonus = baseBonus;
+        bonus.textContent = baseBonus;
         row.appendChild(key);
         row.appendChild(name);
         row.appendChild(bonus);
@@ -377,7 +380,24 @@
     if (custom) skinApi()?.setProfile(custom);
     else skinApi()?.set(val);
     try { localStorage.setItem('ZLegendsFanSkinV3', val); } catch (_) {}
+    const activePreset = custom || skinApi()?.PRESETS?.[val];
+    if (!restoreSaved && activePreset?.fighterId) {
+      try { frame.contentWindow?.ZLInGameSelect?.syncPreview?.(activePreset.fighterId); } catch (_) {}
+    }
     updateModHelp(val, custom);
+  }
+  const randomModBtn = document.getElementById('random-mod');
+  if (randomModBtn) {
+    randomModBtn.addEventListener('click', () => {
+      populateAllModsDropdown(false);
+      const opts = [...fanSkin.querySelectorAll('#all-mods-group option')];
+      if (!opts.length) return;
+      const pickPool = opts.filter(o => o.value !== fanSkin.value);
+      const chosen = (pickPool.length ? pickPool : opts)[Math.floor(Math.random() * (pickPool.length || opts.length))];
+      fanSkin.value = chosen.value;
+      applyFanSkin(false);
+      frame.contentWindow?.focus?.();
+    });
   }
   window.ZLUpdateModHelp = (val) => {
     populateAllModsDropdown(false);
@@ -399,13 +419,47 @@
         populateAllModsDropdown(true);
         applyFanSkin(false);
       });
+      frame.contentWindow?.addEventListener?.('zl-moves-ready', () => {
+        const val = fanSkin.value || 'original';
+        const custom = customFighters.find(f => f.id === val) || null;
+        renderMovesetCard(val, custom);
+      });
     } catch (_) {}
   });
+  setInterval(() => {
+    if (!movesetCard || movesetCard.hidden) return;
+    const cds = movesetApi()?.getCooldowns?.();
+    if (!cds) return;
+    for (const row of movesetCard.querySelectorAll('[data-slot]')) {
+      const slot = row.getAttribute('data-slot');
+      const rem = Number(cds[slot] || 0);
+      const bonus = row.querySelector('.ms-bonus');
+      if (rem > 50) {
+        row.classList?.add('is-cd');
+        if (bonus) bonus.textContent = `${(rem / 1000).toFixed(1)}s`;
+      } else {
+        row.classList?.remove('is-cd');
+        if (bonus && bonus.dataset.baseBonus) bonus.textContent = bonus.dataset.baseBonus;
+      }
+    }
+  }, 200);
 
   for (const input of [cfHue, cfSat, cfBright, cfSpeed, cfJump]) {
     if (input) input.addEventListener('input', updateCreatorPreview);
   }
   updateCreatorPreview();
+
+  function hslToRgbArr(hDeg, sPct, lPct) {
+    const h = (((hDeg % 360) + 360) % 360) / 360;
+    const s = Math.max(0, Math.min(1, sPct / 100));
+    const l = Math.max(0, Math.min(1, lPct / 100));
+    const f = n => {
+      const k = (n + h * 12) % 12;
+      const a = s * Math.min(l, 1 - l);
+      return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+    };
+    return [f(0), f(8), f(4)];
+  }
 
   if (cfSave) {
     cfSave.addEventListener('click', () => {
@@ -422,6 +476,7 @@
         baseLabel: base?.label || type,
         type,
         prefix: base?.prefix || '',
+        fighterId: base?.fighterId || 0,
         source: 'filter',
         hue,
         sat: Number(cfSat?.value || 100),
@@ -429,6 +484,9 @@
         contrast: 112,
         speed: Number(cfSpeed?.value || 100) / 100,
         jump: Number(cfJump?.value || 100) / 100,
+        aura1: hslToRgbArr(hue + 205, 92, 68),
+        aura2: hslToRgbArr(hue + 265, 88, 56),
+        fx: 'sparks',
         badge: `hsl(${(hue + 210) % 360} 85% 68%)`
       };
       customFighters.push(profile);
@@ -474,7 +532,7 @@
     if (e.ctrlKey || e.altKey || e.metaKey || interactive(e.target)) return;
     try {
       const cw = frame.contentWindow;
-      if (['Tab', 'KeyF', 'Escape', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD', 'Enter', 'Space', 'KeyZ', 'KeyJ'].includes(e.code) &&
+      if (['Tab', 'KeyF', 'Escape', 'Digit0', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD', 'Enter', 'Space', 'KeyZ', 'KeyJ'].includes(e.code) &&
           cw?.ZLInGameSelect?.handleKey?.(e.code)) { e.preventDefault(); return; }
       if (['KeyE', 'KeyR', 'KeyT'].includes(e.code) &&
           cw?.ZLModMovesets?.handleKey?.(e.code)) { e.preventDefault(); return; }

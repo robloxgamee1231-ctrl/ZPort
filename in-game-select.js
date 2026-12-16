@@ -73,7 +73,20 @@
       }
       window.parent?.ZLUpdateModHelp?.(modId);
     } catch (_) {}
-    try { window.localStorage?.setItem('ZLegendsFanSkin', modId); } catch (_) {}
+    try {
+      window.localStorage?.setItem('ZLegendsFanSkinV3', modId);
+      window.parent?.localStorage?.setItem('ZLegendsFanSkinV3', modId);
+    } catch (_) {}
+  }
+
+  function syncPreview(runtime, fighterId) {
+    const fid = Number(fighterId);
+    if (!runtime || runtime.running_layout?.name !== SELECT_LAYOUT || !(fid >= 1 && fid <= 45)) return false;
+    const jogObj = getGlobalObj(runtime, 'Jogador');
+    if (jogObj) jogObj.data = fid;
+    setPreviewAnim(runtime, ANIM_BY_FIGHTER_ID[fid]);
+    runtime.redraw = true;
+    return true;
   }
 
   function selectForm(runtime, fighterId, formIdx) {
@@ -169,7 +182,7 @@
     const jog = Number(getGlobal(runtime, 'Jogador') || 0);
     if (!(jog >= 1 && jog <= 45)) return false;
     if (e.code === 'Tab' || e.code === 'KeyF') { e.preventDefault?.(); cycleForm(runtime, jog); return true; }
-    if (e.code === 'Digit1') { e.preventDefault?.(); selectForm(runtime, jog, 0); return true; }
+    if (e.code === 'Digit0' || e.code === 'Digit1') { e.preventDefault?.(); selectForm(runtime, jog, 0); return true; }
     if (e.code === 'Digit2') { e.preventDefault?.(); selectForm(runtime, jog, 1); return true; }
     if (e.code === 'Digit3') { e.preventDefault?.(); selectForm(runtime, jog, 2); return true; }
     if (e.code === 'Digit4') { e.preventDefault?.(); selectForm(runtime, jog, 3); return true; }
@@ -188,6 +201,7 @@
     ANIM_BY_FIGHTER_ID,
     cycleForm: fid => cycleForm(window.cr_getC2Runtime?.(), fid),
     selectForm: (fid, idx) => selectForm(window.cr_getC2Runtime?.(), fid, idx),
+    syncPreview: fid => syncPreview(window.cr_getC2Runtime?.(), fid),
     handleKey: code => onKey({ code, preventDefault() {} }),
   };
 })();

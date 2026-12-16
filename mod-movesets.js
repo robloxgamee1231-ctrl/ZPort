@@ -64,7 +64,15 @@
     if (typeof fetch !== 'function') return Promise.resolve(null);
     manifestPromise = fetch(cacheBust('mod-moves.json'))
       .then(r => (r.ok ? r.json() : null))
-      .then(json => { if (json && json.fighters) moveManifest = json; return json; })
+      .then(json => {
+        if (json && json.fighters) {
+          moveManifest = json;
+          if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof Event === 'function') {
+            try { window.dispatchEvent(new Event('zl-moves-ready')); } catch (_) {}
+          }
+        }
+        return json;
+      })
       .catch(() => null);
     return manifestPromise;
   }
@@ -302,12 +310,18 @@
     activeChain = null;
   }
 
+  const HURT_OR_LOCK_RE = /^(Dano|Hit|Knock|Defeat|Intro|Win|Victory|Derrotado)/i;
+
   // Play the full multi-stage Construct 2 animation chain (_Start -> _Pt1 -> _Pt2 -> _Final).
-  function startAnimChain(runtime, p1, chain, profile) {
+  function startAnimChain(runtime, p1, chain, profile, slot = 'E', category = 'special') {
     cancelActiveChain();
     const parts = Array.isArray(chain?.parts) && chain.parts.length ? chain.parts : [];
     if (!p1 || !parts.length) return false;
-    const state = { timer: 0, parts, index: 0, profileId: profile.id, typeName: p1.type?.name || '', currentAnim: '', holdUntil: 0 };
+    const state = {
+      timer: 0, parts, index: 0, profileId: profile.id,
+      typeName: p1.type?.name || '', currentAnim: '', holdUntil: 0,
+      slot, category,
+    };
     activeChain = state;
 
     const runStep = () => {
@@ -318,6 +332,11 @@
       if (!curProf || curProf.id !== state.profileId) { cancelActiveChain(); return; }
       const inst = findPlayerInst(rt, curProf);
       if (!inst) { cancelActiveChain(); return; }
+      // Never let a queued chain step yank the fighter out of hitstun/KO/intro/win!
+      if (state.index > 0 && HURT_OR_LOCK_RE.test(String(inst.cur_animation?.name || ''))) {
+        cancelActiveChain();
+        return;
+      }
       const [animName, frames, speed] = state.parts[state.index];
       const durMs = Math.max(180, Math.min(900, Math.round((Number(frames || 6) / Math.max(1, Number(speed || 12))) * 1000)));
       state.currentAnim = animName;
@@ -411,17 +430,17 @@
     const ms = buildMovesetFromProfile(profile);
     const p1 = findPlayerInst(runtime, profile);
     const curAnim = String(p1?.cur_animation?.name || '');
-    if (/^(Dano|Hit|Knock|Defeat|Intro|Win|Victory|Derrotado)/i.test(curAnim)) return false;
+    if (HURT_OR_LOCK_RE.test(curAnim)) return false;
     const arch = ms.passive;
 
     if (key === 'E') {
-      if (p1 && ms.realChains.sig1) startAnimChain(runtime, p1, ms.realChains.sig1, profile);
+      if (p1 && ms.realChains.sig1) startAnimChain(runtime, p1, ms.realChains.sig1, profile, 'E', 'special');
       nudgePlayerForward(runtime, profile, arch.id === 'slash' ? 62 : 44);
       window.ZLFanSkins?.triggerSignatureFx?.('E', 460);
       applyGlobalScale(runtime, 'Kamehameha_Dano', ms.beamDmg * 1.15);
       applyGlobalScale(runtime, 'Kamehameha_Empurrar', ms.beamPush * 1.12);
     } else if (key === 'R') {
-      if (p1 && ms.realChains.sig2) startAnimChain(runtime, p1, ms.realChains.sig2, profile);
+      if (p1 && ms.realChains.sig2) startAnimChain(runtime, p1, ms.realChains.sig2, profile, 'R', 'special');
       window.ZLFanSkins?.triggerSignatureFx?.('R', 540);
       if (arch.id === 'timeskip') {
         nudgePlayerForward(runtime, profile, 88);
@@ -441,7 +460,7 @@
       }
       applyGlobalScale(runtime, 'EsferaDeKiGigante_Dano', ms.sphereDmg * 1.18);
     } else if (key === 'T') {
-      if (p1 && ms.realChains.ult) startAnimChain(runtime, p1, ms.realChains.ult, profile);
+      if (p1 && ms.realChains.ult) startAnimChain(runtime, p1, ms.realChains.ult, profile, 'T', 'ultimate');
       window.ZLFanSkins?.triggerSignatureFx?.('T', 780);
       applyGlobalScale(runtime, 'Kamehameha_Dano', ms.beamDmg * ms.ultimateMult);
       applyGlobalScale(runtime, 'EsferaDeKiGigante_Dano', ms.sphereDmg * ms.ultimateMult);
@@ -493,7 +512,9 @@
     const animName = anim?.name || '';
     const category = classifyMove(animName);
     const hits = getGlobalNum(runtime, 'ContadorDeHits');
-    const inUlt = category === 'ultimate' || getGlobalNum(runtime, 'UltimateDoJogador') > 0 || getGlobalNum(runtime, 'INICIAR_DRAMATIC_FINISH') > 0;
+    const inUlt = category === 'ultimate' || activeChain?.category === 'ultimate' || getGlobalNum(runtime, 'UltimateDoJogador') > 0 || getGlobalNum(runtime, 'INICIAR_DRAMATIC_FINISH') > 0;
+    const inSigE = activeChain?.slot === 'E';
+    const inSigR = activeChain?.slot === 'R';
     const inClash = getGlobalNum(runtime, 'DISPUTA_DE_SOCOS') > 0;
     const combo = Math.min(ms.comboCap, Math.max(0, hits * 0.02));
     lastAnimName = animName;
@@ -525,9 +546,11 @@
     }
 
     const ultBoost = inUlt ? ms.ultimateMult : 1;
-    applyGlobalScale(runtime, 'Kamehameha_Dano', ms.beamDmg * ultBoost * (1 + combo));
-    applyGlobalScale(runtime, 'Kamehameha_Empurrar', ms.beamPush);
-    applyGlobalScale(runtime, 'EsferaDeKiGigante_Dano', ms.sphereDmg * ultBoost * (1 + combo));
+    const eBoost = inSigE ? 1.15 : 1;
+    const rBoost = inSigR ? 1.18 : 1;
+    applyGlobalScale(runtime, 'Kamehameha_Dano', ms.beamDmg * ultBoost * eBoost * (1 + combo));
+    applyGlobalScale(runtime, 'Kamehameha_Empurrar', ms.beamPush * (inSigE ? 1.12 : 1));
+    applyGlobalScale(runtime, 'EsferaDeKiGigante_Dano', ms.sphereDmg * ultBoost * rBoost * (1 + combo));
 
     if (anim && typeof anim.speed === 'number' && Number.isFinite(anim.speed) && anim.speed > 0) {
       if (!savedAnims.has(anim)) savedAnims.set(anim, anim.speed);
@@ -563,6 +586,15 @@
     setInterval(() => { try { tick(); } catch (_) {} }, 90);
   }
 
+  function getCooldowns() {
+    const now = Date.now();
+    return {
+      E: Math.max(0, cooldowns.E - now),
+      R: Math.max(0, cooldowns.R - now),
+      T: Math.max(0, cooldowns.T - now),
+    };
+  }
+
   window.ZLModMovesets = {
     classifyMove,
     detectArchetype,
@@ -573,6 +605,8 @@
     loadFxCatalog,
     triggerSignature,
     isHitstopActive,
+    getCooldowns,
+    activeChainCategory: () => activeChain?.category || '',
     handleKey: code => onKeyDown({ code, preventDefault() {} }),
     getMoveList,
     tick,

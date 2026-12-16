@@ -231,9 +231,20 @@ select:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visi
   color:#e8f3ff;
 }
 .ms-list{display:flex;flex-direction:column;gap:4px;border-top:1px solid rgba(126,178,236,.16);padding-top:6px}
-.ms-row{display:flex;align-items:center;gap:6px;font-size:11px;color:#e0ecfa}
+.ms-row{display:flex;align-items:center;gap:6px;font-size:11px;color:#e0ecfa;transition:opacity .15s}
+.ms-row.is-cd{opacity:.48}
 .ms-row kbd{min-width:20px;height:20px;padding:0 5px;font-size:10px;border-bottom-width:2px}
 .ms-bonus{margin-left:auto;font-size:10px;font-weight:750;color:var(--mod-accent);white-space:nowrap}
+.ms-row.is-cd .ms-bonus{color:#9ab6d4}
+.mod-select-row{display:flex;gap:6px;align-items:stretch}
+.mod-select-row select{flex:1;min-width:0}
+button.rand-btn{
+  flex:none;border:1px solid color-mix(in srgb,var(--mod-accent) 42%,rgba(142,190,238,.28));
+  background:linear-gradient(180deg,rgba(28,48,80,.92),rgba(14,26,48,.92));
+  color:#eef6ff;border-radius:7px;padding:0 9px;font-size:11px;font-weight:800;
+  cursor:pointer;white-space:nowrap;transition:transform .12s,border-color .15s,background .15s;
+}
+button.rand-btn:hover{border-color:var(--mod-accent);background:rgba(36,64,104,.96);transform:translateY(-1px)}
 
 .tip{
   margin-top:auto;padding:10px 11px;
@@ -292,11 +303,14 @@ details.creator summary::-webkit-details-marker{display:none}
   <button type="button" class="qp-btn" data-quick="original" style="--qp-c1:#7ca1c8;--qp-c2:#47617f"><span class="qp-dot"></span>Vanilla (45)</button>
 </div>
 <label for="fan-skin" class="status">All 45 fighters — 153 modded forms (extra Goku, Vegeta, Gogeta &amp; Vegito)</label>
+<div class="mod-select-row">
 <select id="fan-skin">
 <option value="original">None (all 45 original vanilla)</option>
 <optgroup id="all-mods-group" label="45 DBZ Fighters · 153 Modded Forms"></optgroup>
 <optgroup id="custom-fighters-group" label="Your custom fighters"></optgroup>
 </select>
+<button type="button" id="random-mod" class="rand-btn" title="Pick a random modded form from all 153">Random</button>
+</div>
 <div id="mod-preview" class="mod-preview" hidden>
   <div class="mp-bar"></div>
   <div class="mp-row"><span id="mp-name" class="mp-name"></span><span id="mp-base" class="mp-base"></span></div>
@@ -367,6 +381,6 @@ details.creator summary::-webkit-details-marker{display:none}
 <div class="keyrow"><kbd class="wide">SPACE</kbd><span>Charge ki</span></div></section>
 
 <button type="button" id="fullscreen" class="primary">Fullscreen</button>
-<div class="tip"><p><strong>Made and ported by ndx · Mods made by ndx.</strong><br>All 135 forms keep Z Legends 3's hand-drawn sprites, cutscenes, movesets &amp; audio with targeted cel-shaded remapping and Overdrive balance.</p></div>
+<div class="tip"><p><strong>Made and ported by ndx · Mods made by ndx.</strong><br>All 153 forms keep Z Legends 3's hand-drawn sprites, cutscenes, movesets &amp; audio with targeted cel-shaded remapping and Overdrive balance.</p></div>
 </aside>
 </main><script src="shell.js"></script></body></html>
