@@ -62,24 +62,27 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
         self.assertIn('f1-m4', seen_ids)
         self.assertIn('f45-m4', seen_ids)
 
-    def test_hair_only_remapper_leaves_body_gi_trim_and_skin_untouched(self):
+    def test_full_4zone_remapper_transforms_hair_gi_trim_and_preserves_skin(self):
         tile = Image.new('RGBA', (40, 56), (0, 0, 0, 0))
         d = ImageDraw.Draw(tile)
         d.rectangle([8, 6, 31, 18], fill=(42, 46, 58, 255))
         d.rectangle([12, 19, 27, 34], fill=(242, 188, 146, 255))
         d.rectangle([6, 35, 33, 52], fill=(228, 114, 24, 255))
         d.rectangle([15, 35, 24, 52], fill=(28, 64, 192, 255))
-        out = fan_sprites.remap_portrait_pixels(tile, 'beast-silver', base_hair='black')
+        out = fan_sprites.remap_portrait_pixels(tile, 'beast-silver', base_hair='black', form_name='Beast Gohan')
         hair_px = out.getpixel((19, 12))[:3]
         skin_px = out.getpixel((19, 26))[:3]
         gi_px = out.getpixel((10, 44))[:3]
         trim_px = out.getpixel((19, 44))[:3]
+        # Hair -> bright platinum silver; skin -> exact original peach; gi -> royal violet; trim -> crimson!
         self.assertGreater(hair_px[0], 170)
         self.assertGreater(hair_px[1], 170)
         self.assertGreater(hair_px[2], 185)
         self.assertEqual(skin_px, (242, 188, 146), 'Skin must stay exact original!')
-        self.assertEqual(gi_px, (228, 114, 24), 'Orange gi must stay exact original!')
-        self.assertEqual(trim_px, (28, 64, 192), 'Blue trim/shirt must stay exact original!')
+        self.assertGreater(gi_px[2], gi_px[1] + 40, f'Orange gi should transform to Beast royal violet, got {gi_px}')
+        self.assertGreater(trim_px[0], trim_px[2] + 40, f'Blue undershirt/trim should transform to Beast crimson, got {trim_px}')
+        # Tall Beast crown spikes baked above original hairline (y < 6) on transparent background!
+        self.assertTrue(any(out.getpixel((x, 2))[3] > 200 for x in range(8, 32)), 'Beast spikes should extend above hairline!')
 
     def test_build_fan_sprites_stamps_135_dbz_mods_and_custom_art_and_logo(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -136,7 +139,8 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
                 self.assertNotEqual(after_p1_m1.getpixel((32, 12))[:3], (186, 192, 204))
                 self.assertGreater(after_p1_m1.getpixel((32, 12))[2], 210, 'True MUI hair should glow bright pearl-silver!')
                 self.assertEqual(after_p1_m1.getpixel((32, 26))[:3], (242, 188, 146), 'Skin tones must stay intact!')
-                self.assertEqual(after_p1_m1.getpixel((32, 46))[:3], (235, 118, 26), 'Body/gi must stay intact!')
+                self.assertNotEqual(after_p1_m1.getpixel((32, 46))[:3], (235, 118, 26), 'True MUI gi must transform to silver-god palette!')
+                self.assertGreater(after_p1_m1.getpixel((32, 46))[2], after_p1_m1.getpixel((32, 46))[0], 'True MUI gi should shift royal blue!')
             with Image.open(base_m1) as after_base_m1:
                 self.assertGreater(after_base_m1.getpixel((32, 12))[0], 150, 'Kaioken x100 hair must shift bright red!')
                 self.assertEqual(after_base_m1.getpixel((32, 26))[:3], (242, 188, 146), 'Kaioken skin must stay natural!')
@@ -183,32 +187,60 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
         d.rectangle([4, 38, 35, 55], fill=(26, 52, 148, 255))       # blue outer gi
         d.rectangle([15, 39, 24, 55], fill=(232, 112, 24, 255))     # orange inner shirt
         out = fan_sprites.remap_portrait_pixels(tile, 'ue-purple', base_hair='blue')
-        # Hair is bright magenta/violet; BOTH outer blue gi and orange inner shirt remain exact vanilla!
+        # Hair is bright magenta/violet; outer blue gi shifts deep destroyer indigo; inner shirt shifts gold trim!
         hair_px = out.getpixel((19, 10))[:3]
         gi_px = out.getpixel((8, 46))[:3]
         shirt_px = out.getpixel((20, 46))[:3]
         self.assertGreater(hair_px[2], 180)
         self.assertGreater(hair_px[0], 110)
-        self.assertEqual(gi_px, (26, 52, 148), f'Outer blue gi must stay untouched vanilla, got {gi_px}')
-        self.assertEqual(shirt_px, (232, 112, 24), f'Orange inner shirt must stay untouched vanilla, got {shirt_px}')
+        self.assertNotEqual(gi_px, (26, 52, 148), f'Outer blue gi should transform to UE indigo, got {gi_px}')
+        self.assertGreater(gi_px[2], gi_px[0], f'Outer UE gi should stay cool indigo/purple, got {gi_px}')
+        self.assertNotEqual(shirt_px, (232, 112, 24), f'Orange inner shirt should transform to UE gold trim, got {shirt_px}')
+        self.assertGreater(shirt_px[0], shirt_px[2] + 40, f'UE trim should stay golden, got {shirt_px}')
         # Eye iris glows UE purple while outer black eyeliner (14, 23) stays dark ink!
         iris_px = out.getpixel((16, 23))[:3]
         eyeliner_px = out.getpixel((14, 23))[:3]
         self.assertGreater(iris_px[2], 200, f'Eye iris should glow, got {iris_px}')
         self.assertLess(max(eyeliner_px), 60, f'Outer eyeliner must remain dark ink, got {eyeliner_px}')
 
-        # 2) GOGITO fusion hair splits cyan (left) & gold (right) WITHOUT touching torso shirt!
-        gog = fan_sprites.remap_portrait_pixels(tile, 'gogito-fusion', base_hair='blue')
+        # 2) GOGITO fusion splits cyan (left) & gold (right) hair AND transforms vest + gold trim!
+        gog = fan_sprites.remap_portrait_pixels(tile, 'gogito-fusion', base_hair='blue', form_name='SSJ5 GOGITO', fx='halo')
         hair_l = gog.getpixel((10, 10))[:3]
         hair_r = gog.getpixel((29, 10))[:3]
         torso_l = gog.getpixel((16, 48))[:3]
         torso_r = gog.getpixel((23, 48))[:3]
         self.assertGreater(hair_l[2], hair_l[0] + 40, f'Left hair should be cyan, got {hair_l}')
         self.assertGreater(hair_r[0], hair_r[2] + 40, f'Right hair should be gold, got {hair_r}')
-        self.assertEqual(torso_l, (232, 112, 24), 'Torso shirt must stay untouched vanilla!')
-        self.assertEqual(torso_r, (232, 112, 24), 'Torso shirt must stay untouched vanilla!')
+        self.assertNotEqual(torso_l, (232, 112, 24), 'Torso trim should transform to GOGITO gold!')
+        self.assertEqual(torso_l, torso_r, 'Fusion vertical hair split must NOT slice the torso shirt!')
+        self.assertGreater(torso_l[0], torso_l[2] + 40, f'GOGITO trim should be gold, got {torso_l}')
+        # SSJ5 flowing mane & halo must render on transparent background above/beside head
+        self.assertTrue(any(gog.getpixel((x, 2))[3] > 200 for x in range(6, 34)), 'SSJ5 halo/spikes should appear above hairline!')
 
-        # 3) Kaioken red keeps natural untouched skin (no red/yellow body mask)
+        # 3) Bald/alien fighters unlock: Black Frieza (obsidian armor + gold gems) & Orange Piccolo (orange skin + purple gi)!
+        frieza = Image.new('RGBA', (64, 64), (0, 0, 0, 0))
+        fd = ImageDraw.Draw(frieza)
+        fd.rectangle([20, 8, 44, 24], fill=(216, 218, 224, 255))    # white bio-armor dome
+        fd.rectangle([26, 10, 38, 16], fill=(138, 48, 178, 255))   # purple dome gem
+        fd.rectangle([18, 24, 46, 56], fill=(212, 214, 220, 255))  # white body carapace
+        bf = fan_sprites.remap_sheet_image(frieza, 'black-obsidian', base_hair='bald', frame_rects=[(0, 0, 64, 64)])
+        bf_body = bf.getpixel((32, 40))[:3]
+        bf_gem = bf.getpixel((32, 13))[:3]
+        self.assertLess(bf_body[0], 165, f'Black Frieza armor should darken to obsidian, got {bf_body}')
+        self.assertGreater(bf_gem[0], bf_gem[2] + 20, f'Black Frieza gem should shift imperial gold, got {bf_gem}')
+
+        piccolo = Image.new('RGBA', (64, 64), (0, 0, 0, 0))
+        pd = ImageDraw.Draw(piccolo)
+        pd.rectangle([20, 8, 44, 24], fill=(74, 176, 62, 255))     # green Namekian head
+        pd.rectangle([16, 24, 48, 52], fill=(122, 54, 168, 255))   # purple gi
+        pd.rectangle([20, 44, 44, 50], fill=(214, 48, 42, 255))    # red sash
+        op_im = fan_sprites.remap_sheet_image(piccolo, 'orange-namek', base_hair='horn', frame_rects=[(0, 0, 64, 64)])
+        op_skin = op_im.getpixel((32, 16))[:3]
+        op_gi = op_im.getpixel((32, 34))[:3]
+        self.assertGreater(op_skin[0], op_skin[2] + 80, f'Orange Piccolo head should turn orange, got {op_skin}')
+        self.assertGreater(op_gi[2], op_gi[1] + 30, f'Orange Piccolo gi should stay royal purple, got {op_gi}')
+
+        # 4) Kaioken red keeps natural untouched skin (no red/yellow body mask)
         kai = fan_sprites.remap_portrait_pixels(tile, 'kaioken-red', base_hair='black')
         self.assertEqual(kai.getpixel((19, 28))[:3], (238, 186, 144))
 

@@ -148,9 +148,13 @@ def _is_trim_pixel(r: int, g: int, b: int, mx: int, mn: int, base_hair: str, gi_
     return False
 
 
-def _detect_gi_bucket_portrait(sp, w: int, h: int, base_hair: str, keep_skin: bool) -> str | None:
-    """Find the fighter's dominant outfit hue bucket so outer gi and inner sash/shirt never collapse."""
+def _detect_gi_bucket_portrait(sp, w: int, h: int, base_hair: str, keep_skin: bool, mode_name: str = '') -> str | None:
+    """Find the fighter's dominant outfit hue bucket so outer gi and inner sash/shirt never collapse.
+    Returns None when neutral/white/obsidian armor makes up the majority of the body (e.g. Frieza),
+    so chromatic dome gems & sashes automatically route to trim_ramp!"""
     counts: dict[str, int] = {'warm': 0, 'cool': 0, 'magenta': 0, 'green': 0}
+    total_cloth = 0
+    skip_green = (mode_name == 'orange-namek' and base_hair in ('bald', 'horn'))
     for y in range(h):
         y_frac = y / max(1, h)
         for x in range(w):
@@ -162,18 +166,21 @@ def _detect_gi_bucket_portrait(sp, w: int, h: int, base_hair: str, keep_skin: bo
             lum = (r * 77 + g * 150 + b * 29) >> 8
             if _is_ink_outline(r, g, b, lum, mx, mn):
                 continue
-            if lum >= 232 and (mx - mn) <= 30:
+            if lum >= 244 and (mx - mn) <= 16:
                 continue
             if keep_skin and _is_skin_rgb(r, g, b):
                 continue
             if _is_hair_pixel(r, g, b, lum, mx, mn, base_hair, y_frac, is_portrait=True):
                 continue
             hb = _hue_bucket(r, g, b, mx, mn)
+            if skip_green and hb == 'green':
+                continue
+            total_cloth += 1
             if hb in counts:
                 counts[hb] += 1
     best_key, best_val = max(counts.items(), key=lambda kv: kv[1])
     total_chrom = sum(counts.values())
-    if best_val >= 8 and total_chrom >= 16:
+    if best_val >= 8 and total_chrom >= max(16, int(total_cloth * 0.42)):
         return best_key
     return None
 
@@ -193,8 +200,202 @@ def _hair_luminance_boost(lum_byte: int, base_hair: str) -> int:
     return min(255, int(lum_byte * 1.12 + 12))
 
 
-def remap_portrait_pixels(tile: Image.Image, mode_name: str, base_hair: str = 'black') -> Image.Image:
-    """5-zone material remapper (HAIR / GI / TRIM / SKIN or TINT / EYE-GLOW / SEL-OUT INK)."""
+def _classify_form_kind(form_name: str, fx: str = '') -> tuple[str, bool]:
+    """Derive baked pixel-art silhouette upgrade from form metadata."""
+    nm = (form_name or '').lower()
+    has_halo = (fx == 'halo')
+    if 'ssj5' in nm:
+        return 'ssj5', has_halo
+    if 'ssj3' in nm or 'ssr3' in nm:
+        return 'ssj3', has_halo
+    if 'beast' in nm or 'omni' in nm:
+        return 'beast', has_halo
+    return '', has_halo
+
+
+def _draw_pixel_poly_outline(px_get, px_set, w: int, h: int, pts: list[tuple[float, float]], fill_fn, ink_rgb=(16, 12, 22), x_min: int = 0, y_min: int = 0, x_max: int | None = None, y_max: int | None = None):
+    """Fill a convex/simple polygon ONLY onto transparent pixels (alpha < 16) inside [x_min..x_max, y_min..y_max],
+    then stroke a crisp 1px dark sel-out outline around newly added silhouette pixels."""
+    if x_max is None:
+        x_max = w
+    if y_max is None:
+        y_max = h
+    ys = [p[1] for p in pts]
+    xs = [p[0] for p in pts]
+    py0 = max(y_min, int(math.floor(min(ys))))
+    py1 = min(y_max - 1, int(math.ceil(max(ys))))
+    px0 = max(x_min, int(math.floor(min(xs))))
+    px1 = min(x_max - 1, int(math.ceil(max(xs))))
+    n = len(pts)
+    added: list[tuple[int, int]] = []
+    if py1 < py0 or px1 < px0 or n < 3:
+        return added
+    y_span = max(1.0, max(ys) - min(ys))
+    for y in range(py0, py1 + 1):
+        inter: list[float] = []
+        yc = y + 0.5
+        for i in range(n):
+            ax, ay = pts[i]
+            bx, by = pts[(i + 1) % n]
+            if (ay <= yc < by) or (by <= yc < ay):
+                t = (yc - ay) / (by - ay)
+                inter.append(ax + t * (bx - ax))
+        if len(inter) < 2:
+            continue
+        inter.sort()
+        t_y = max(0.0, min(1.0, (yc - min(ys)) / y_span))
+        for k in range(0, len(inter) - 1, 2):
+            sx = max(px0, int(math.floor(inter[k])))
+            ex = min(px1, int(math.ceil(inter[k + 1])))
+            for x in range(sx, ex + 1):
+                if px_get(x, y)[3] < 16:
+                    rgb = fill_fn(x, y, t_y)
+                    px_set(x, y, (rgb[0], rgb[1], rgb[2], 255))
+                    added.append((x, y))
+    added_set = set(added)
+    for x, y in added:
+        edge = False
+        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            nx, ny = x + dx, y + dy
+            if nx < x_min or nx >= x_max or ny < y_min or ny >= y_max:
+                edge = True
+                break
+            if (nx, ny) not in added_set and px_get(nx, ny)[3] < 16:
+                edge = True
+                break
+        if edge:
+            px_set(x, y, (ink_rgb[0], ink_rgb[1], ink_rgb[2], 255))
+    return added
+
+
+def _paint_form_silhouette_pil(
+    img: Image.Image,
+    hair_stops,
+    split_r_hair,
+    outline_rgb,
+    form_name: str,
+    fx: str = '',
+    bbox: tuple[int, int, int, int] | None = None,
+    head_cx: float | None = None,
+    head_top: int | None = None,
+    is_portrait: bool = False,
+) -> Image.Image:
+    """Paint crisp DBZ form silhouette extensions (SSJ5 flowing mane, SSJ3 long hair cascade,
+    Beast/Omni crown spikes, floating divine Halo) ONLY onto transparent background pixels."""
+    kind, has_halo = _classify_form_kind(form_name, fx)
+    if not kind and not has_halo:
+        return img
+    w, h = img.size
+    if bbox is None:
+        return img
+    bx0, by0, bx1, by1 = bbox
+    bw = bx1 - bx0 + 1
+    bh = by1 - by0 + 1
+    if bw < 10 or bh < 12:
+        return img
+    cx = float(head_cx) if head_cx is not None else (bx0 + bx1) * 0.5
+    top_y = int(head_top) if head_top is not None else by0
+    ink = tuple(outline_rgb) if outline_rgb else (18, 12, 24)
+    # Clamp strictly inside tile bounds (or sprite frame bounds if passed via caller)
+    x_min, y_min, x_max, y_max = 0, 0, w, h
+    px = img.load()
+    orig_alpha = img.split()[3].load()
+
+    def _px_get_orig(x, y):
+        return (0, 0, 0, orig_alpha[x, y])
+
+    def _px_set(x, y, val):
+        px[x, y] = val
+
+    def _hair_col(x, y, t_y):
+        lum = int(max(0, min(255, round(235 - t_y * 125))))
+        stops = split_r_hair if (split_r_hair and x >= cx) else hair_stops
+        return _sample_ramp(stops, lum)
+
+    # Spikes scale naturally with head/body height
+    sc = max(0.55, min(1.55, bh / 50.0))
+    if kind == 'ssj5':
+        # Wild SSJ5 flowing back-mane + dramatic angled apex spikes behind head & shoulders
+        left_mane = [
+            (cx - 2 * sc, top_y + 3 * sc),
+            (cx - 11 * sc, top_y - 3 * sc),
+            (cx - 16 * sc, top_y + 8 * sc),
+            (cx - 12 * sc, top_y + 12 * sc),
+            (cx - 17 * sc, top_y + 22 * sc),
+            (cx - 11 * sc, top_y + 28 * sc),
+            (cx - 14 * sc, top_y + 35 * sc),
+            (cx - 5 * sc, top_y + 30 * sc),
+            (cx - 2 * sc, top_y + 16 * sc),
+        ]
+        right_mane = [(2 * cx - x, y) for x, y in reversed(left_mane)]
+        _draw_pixel_poly_outline(_px_get_orig, _px_set, w, h, left_mane, _hair_col, ink, x_min, y_min, x_max, y_max)
+        _draw_pixel_poly_outline(_px_get_orig, _px_set, w, h, right_mane, _hair_col, ink, x_min, y_min, x_max, y_max)
+        crown_l = [
+            (cx - 2 * sc, top_y + 5 * sc),
+            (cx - 9 * sc, top_y - 6 * sc),
+            (cx - 1 * sc, top_y + 1 * sc),
+        ]
+        crown_r = [
+            (cx + 2 * sc, top_y + 5 * sc),
+            (cx + 9 * sc, top_y - 6 * sc),
+            (cx + 1 * sc, top_y + 1 * sc),
+        ]
+        _draw_pixel_poly_outline(_px_get_orig, _px_set, w, h, crown_l, _hair_col, ink, x_min, y_min, x_max, y_max)
+        _draw_pixel_poly_outline(_px_get_orig, _px_set, w, h, crown_r, _hair_col, ink, x_min, y_min, x_max, y_max)
+    elif kind == 'ssj3':
+        # Iconic long sweeping SSJ3 back hair cascade reaching past the waist
+        mane = [
+            (cx - 8 * sc, top_y + 4 * sc),
+            (cx + 8 * sc, top_y + 4 * sc),
+            (cx + 14 * sc, top_y + 18 * sc),
+            (cx + 11 * sc, top_y + 24 * sc),
+            (cx + 15 * sc, top_y + 38 * sc),
+            (cx + 8 * sc, top_y + 36 * sc),
+            (cx + 5 * sc, top_y + 43 * sc),
+            (cx, top_y + 38 * sc),
+            (cx - 5 * sc, top_y + 43 * sc),
+            (cx - 8 * sc, top_y + 36 * sc),
+            (cx - 15 * sc, top_y + 38 * sc),
+            (cx - 11 * sc, top_y + 24 * sc),
+            (cx - 14 * sc, top_y + 18 * sc),
+        ]
+        _draw_pixel_poly_outline(_px_get_orig, _px_set, w, h, mane, _hair_col, ink, x_min, y_min, x_max, y_max)
+    elif kind == 'beast':
+        # Dramatic tall upward Beast / Omni crown spikes
+        for dx, tip_dx, tip_h in ((-7, -12, 8), (-2, -4, 11), (3, 5, 11), (8, 13, 8)):
+            spike = [
+                (cx + (dx - 3) * sc, top_y + 4 * sc),
+                (cx + tip_dx * sc, max(y_min, top_y - tip_h * sc)),
+                (cx + (dx + 3) * sc, top_y + 4 * sc),
+            ]
+            _draw_pixel_poly_outline(_px_get_orig, _px_set, w, h, spike, _hair_col, ink, x_min, y_min, x_max, y_max)
+
+    if has_halo:
+        halo_y = max(y_min + 2, top_y - (5 if is_portrait else 4))
+        rx = max(5, min(11, int(round(7.5 * sc))))
+        ry = max(2, min(4, int(round(2.4 * sc))))
+        halo_gold = (255, 224, 92, 255)
+        halo_core = (255, 252, 210, 255)
+        for deg in range(0, 360, 8):
+            rad = math.radians(deg)
+            hx = int(round(cx + math.cos(rad) * rx))
+            hy = int(round(halo_y + math.sin(rad) * ry))
+            if x_min <= hx < x_max and y_min <= hy < y_max and orig_alpha[hx, hy] < 16:
+                px[hx, hy] = halo_core if (deg % 48 == 0 or math.sin(rad) < 0) else halo_gold
+    return img
+
+
+def remap_portrait_pixels(
+    tile: Image.Image,
+    mode_name: str,
+    base_hair: str = 'black',
+    form_name: str = '',
+    fx: str = '',
+) -> Image.Image:
+    """Full 4-zone source modder (HAIR / GI-OUTFIT / TRIM-ARMOR / SKIN / EYE-GLOW / SEL-OUT INK)
+    plus baked pixel-art form silhouettes (SSJ5 mane, SSJ3 long hair, Beast/Omni spikes, Halo).
+    Unlocks all bald/alien fighters (Frieza, Cooler, Piccolo, Cell, Jiren, Beerus, Buu, Hit, etc.)
+    while preserving natural peach human skin, crisp white sclera, and razor-sharp dark ink."""
     pal = PALETTE_MODES[mode_name]
     gi_stops = pal.get('gi') or [pal['dark'], pal['mid'], pal['lit']]
     hair_stops = pal.get('hair') or [pal['dark'], pal['lit'], pal.get('rim', pal['lit'])]
@@ -203,7 +404,7 @@ def remap_portrait_pixels(tile: Image.Image, mode_name: str, base_hair: str = 'b
     eye_glow = tuple(pal.get('eye_glow') or pal['rim'])
     outline = tuple(pal['outline'])
     keep_skin = bool(pal.get('keep_skin', True))
-    skin_tint = pal.get('skin_tint')
+    is_orange_namek = (mode_name == 'orange-namek')
     split_r = pal.get('split_right')
     split_r_hair = (split_r.get('hair') if isinstance(split_r, dict) else None) or (
         [pal['dark'], split_r['mid'], split_r['lit']] if split_r else None
@@ -215,8 +416,12 @@ def remap_portrait_pixels(tile: Image.Image, mode_name: str, base_hair: str = 'b
     sp = src.load()
     op = out.load()
 
-    gi_bucket = _detect_gi_bucket_portrait(sp, w, h, base_hair, keep_skin)
+    gi_bucket = _detect_gi_bucket_portrait(sp, w, h, base_hair, keep_skin, mode_name=mode_name)
 
+    # Track tight opaque bounds & hair crown for baked form silhouette extensions
+    bx0, by0, bx1, by1 = w, h, -1, -1
+    hair_xs: list[int] = []
+    hair_top = h
     # First pass: locate sclera pixels so dark pupils adjacent to eye-whites glow cleanly.
     sclera_mask = [[False] * w for _ in range(h)]
     skin_mask = [[False] * w for _ in range(h)]
@@ -225,6 +430,10 @@ def remap_portrait_pixels(tile: Image.Image, mode_name: str, base_hair: str = 'b
             r, g, b, a = sp[x, y]
             if a < 16:
                 continue
+            if x < bx0: bx0 = x
+            if x > bx1: bx1 = x
+            if y < by0: by0 = y
+            if y > by1: by1 = y
             mx = max(r, g, b)
             mn = min(r, g, b)
             lum = (r * 77 + g * 150 + b * 29) >> 8
@@ -275,8 +484,9 @@ def remap_portrait_pixels(tile: Image.Image, mode_name: str, base_hair: str = 'b
             mn = min(r, g, b)
             lum_byte = (r * 77 + g * 150 + b * 29) >> 8
 
-            # 1) Preserve bright sclera / teeth / specular flashes
-            if lum_byte >= 232 and (mx - mn) <= 30:
+            # 1) Preserve bright sclera / teeth / specular flashes (tighter outside face so white armor transforms!)
+            in_face = (0.28 <= y_frac <= 0.62 and 0.18 <= x / max(1, w) <= 0.82)
+            if (in_face and lum_byte >= 232 and (mx - mn) <= 30) or (lum_byte >= 244 and (mx - mn) <= 16):
                 op[x, y] = (r, g, b, a)
                 continue
             # 2) Glowing anime iris accent (inside sclera aperture only; supports heterochromia split_right!)
@@ -284,7 +494,7 @@ def remap_portrait_pixels(tile: Image.Image, mode_name: str, base_hair: str = 'b
                 eg = tuple(split_r['eye_glow']) if (split_r and split_r.get('eye_glow') and x >= split_cx) else eye_glow
                 op[x, y] = (*_lerp_rgb(eg, (255, 255, 255), 0.16), a)
                 continue
-            # 3) Keep natural dark ink outlines, skin, gi, armor, sash, and boots 100% original!
+            # 3) Keep crisp dark ink outlines & natural human peach skin untouched!
             if _is_ink_outline(r, g, b, lum_byte, mx, mn):
                 op[x, y] = (r, g, b, a)
                 continue
@@ -293,6 +503,9 @@ def remap_portrait_pixels(tile: Image.Image, mode_name: str, base_hair: str = 'b
                 continue
 
             if _is_hair_pixel(r, g, b, lum_byte, mx, mn, base_hair, y_frac, is_portrait=True):
+                hair_xs.append(x)
+                if y < hair_top:
+                    hair_top = y
                 h_lum = _hair_luminance_boost(lum_byte, base_hair)
                 rgb = _sample_ramp(hair_stops, h_lum)
                 if split_r_hair:
@@ -309,7 +522,33 @@ def remap_portrait_pixels(tile: Image.Image, mode_name: str, base_hair: str = 'b
                     rgb = _lerp_rgb(rgb, (255, 255, 255), 0.22)
                 op[x, y] = (max(0, min(255, rgb[0])), max(0, min(255, rgb[1])), max(0, min(255, rgb[2])), a)
             else:
-                op[x, y] = (r, g, b, a)
+                # 4) Full 4-zone outfit / gi / armor / carapace / trim remapping!
+                hb = _hue_bucket(r, g, b, mx, mn)
+                if is_orange_namek and base_hair in ('bald', 'horn') and hb == 'green':
+                    # Canon Orange Piccolo: green Namekian body -> blazing orange carapace!
+                    g_lum = min(255, int(lum_byte * 1.18 + 16))
+                    rgb = _sample_ramp(hair_stops, g_lum)
+                elif gi_bucket is not None and hb != 'neutral' and hb != gi_bucket:
+                    # Secondary outfit hue (sash, shoulder pads, undershirt, bio-gems, collar, belt)
+                    t_lum = min(255, int(lum_byte * 1.14 + 14))
+                    rgb = _sample_ramp(trim_stops, t_lum)
+                elif gi_bucket is None and hb in ('warm', 'magenta', 'green', 'cool') and ((mx - mn) / max(1, mx)) >= 0.34:
+                    # Bald/neutral armor fighters (e.g. Frieza's purple bio-gems, Jiren's crimson gloves)
+                    t_lum = min(255, int(lum_byte * 1.14 + 14))
+                    rgb = _sample_ramp(trim_stops, t_lum)
+                else:
+                    # Primary outfit / gi / vest / armor / carapace
+                    g_lum = min(255, int(lum_byte * 1.18 + 8))
+                    rgb = _sample_ramp(gi_stops, g_lum)
+                op[x, y] = (max(0, min(255, rgb[0])), max(0, min(255, rgb[1])), max(0, min(255, rgb[2])), a)
+
+    if bx1 >= bx0 and by1 >= by0 and (form_name or fx):
+        hcx = (sum(hair_xs) / len(hair_xs)) if hair_xs else (bx0 + bx1) * 0.5
+        htop = hair_top if hair_xs else by0
+        _paint_form_silhouette_pil(
+            out, hair_stops, split_r_hair, outline, form_name, fx,
+            bbox=(bx0, by0, bx1, by1), head_cx=hcx, head_top=htop, is_portrait=True,
+        )
     return out
 
 
@@ -514,7 +753,13 @@ def _crop_exact_tile(root: Path, atlas_cache: dict[str, Image.Image], rects: dic
 
 
 def build_form_portrait_from_tile(base: Image.Image, form: dict, base_hair: str = 'black') -> Image.Image:
-    remapped = remap_portrait_pixels(base, form['paletteMode'], base_hair=base_hair)
+    remapped = remap_portrait_pixels(
+        base,
+        form['paletteMode'],
+        base_hair=base_hair,
+        form_name=form.get('name', ''),
+        fx=form.get('fx', ''),
+    )
     seed = int(form.get('fighterId', 1)) * 7 + int(form.get('formIdx', 1)) * 13
     return _apply_rim_and_aura(
         remapped, form['paletteMode'], form['aura1'], form['aura2'], form['fx'], form['formIdx'], seed=seed
@@ -585,25 +830,32 @@ def remap_sheet_image(
     mode_name: str,
     base_hair: str = 'black',
     frame_rects: list[tuple[int, int, int, int]] | None = None,
+    form_name: str = '',
+    fx: str = '',
 ) -> Image.Image:
-    """Head-anchored hair + eye-iris modder for Construct 2 fighter spritesheets.
-    Preserves 100% of original BODY pixels (skin, gi, vest, armor, sash, pants, boots, gloves,
-    and original dark ink outlines — ZERO body recoloring, ZERO rim glow wash!).
-    For every frame rect, locates the tight pose bbox + uppermost face (skin) cluster so matching
-    blue gis (Vegito Blue) or dark boots/belts (Goku GT) are NEVER mistaken for hair."""
+    """Full 4-zone source modder (HAIR / GI-OUTFIT / TRIM-ARMOR / SKIN / EYE-GLOW / SEL-OUT INK)
+    plus baked pixel-art form silhouettes (SSJ5 mane, SSJ3 long hair, Beast/Omni spikes, Halo)
+    for Construct 2 fighter spritesheets.
+    Unlocks ALL 45 fighters including the 15 bald/alien fighters (Frieza, Cooler, Piccolo, Cell,
+    Jiren, Beerus, Buu, Hit, Janemba, Moro, Tien, Krillin, Nappa, Ginyu) while keeping warm human
+    peach skin, bright sclera, and razor-sharp dark 1px ink outlines crisp."""
     pal = PALETTE_MODES[mode_name]
     hair_stops = pal.get('hair') or [pal['dark'], pal['lit'], pal.get('rim', pal['lit'])]
+    gi_stops = pal.get('gi') or [pal['dark'], pal['mid'], pal['lit']]
+    trim_stops = pal.get('trim_ramp') or [pal['dark'], pal['trim'], pal['lit']]
+    hair_glow = tuple(pal.get('hair_glow') or pal['rim'])
     eye_glow = tuple(pal.get('eye_glow') or pal['rim'])
+    outline = tuple(pal.get('outline') or (18, 12, 24))
+    is_orange_namek = (mode_name == 'orange-namek')
+    has_hair = bool(base_hair and base_hair not in ('bald', 'horn'))
     split_r = pal.get('split_right')
     split_r_hair = (split_r.get('hair') if isinstance(split_r, dict) else None) or (
         [pal['dark'], split_r['mid'], split_r['lit']] if split_r else None
     )
     split_r_eye = tuple(split_r['eye_glow']) if (isinstance(split_r, dict) and split_r.get('eye_glow')) else eye_glow
+    form_kind, has_halo = _classify_form_kind(form_name, fx)
 
     rgba = sheet.convert('RGBA')
-    if not base_hair or base_hair in ('bald', 'horn'):
-        return rgba
-
     W_sh, H_sh = rgba.size
     use_rects = list(frame_rects) if frame_rects else [(0, 0, W_sh, H_sh)]
     try:
@@ -612,9 +864,9 @@ def remap_sheet_image(
         out = rgba.copy()
         sp = rgba.load()
         op = out.load()
-        for fx, fy, fw, fh in use_rects:
-            x0, y0 = max(0, int(fx)), max(0, int(fy))
-            x1, y1 = min(W_sh, int(fx + fw)), min(H_sh, int(fy + fh))
+        for fx_r, fy_r, fw_r, fh_r in use_rects:
+            x0, y0 = max(0, int(fx_r)), max(0, int(fy_r))
+            x1, y1 = min(W_sh, int(fx_r + fw_r)), min(H_sh, int(fy_r + fh_r))
             if x1 - x0 < 8 or y1 - y0 < 8:
                 continue
             bx0, by0, bx1, by1 = x1, y1, -1, -1
@@ -649,8 +901,9 @@ def remap_sheet_image(
             fcx = (fminx + fmaxx) * 0.5 if scnt >= 8 else (bx0 + bx1) * 0.5
             hspan = max(12, int(round((fmaxx - fminx + 1) * 2.1))) if scnt >= 8 else max(12, int(round((bx1 - bx0 + 1) * 0.6)))
             hx0, hx1 = max(bx0, int(fcx - hspan)), min(bx1, int(fcx + hspan))
+            hair_set = set()
             hxs = []
-            if split_r_hair:
+            if has_hair:
                 for yy in range(by0, min(y1, cut_y)):
                     yf = (yy - by0) / max(1, bh)
                     for xx in range(hx0, hx1 + 1):
@@ -661,42 +914,82 @@ def remap_sheet_image(
                         if (lum0 >= 232 and (mx0 - mn0) <= 30) or _is_ink_outline(rr, gg, bb, lum0, mx0, mn0) or _is_skin_rgb(rr, gg, bb):
                             continue
                         if _is_hair_pixel(rr, gg, bb, lum0, mx0, mn0, base_hair, yf, False):
+                            hair_set.add((xx, yy))
                             hxs.append(xx)
             split_mid = (sorted(hxs)[len(hxs) // 2] if len(hxs) >= 4 else fcx)
-            for yy in range(by0, min(y1, cut_y)):
-                yf = (yy - by0) / max(1, bh)
-                for xx in range(hx0, hx1 + 1):
+            for xx, yy in hair_set:
+                rr, gg, bb, aa = sp[xx, yy]
+                lum0 = (rr * 77 + gg * 150 + bb * 29) >> 8
+                h_lum = _hair_luminance_boost(lum0, base_hair)
+                rgb = _sample_ramp(hair_stops, h_lum)
+                if split_r_hair:
+                    scx = split_mid + math.sin((yy - by0) * 0.25) * 1.6 - ((yy - by0) - bh * 0.16) * 0.06
+                    dx = xx - scx
+                    if dx >= 1.1:
+                        rgb = _sample_ramp(split_r_hair, h_lum)
+                    elif dx > -1.1:
+                        rgb = _lerp_rgb(rgb, _sample_ramp(split_r_hair, h_lum), (dx + 1.1) / 2.2)
+                op[xx, yy] = (*rgb, aa)
+            # Dominant outfit bucket across body
+            counts = {'warm': 0, 'cool': 0, 'magenta': 0, 'green': 0}
+            tot_cloth = 0
+            for yy in range(by0, by1 + 1):
+                for xx in range(bx0, bx1 + 1):
+                    if (xx, yy) in hair_set: continue
                     rr, gg, bb, aa = sp[xx, yy]
                     if aa < 16: continue
                     mx0, mn0 = max(rr, gg, bb), min(rr, gg, bb)
                     lum0 = (rr * 77 + gg * 150 + bb * 29) >> 8
-                    if (lum0 >= 232 and (mx0 - mn0) <= 30) or _is_ink_outline(rr, gg, bb, lum0, mx0, mn0) or _is_skin_rgb(rr, gg, bb):
+                    if (lum0 >= 244 and (mx0 - mn0) <= 16) or _is_ink_outline(rr, gg, bb, lum0, mx0, mn0) or _is_skin_rgb(rr, gg, bb):
                         continue
-                    if not _is_hair_pixel(rr, gg, bb, lum0, mx0, mn0, base_hair, yf, False):
+                    hb = _hue_bucket(rr, gg, bb, mx0, mn0)
+                    if is_orange_namek and not has_hair and hb == 'green':
                         continue
-                    h_lum = _hair_luminance_boost(lum0, base_hair)
-                    rgb = _sample_ramp(hair_stops, h_lum)
-                    if split_r_hair:
-                        scx = split_mid + math.sin((yy - by0) * 0.25) * 1.6 - ((yy - by0) - bh * 0.16) * 0.06
-                        dx = xx - scx
-                        if dx >= 1.1:
-                            rgb = _sample_ramp(split_r_hair, h_lum)
-                        elif dx > -1.1:
-                            rgb = _lerp_rgb(rgb, _sample_ramp(split_r_hair, h_lum), (dx + 1.1) / 2.2)
+                    tot_cloth += 1
+                    if hb in counts: counts[hb] += 1
+            best_k, best_v = max(counts.items(), key=lambda kv: kv[1])
+            gi_b = best_k if (best_v >= 6 and sum(counts.values()) >= max(12, int(tot_cloth * 0.42))) else None
+            for yy in range(by0, by1 + 1):
+                for xx in range(bx0, bx1 + 1):
+                    if (xx, yy) in hair_set: continue
+                    rr, gg, bb, aa = sp[xx, yy]
+                    if aa < 16: continue
+                    mx0, mn0 = max(rr, gg, bb), min(rr, gg, bb)
+                    lum0 = (rr * 77 + gg * 150 + bb * 29) >> 8
+                    if (lum0 >= 244 and (mx0 - mn0) <= 16) or _is_ink_outline(rr, gg, bb, lum0, mx0, mn0) or _is_skin_rgb(rr, gg, bb):
+                        continue
+                    hb = _hue_bucket(rr, gg, bb, mx0, mn0)
+                    if is_orange_namek and not has_hair and hb == 'green':
+                        rgb = _sample_ramp(hair_stops, min(255, int(lum0 * 1.18 + 16)))
+                    elif (gi_b is not None and hb != 'neutral' and hb != gi_b) or (gi_b is None and hb != 'neutral' and (mx0 - mn0) / max(1, mx0) >= 0.34):
+                        rgb = _sample_ramp(trim_stops, min(255, int(lum0 * 1.14 + 14)))
+                    else:
+                        rgb = _sample_ramp(gi_stops, min(255, int(lum0 * 1.18 + 8)))
                     op[xx, yy] = (*rgb, aa)
+            if form_kind or has_halo:
+                crop = out.crop((x0, y0, x1, y1))
+                _paint_form_silhouette_pil(
+                    crop, hair_stops, split_r_hair, outline, form_name, fx,
+                    bbox=(bx0 - x0, by0 - y0, bx1 - x0, by1 - y0),
+                    head_cx=(split_mid - x0), head_top=(by0 - y0), is_portrait=False,
+                )
+                out.paste(crop, (x0, y0))
         return out
 
     arr = np.array(rgba, dtype=np.uint8, copy=True)
     out = arr.copy()
     hair_lut = _build_ramp_lut_np(np, hair_stops)
+    gi_lut = _build_ramp_lut_np(np, gi_stops)
+    trim_lut = _build_ramp_lut_np(np, trim_stops)
     right_lut = _build_ramp_lut_np(np, split_r_hair) if split_r_hair is not None else None
     done_mask = np.zeros((H_sh, W_sh), dtype=bool)
+    hair_done_mask = np.zeros((H_sh, W_sh), dtype=bool)
 
-    for fx, fy, fw, fh in use_rects:
-        if fw < 8 or fh < 8:
+    for fx_r, fy_r, fw_r, fh_r in use_rects:
+        if fw_r < 8 or fh_r < 8:
             continue
-        x0, y0 = max(0, int(fx)), max(0, int(fy))
-        x1, y1 = min(W_sh, int(fx + fw)), min(H_sh, int(fy + fh))
+        x0, y0 = max(0, int(fx_r)), max(0, int(fy_r))
+        x1, y1 = min(W_sh, int(fx_r + fw_r)), min(H_sh, int(fy_r + fh_r))
         if x1 - x0 < 8 or y1 - y0 < 8:
             continue
         sub_a = arr[y0:y1, x0:x1, 3]
@@ -763,123 +1056,205 @@ def remap_sheet_image(
         hx0 = max(bx0, int(fcx - hspan))
         hx1 = min(bx1, int(fcx + hspan))
         cy_end = min(y1, max(by0 + 1, cut_y))
+        head_top_y = by0
+        head_center_x = fcx
 
-        head = arr[by0:cy_end, hx0:hx1 + 1]
-        r = head[..., 0].astype(np.int16)
-        g = head[..., 1].astype(np.int16)
-        b = head[..., 2].astype(np.int16)
-        a = head[..., 3]
-        vis = (a >= 16) & (~done_mask[by0:cy_end, hx0:hx1 + 1])
-        mx = np.maximum(np.maximum(r, g), b)
-        mn = np.minimum(np.minimum(r, g), b)
-        lum = ((r * 77 + g * 150 + b * 29) >> 8).astype(np.uint8)
-        sat = np.where(mx > 0, (mx - mn) / np.maximum(1, mx), 0.0)
-        is_eye_white = vis & (lum >= 232) & ((mx - mn) <= 30)
-        is_ol = vis & (~is_eye_white) & ((lum <= 24) | ((mx <= 34) & ((mx - mn) <= 12)))
-        if base_hair == 'black':
-            # On black-haired fighters (e.g. Kid Goku GT / Goku Base / Vegeta Base), interior hair
-            # cells can sit anywhere in lum 0..104 (even pure black core!). Keep 1px outer silhouette
-            # border crisp black ink, and unlock interior hair mass cleanly!
-            a_pad = np.pad(a >= 16, 1, mode='constant', constant_values=False)
-            is_edge = ~(a_pad[:-2, 1:-1] & a_pad[2:, 1:-1] & a_pad[1:-1, :-2] & a_pad[1:-1, 2:])
-            is_hair_interior = vis & (~is_eye_white) & (~is_edge) & (lum <= 104) & (sat <= 0.45) & (r <= g + 16)
-            is_ol_eff = is_ol & (~is_hair_interior)
-        else:
-            is_ol_eff = is_ol
-        is_skin = (
-            vis & (~is_ol_eff) & (~is_eye_white)
-            & (b >= 58) & (g >= 68) & (r > g) & (g > b)
-            & (mx >= 100) & ((mx - mn) >= 20)
-            & ((r - b) >= 24) & ((r - b) <= 128)
-            & ((r - g) >= 8) & ((r - g) <= 92)
-            & ((g - b) <= 78)
-        )
-        cand = vis & (~is_ol_eff) & (~is_eye_white) & (~is_skin)
-        if base_hair == 'gold':
-            is_hair = cand & (r >= 130) & (g >= 100) & (b <= g * 0.80) & ((r - b) >= 38) & (sat >= 0.30)
-        elif base_hair == 'blue':
-            is_hair = cand & (b >= 105) & (b >= r + 18) & (g >= r + 6) & (sat >= 0.26)
-        elif base_hair == 'pink':
-            is_hair = cand & (r >= 118) & (b >= 84) & (g <= np.minimum(r, b) * 0.88) & (sat >= 0.24)
-        elif base_hair == 'green':
-            is_hair = cand & (g >= 104) & (g >= r + 10) & (g >= b + 12) & (sat >= 0.26)
-        elif base_hair == 'purple':
-            is_hair = cand & (r >= 68) & (b >= 95) & (g <= np.minimum(r, b) * 0.84) & (sat >= 0.26)
-        elif base_hair == 'red':
-            is_hair = cand & (r >= 118) & ((r - g) >= 35) & ((r - b) >= 32) & (sat >= 0.30)
-        elif base_hair in ('silver', 'white'):
-            is_hair = cand & (sat <= 0.26) & (lum >= 108) & (lum < 232)
-        elif base_hair == 'black':
-            # Interior hair pixels (including deep black core) map cleanly to hair_lut while 1px edge stays dark ink
-            is_hair = cand & (~is_edge) & (lum <= 104) & (sat <= 0.45) & (r <= g + 16)
-        else:
-            is_hair = np.zeros_like(vis)
-
-        if np.any(is_hair):
+        # Step A: Head hair (for haired fighters — preserves 1px outer black ink & skin!)
+        if has_hair:
+            head = arr[by0:cy_end, hx0:hx1 + 1]
+            r = head[..., 0].astype(np.int16)
+            g = head[..., 1].astype(np.int16)
+            b = head[..., 2].astype(np.int16)
+            a = head[..., 3]
+            vis = (a >= 16) & (~done_mask[by0:cy_end, hx0:hx1 + 1])
+            mx = np.maximum(np.maximum(r, g), b)
+            mn = np.minimum(np.minimum(r, g), b)
+            lum = ((r * 77 + g * 150 + b * 29) >> 8).astype(np.uint8)
+            sat = np.where(mx > 0, (mx - mn) / np.maximum(1, mx), 0.0)
+            is_eye_white = vis & (lum >= 232) & ((mx - mn) <= 30)
+            is_ol = vis & (~is_eye_white) & ((lum <= 24) | ((mx <= 34) & ((mx - mn) <= 12)))
             if base_hair == 'black':
-                # Guarantee even deep-black interior hair turns vivid silver/colored (cel mid/lit stops)
-                h_lum = np.minimum(255, np.rint(lum.astype(np.float32) * 1.95 + 108)).astype(np.uint8)
-            elif base_hair in ('silver', 'white'):
-                h_lum = np.clip(np.rint((lum.astype(np.float32) - 90) * 1.45 + 75), 0, 255).astype(np.uint8)
+                a_pad = np.pad(a >= 16, 1, mode='constant', constant_values=False)
+                is_edge = ~(a_pad[:-2, 1:-1] & a_pad[2:, 1:-1] & a_pad[1:-1, :-2] & a_pad[1:-1, 2:])
+                is_hair_interior = vis & (~is_eye_white) & (~is_edge) & (lum <= 104) & (sat <= 0.45) & (r <= g + 16)
+                is_ol_eff = is_ol & (~is_hair_interior)
             else:
-                h_lum = np.minimum(255, np.rint(lum.astype(np.float32) * 1.12 + 12)).astype(np.uint8)
-            head_out = out[by0:cy_end, hx0:hx1 + 1]
-            head_out[is_hair, :3] = hair_lut[h_lum[is_hair]]
-            if right_lut is not None:
-                yy, xx = np.nonzero(is_hair)
-                cx_local = float(np.median(xx)) if xx.size >= 4 else (hx1 - hx0) * 0.5
-                split_line = cx_local + np.sin(yy * 0.25) * 1.6 - (yy - bh * 0.16) * 0.06
-                dx = xx - split_line
-                right_sel = dx >= 1.1
-                blend_sel = (dx > -1.1) & (dx < 1.1)
-                if np.any(right_sel):
-                    ry, rx = yy[right_sel], xx[right_sel]
-                    head_out[ry, rx, :3] = right_lut[h_lum[ry, rx]]
-                if np.any(blend_sel):
-                    by_i, bx_i = yy[blend_sel], xx[blend_sel]
-                    t = ((dx[blend_sel] + 1.1) / 2.2)[:, None]
-                    lrgb = head_out[by_i, bx_i, :3].astype(np.float32)
-                    rrgb = right_lut[h_lum[by_i, bx_i]].astype(np.float32)
-                    head_out[by_i, bx_i, :3] = np.clip(np.rint(lrgb * (1.0 - t) + rrgb * t), 0, 255).astype(np.uint8)
-            done_mask[by0:cy_end, hx0:hx1 + 1] |= is_hair
+                is_ol_eff = is_ol
+            is_skin = (
+                vis & (~is_ol_eff) & (~is_eye_white)
+                & (b >= 58) & (g >= 68) & (r > g) & (g > b)
+                & (mx >= 100) & ((mx - mn) >= 20)
+                & ((r - b) >= 24) & ((r - b) <= 128)
+                & ((r - g) >= 8) & ((r - g) <= 92)
+                & ((g - b) <= 78)
+            )
+            cand = vis & (~is_ol_eff) & (~is_eye_white) & (~is_skin)
+            if base_hair == 'gold':
+                is_hair = cand & (r >= 130) & (g >= 100) & (b <= g * 0.80) & ((r - b) >= 38) & (sat >= 0.30)
+            elif base_hair == 'blue':
+                is_hair = cand & (b >= 105) & (b >= r + 18) & (g >= r + 6) & (sat >= 0.26)
+            elif base_hair == 'pink':
+                is_hair = cand & (r >= 118) & (b >= 84) & (g <= np.minimum(r, b) * 0.88) & (sat >= 0.24)
+            elif base_hair == 'green':
+                is_hair = cand & (g >= 104) & (g >= r + 10) & (g >= b + 12) & (sat >= 0.26)
+            elif base_hair == 'purple':
+                is_hair = cand & (r >= 68) & (b >= 95) & (g <= np.minimum(r, b) * 0.84) & (sat >= 0.26)
+            elif base_hair == 'red':
+                is_hair = cand & (r >= 118) & ((r - g) >= 35) & ((r - b) >= 32) & (sat >= 0.30)
+            elif base_hair in ('silver', 'white'):
+                is_hair = cand & (sat <= 0.26) & (lum >= 108) & (lum < 232)
+            elif base_hair == 'black':
+                is_hair = cand & (~is_edge) & (lum <= 104) & (sat <= 0.45) & (r <= g + 16)
+            else:
+                is_hair = np.zeros_like(vis)
 
-        # Recolor eye irises strictly inside the face aperture (adjacent to >=2 sclera pixels, never eyeliner!)
-        if scnt >= 8 and fmaxy > fminy:
-            eye_y0 = max(by0, fminy)
-            eye_y1 = min(y1, fmaxy + 1)
-            eye_x0 = max(x0, fminx)
-            eye_x1 = min(x1, fmaxx + 1)
-            if eye_y1 - eye_y0 >= 3 and eye_x1 - eye_x0 >= 3:
-                eh, ew = eye_y1 - eye_y0, eye_x1 - eye_x0
-                e_sub = arr[eye_y0:eye_y1, eye_x0:eye_x1]
-                er, eg_c, eb, ea = e_sub[..., 0].astype(np.int16), e_sub[..., 1].astype(np.int16), e_sub[..., 2].astype(np.int16), e_sub[..., 3]
-                emx = np.maximum(np.maximum(er, eg_c), eb)
-                emn = np.minimum(np.minimum(er, eg_c), eb)
-                elum = (er * 77 + eg_c * 150 + eb * 29) >> 8
-                scl = (ea >= 16) & (elum >= 224) & ((emx - emn) <= 34)
-                if int(np.count_nonzero(scl)) >= 2:
-                    sk_e = (
-                        (ea >= 16) & (eb >= 58) & (eg_c >= 68) & (er > eg_c) & (eg_c > eb)
-                        & (emx >= 100) & ((emx - emn) >= 20)
-                    )
-                    scl_pad = np.pad(scl, 1, mode='constant', constant_values=False)
-                    scl_nbr = (
-                        scl_pad[:-2, :-2].astype(np.uint8) + scl_pad[:-2, 1:-1].astype(np.uint8) + scl_pad[:-2, 2:].astype(np.uint8)
-                        + scl_pad[1:-1, :-2].astype(np.uint8) + scl_pad[1:-1, 2:].astype(np.uint8)
-                        + scl_pad[2:, :-2].astype(np.uint8) + scl_pad[2:, 1:-1].astype(np.uint8) + scl_pad[2:, 2:].astype(np.uint8)
-                    )
-                    sk_pad = np.pad(sk_e, ((0, 0), (1, 1)), mode='constant', constant_values=False)
-                    skin_lr = sk_pad[:, :-2] | sk_pad[:, 2:]
-                    iris = (ea >= 16) & (elum <= 125) & (scl_nbr >= 2) & (~skin_lr)
-                    if np.any(iris):
-                        ey_i, ex_i = np.nonzero(iris)
-                        e_out = out[eye_y0:eye_y1, eye_x0:eye_x1]
-                        e_mid = (fminx + fmaxx) * 0.5 - eye_x0
-                        col_l = np.array(_lerp_rgb(eye_glow, (255, 255, 255), 0.16), dtype=np.uint8)
-                        col_r = np.array(_lerp_rgb(split_r_eye, (255, 255, 255), 0.16), dtype=np.uint8)
-                        right_iris = ex_i >= e_mid
-                        e_out[ey_i[~right_iris], ex_i[~right_iris], :3] = col_l
-                        e_out[ey_i[right_iris], ex_i[right_iris], :3] = col_r
+            if np.any(is_hair):
+                if base_hair == 'black':
+                    h_lum = np.minimum(255, np.rint(lum.astype(np.float32) * 1.95 + 108)).astype(np.uint8)
+                elif base_hair in ('silver', 'white'):
+                    h_lum = np.clip(np.rint((lum.astype(np.float32) - 90) * 1.45 + 75), 0, 255).astype(np.uint8)
+                else:
+                    h_lum = np.minimum(255, np.rint(lum.astype(np.float32) * 1.12 + 12)).astype(np.uint8)
+                head_out = out[by0:cy_end, hx0:hx1 + 1]
+                head_out[is_hair, :3] = hair_lut[h_lum[is_hair]]
+                yy, xx = np.nonzero(is_hair)
+                head_top_y = by0 + int(yy.min())
+                cx_local = float(np.median(xx)) if xx.size >= 4 else (hx1 - hx0) * 0.5
+                head_center_x = hx0 + cx_local
+                if right_lut is not None:
+                    split_line = cx_local + np.sin(yy * 0.25) * 1.6 - (yy - bh * 0.16) * 0.06
+                    dx = xx - split_line
+                    right_sel = dx >= 1.1
+                    blend_sel = (dx > -1.1) & (dx < 1.1)
+                    if np.any(right_sel):
+                        ry, rx = yy[right_sel], xx[right_sel]
+                        head_out[ry, rx, :3] = right_lut[h_lum[ry, rx]]
+                    if np.any(blend_sel):
+                        by_i, bx_i = yy[blend_sel], xx[blend_sel]
+                        t = ((dx[blend_sel] + 1.1) / 2.2)[:, None]
+                        lrgb = head_out[by_i, bx_i, :3].astype(np.float32)
+                        rrgb = right_lut[h_lum[by_i, bx_i]].astype(np.float32)
+                        head_out[by_i, bx_i, :3] = np.clip(np.rint(lrgb * (1.0 - t) + rrgb * t), 0, 255).astype(np.uint8)
+                # Subtle crisp top-crown rim specular highlight on top edge of hair spikes
+                a_top = np.pad(a >= 16, ((1, 0), (0, 0)), mode='constant', constant_values=False)[:-1, :]
+                top_rim = is_hair & (~a_top)
+                if np.any(top_rim):
+                    hg_arr = np.array(hair_glow, dtype=np.float32)
+                    head_out[top_rim, :3] = np.clip(
+                        np.rint(head_out[top_rim, :3].astype(np.float32) * 0.62 + hg_arr * 0.38), 0, 255
+                    ).astype(np.uint8)
+                done_mask[by0:cy_end, hx0:hx1 + 1] |= is_hair
+                hair_done_mask[by0:cy_end, hx0:hx1 + 1] |= is_hair
+
+        # Step B: Recolor eye irises strictly inside face aperture (works for BOTH haired AND bald fighters!)
+        eye_box_y0, eye_box_y1 = (max(by0, fminy), min(y1, fmaxy + 1)) if (scnt >= 8 and fmaxy > fminy) else (by0, min(y1, by0 + max(8, int(round(bh * 0.36)))))
+        eye_box_x0, eye_box_x1 = (max(x0, fminx), min(x1, fmaxx + 1)) if (scnt >= 8 and fmaxx >= fminx) else (hx0, hx1 + 1)
+        if eye_box_y1 - eye_box_y0 >= 3 and eye_box_x1 - eye_box_x0 >= 3:
+            e_sub = arr[eye_box_y0:eye_box_y1, eye_box_x0:eye_box_x1]
+            er, eg_c, eb, ea = e_sub[..., 0].astype(np.int16), e_sub[..., 1].astype(np.int16), e_sub[..., 2].astype(np.int16), e_sub[..., 3]
+            emx = np.maximum(np.maximum(er, eg_c), eb)
+            emn = np.minimum(np.minimum(er, eg_c), eb)
+            elum = (er * 77 + eg_c * 150 + eb * 29) >> 8
+            scl = (ea >= 16) & (elum >= 224) & ((emx - emn) <= 34)
+            if int(np.count_nonzero(scl)) >= 2:
+                done_mask[eye_box_y0:eye_box_y1, eye_box_x0:eye_box_x1] |= scl
+                sk_e = (
+                    (ea >= 16) & (eb >= 58) & (eg_c >= 68) & (er > eg_c) & (eg_c > eb)
+                    & (emx >= 100) & ((emx - emn) >= 20)
+                )
+                scl_pad = np.pad(scl, 1, mode='constant', constant_values=False)
+                scl_nbr = (
+                    scl_pad[:-2, :-2].astype(np.uint8) + scl_pad[:-2, 1:-1].astype(np.uint8) + scl_pad[:-2, 2:].astype(np.uint8)
+                    + scl_pad[1:-1, :-2].astype(np.uint8) + scl_pad[1:-1, 2:].astype(np.uint8)
+                    + scl_pad[2:, :-2].astype(np.uint8) + scl_pad[2:, 1:-1].astype(np.uint8) + scl_pad[2:, 2:].astype(np.uint8)
+                )
+                sk_pad = np.pad(sk_e, ((0, 0), (1, 1)), mode='constant', constant_values=False)
+                skin_lr = sk_pad[:, :-2] | sk_pad[:, 2:]
+                iris = (ea >= 16) & (elum <= 125) & (scl_nbr >= 2) & (~skin_lr)
+                if np.any(iris):
+                    ey_i, ex_i = np.nonzero(iris)
+                    e_out = out[eye_box_y0:eye_box_y1, eye_box_x0:eye_box_x1]
+                    e_mid = ((fminx + fmaxx) * 0.5 - eye_box_x0) if (scnt >= 8) else (eye_box_x1 - eye_box_x0) * 0.5
+                    col_l = np.array(_lerp_rgb(eye_glow, (255, 255, 255), 0.16), dtype=np.uint8)
+                    col_r = np.array(_lerp_rgb(split_r_eye, (255, 255, 255), 0.16), dtype=np.uint8)
+                    right_iris = ex_i >= e_mid
+                    e_out[ey_i[~right_iris], ex_i[~right_iris], :3] = col_l
+                    e_out[ey_i[right_iris], ex_i[right_iris], :3] = col_r
+                    done_mask[eye_box_y0:eye_box_y1, eye_box_x0:eye_box_x1] |= iris
+
+        # Step C: Full 4-zone Outfit / Gi / Armor / Carapace / Trim remapping across ENTIRE pose!
+        # Preserves 100% of crisp dark ink outlines, warm human peach skin, sclera, hair, and glowing eyes.
+        body = arr[by0:by1 + 1, bx0:bx1 + 1]
+        br = body[..., 0].astype(np.int16)
+        bg = body[..., 1].astype(np.int16)
+        bb = body[..., 2].astype(np.int16)
+        ba = body[..., 3]
+        b_done = done_mask[by0:by1 + 1, bx0:bx1 + 1]
+        b_vis = (ba >= 16) & (~b_done)
+        b_mx = np.maximum(np.maximum(br, bg), bb)
+        b_mn = np.minimum(np.minimum(br, bg), bb)
+        b_lum = ((br * 77 + bg * 150 + bb * 29) >> 8).astype(np.uint8)
+        b_sat = np.where(b_mx > 0, (b_mx - b_mn) / np.maximum(1, b_mx), 0.0)
+        b_white = b_vis & (b_lum >= 244) & ((b_mx - b_mn) <= 16)
+        b_ink = b_vis & (~b_white) & ((b_lum <= 24) | ((b_mx <= 34) & ((b_mx - b_mn) <= 12)))
+        b_skin = (
+            b_vis & (~b_ink) & (~b_white)
+            & (bb >= 58) & (bg >= 68) & (br > bg) & (bg > bb)
+            & (b_mx >= 100) & ((b_mx - b_mn) >= 20)
+            & ((br - bb) >= 24) & ((br - bb) <= 128)
+            & ((br - bg) >= 8) & ((br - bg) <= 92)
+            & ((bg - bb) <= 78)
+        )
+        b_cloth = b_vis & (~b_white) & (~b_ink) & (~b_skin)
+        if np.any(b_cloth):
+            # Classify chromatic cloth hue buckets to separate primary GI vs secondary TRIM/SASH/PADS/GEMS!
+            chrom = b_cloth & (b_sat >= 0.30) & (b_mx >= 45)
+            h_warm = chrom & ((br - bb) > 36) & (br >= bg - 12) & (br > 86)
+            h_cool = chrom & (~h_warm) & ((bb - br) >= 20) & (bb > 48) & (bg <= bb + 18)
+            h_mag = chrom & (~h_warm) & (~h_cool) & (br > 96) & (bb > 86) & (bg < np.minimum(br, bb) * 0.85)
+            h_green = chrom & (~h_warm) & (~h_cool) & (~h_mag) & (bg > br + 18) & (bg > bb + 12) & (bg > 84)
+            # Canon Orange Piccolo: exclude green Namekian body before picking dominant cloth bucket!
+            orange_mask = (h_green & b_cloth) if (is_orange_namek and not has_hair) else np.zeros_like(b_cloth)
+            eff_cloth = b_cloth & (~orange_mask)
+            cnts = {
+                'warm': int(np.count_nonzero(h_warm & eff_cloth)),
+                'cool': int(np.count_nonzero(h_cool & eff_cloth)),
+                'magenta': int(np.count_nonzero(h_mag & eff_cloth)),
+                'green': int(np.count_nonzero(h_green & eff_cloth)),
+            }
+            tot_cloth = int(np.count_nonzero(eff_cloth))
+            tot_chrom = sum(cnts.values())
+            best_k, best_v = max(cnts.items(), key=lambda kv: kv[1])
+            gi_b = best_k if (best_v >= 6 and tot_chrom >= max(12, int(tot_cloth * 0.42))) else None
+            bucket_masks = {'warm': h_warm, 'cool': h_cool, 'magenta': h_mag, 'green': h_green}
+
+            body_out = out[by0:by1 + 1, bx0:bx1 + 1]
+            if gi_b is not None:
+                is_trim = chrom & (~bucket_masks[gi_b]) & (~orange_mask)
+            else:
+                is_trim = chrom & (b_sat >= 0.34) & (~orange_mask)
+            is_gi = b_cloth & (~is_trim) & (~orange_mask)
+
+            if np.any(is_gi):
+                g_lum = np.minimum(255, np.rint(b_lum.astype(np.float32) * 1.18 + 8)).astype(np.uint8)
+                body_out[is_gi, :3] = gi_lut[g_lum[is_gi]]
+            if np.any(is_trim):
+                t_lum = np.minimum(255, np.rint(b_lum.astype(np.float32) * 1.14 + 14)).astype(np.uint8)
+                body_out[is_trim, :3] = trim_lut[t_lum[is_trim]]
+            if np.any(orange_mask):
+                o_lum = np.minimum(255, np.rint(b_lum.astype(np.float32) * 1.18 + 16)).astype(np.uint8)
+                body_out[orange_mask, :3] = hair_lut[o_lum[orange_mask]]
+            done_mask[by0:by1 + 1, bx0:bx1 + 1] |= b_cloth
+
+        # Step D: Baked pixel-art form silhouette extensions (SSJ5 mane, SSJ3 hair, Beast/Omni spikes, Halo)
+        if form_kind or has_halo:
+            frame_img = Image.fromarray(out[y0:y1, x0:x1], mode='RGBA').copy()
+            _paint_form_silhouette_pil(
+                frame_img, hair_stops, split_r_hair, outline, form_name, fx,
+                bbox=(bx0 - x0, by0 - y0, bx1 - x0, by1 - y0),
+                head_cx=(head_center_x - x0), head_top=(head_top_y - y0), is_portrait=False,
+            )
+            out[y0:y1, x0:x1] = np.array(frame_img, dtype=np.uint8)
 
     return Image.fromarray(out, mode='RGBA')
 
@@ -2631,6 +3006,8 @@ def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tu
                             fm['paletteMode'],
                             base_hair=base_hair,
                             frame_rects=scaled_rects,
+                            form_name=fm.get('name', ''),
+                            fx=fm.get('fx', ''),
                         ).save(alt_dst, format='PNG', compress_level=6)
                         sz = alt_dst.stat().st_size
                         if alt_idx == 1:
