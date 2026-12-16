@@ -281,8 +281,12 @@ def _paint_form_silhouette_pil(
     is_portrait: bool = False,
 ) -> Image.Image:
     """Paint crisp DBZ form silhouette extensions (SSJ5 flowing mane, SSJ3 long hair cascade,
-    Beast/Omni crown spikes, floating divine Halo) ONLY onto transparent background pixels."""
+    Beast/Omni crown spikes, floating divine Halo) ONLY onto transparent background pixels.
+    On battle spritesheets (is_portrait=False), skips mane/spike polygons to avoid boxy frame
+    clipping and per-frame silhouette popping; keeps compact floating halos when headroom fits."""
     kind, has_halo = _classify_form_kind(form_name, fx)
+    if not is_portrait:
+        kind = ''
     if not kind and not has_halo:
         return img
     w, h = img.size
@@ -296,7 +300,6 @@ def _paint_form_silhouette_pil(
     cx = float(head_cx) if head_cx is not None else (bx0 + bx1) * 0.5
     top_y = int(head_top) if head_top is not None else by0
     ink = tuple(outline_rgb) if outline_rgb else (18, 12, 24)
-    # Clamp strictly inside tile bounds (or sprite frame bounds if passed via caller)
     x_min, y_min, x_max, y_max = 0, 0, w, h
     px = img.load()
     orig_alpha = img.split()[3].load()
@@ -312,10 +315,9 @@ def _paint_form_silhouette_pil(
         stops = split_r_hair if (split_r_hair and x >= cx) else hair_stops
         return _sample_ramp(stops, lum)
 
-    # Spikes scale naturally with head/body height
+    # Spikes scale naturally with head/body height (portraits only; sprites stay clip-free!)
     sc = max(0.55, min(1.55, bh / 50.0))
     if kind == 'ssj5':
-        # Wild SSJ5 flowing back-mane + dramatic angled apex spikes behind head & shoulders
         left_mane = [
             (cx - 2 * sc, top_y + 3 * sc),
             (cx - 11 * sc, top_y - 3 * sc),
@@ -343,7 +345,6 @@ def _paint_form_silhouette_pil(
         _draw_pixel_poly_outline(_px_get_orig, _px_set, w, h, crown_l, _hair_col, ink, x_min, y_min, x_max, y_max)
         _draw_pixel_poly_outline(_px_get_orig, _px_set, w, h, crown_r, _hair_col, ink, x_min, y_min, x_max, y_max)
     elif kind == 'ssj3':
-        # Iconic long sweeping SSJ3 back hair cascade reaching past the waist
         mane = [
             (cx - 8 * sc, top_y + 4 * sc),
             (cx + 8 * sc, top_y + 4 * sc),
@@ -361,7 +362,6 @@ def _paint_form_silhouette_pil(
         ]
         _draw_pixel_poly_outline(_px_get_orig, _px_set, w, h, mane, _hair_col, ink, x_min, y_min, x_max, y_max)
     elif kind == 'beast':
-        # Dramatic tall upward Beast / Omni crown spikes
         for dx, tip_dx, tip_h in ((-7, -12, 8), (-2, -4, 11), (3, 5, 11), (8, 13, 8)):
             spike = [
                 (cx + (dx - 3) * sc, top_y + 4 * sc),
@@ -371,17 +371,27 @@ def _paint_form_silhouette_pil(
             _draw_pixel_poly_outline(_px_get_orig, _px_set, w, h, spike, _hair_col, ink, x_min, y_min, x_max, y_max)
 
     if has_halo:
-        halo_y = max(y_min + 2, top_y - (5 if is_portrait else 4))
-        rx = max(5, min(11, int(round(7.5 * sc))))
-        ry = max(2, min(4, int(round(2.4 * sc))))
-        halo_gold = (255, 224, 92, 255)
-        halo_core = (255, 252, 210, 255)
-        for deg in range(0, 360, 8):
-            rad = math.radians(deg)
-            hx = int(round(cx + math.cos(rad) * rx))
-            hy = int(round(halo_y + math.sin(rad) * ry))
-            if x_min <= hx < x_max and y_min <= hy < y_max and orig_alpha[hx, hy] < 16:
-                px[hx, hy] = halo_core if (deg % 48 == 0 or math.sin(rad) < 0) else halo_gold
+        halo_sc = max(0.55, min(1.35, bh / 50.0))
+        rx = max(5, min(11, int(round(7.5 * halo_sc))))
+        ry = max(2, min(4, int(round(2.4 * halo_sc))))
+        halo_y = top_y - (5 if is_portrait else 4)
+        if is_portrait:
+            halo_y = max(y_min + 2, halo_y)
+        can_draw_halo = is_portrait or (
+            halo_y - ry >= y_min + 1
+            and halo_y + ry < y_max - 1
+            and cx - rx >= x_min + 1
+            and cx + rx < x_max - 1
+        )
+        if can_draw_halo:
+            halo_gold = (255, 224, 92, 255)
+            halo_core = (255, 252, 210, 255)
+            for deg in range(0, 360, 8):
+                rad = math.radians(deg)
+                hx = int(round(cx + math.cos(rad) * rx))
+                hy = int(round(halo_y + math.sin(rad) * ry))
+                if x_min <= hx < x_max and y_min <= hy < y_max and orig_alpha[hx, hy] < 16:
+                    px[hx, hy] = halo_core if (deg % 48 == 0 or math.sin(rad) < 0) else halo_gold
     return img
 
 
