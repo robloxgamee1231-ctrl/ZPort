@@ -1817,8 +1817,13 @@ def _bake_single_fusion_intro(
     }
 
 
-def _bake_gogito_intro_into_sheets(root: Path, p1_root: Path, scale_map: dict[str, int] | None = None) -> dict:
-    """Backward-compatible wrapper: bakes native GOGITO intro into f2-m1 (Gogeta Blue t56)."""
+def _bake_gogito_intro_into_sheets(
+    root: Path,
+    p1_root: Path,
+    scale_map: dict[str, int] | None = None,
+    form_dir: str = 'f2-m1',
+) -> dict:
+    """Bake native GOGITO intro into f2-m1 / f2-m4 (Gogeta Blue t56)."""
     data_path = root / 'data.js'
     if not data_path.is_file():
         return {'patched_cells': 0, 'skipped_shared_cells': 0, 'sheets_touched': 0, 'reason': 'missing_inputs'}
@@ -1828,7 +1833,7 @@ def _bake_gogito_intro_into_sheets(root: Path, p1_root: Path, scale_map: dict[st
     except Exception as exc:
         return {'patched_cells': 0, 'skipped_shared_cells': 0, 'sheets_touched': 0, 'reason': str(exc)}
     return _bake_single_fusion_intro(
-        root, types_arr, p1_root / 'f2-m1', 't56', 'gogetassjblue_',
+        root, types_arr, p1_root / form_dir, 't56', 'gogetassjblue_',
         't56', 'gogetassjblue_', (72, 240, 255),
         't57', 'vegettossjblue_', (255, 222, 68),
         max_pt=10, scale_map=scale_map,
@@ -3007,7 +3012,8 @@ def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tu
             flush=True,
         )
 
-    gogito_intro_stats = _bake_gogito_intro_into_sheets(root, p1_root, scale_map)
+    gogito_intro_stats = _bake_gogito_intro_into_sheets(root, p1_root, scale_map, form_dir='f2-m1')
+    ssj5_gogito_intro_stats = _bake_gogito_intro_into_sheets(root, p1_root, scale_map, form_dir='f2-m4')
     vegito_gogito_intro_stats = _bake_vegito_gogito_intro_into_sheets(root, p1_root, scale_map)
     baked_cutscenes, cutscene_stats = _bake_spotlight_cutscenes(root, p1_root, roster, scale_map)
     gogito_cutscene_stats = _bake_gogito_cutscenes_into_sheets(root, p1_root, baked_cutscenes, scale_map)
@@ -3051,6 +3057,7 @@ def build_fan_sprites(root: Path, scale_map: dict[str, int] | None = None) -> tu
     baked_cutscenes = pruned_cutscenes
     print(
         f"Baked native intros: f2-m1={gogito_intro_stats.get('patched_cells', 0)}c, "
+        f"f2-m4={ssj5_gogito_intro_stats.get('patched_cells', 0)}c, "
         f"f3-m2={vegito_gogito_intro_stats.get('patched_cells', 0)}c, "
         f"f45-m1={ssj5_gokugt_stats.get('intro_cells', 0)}c.",
         flush=True,
