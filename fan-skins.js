@@ -102,7 +102,6 @@
   let fullMod = false;
   let glLost = false;
   let blockedSince = 0;
-  let introSince = 0;
 
   const MAX_BAKED_CACHE = 40;
   const protectedEnemySheets = new Set();
@@ -1338,25 +1337,6 @@
     }
   }
 
-  function hideStrandedCutscenes(runtime, forceAll) {
-    const t267 = runtime.types_by_index?.find(t => t && t.name === 't267');
-    if (!t267 || !Array.isArray(t267.instances)) return;
-    let hid = false;
-    for (const inst of t267.instances) {
-      if (!inst || !inst.visible) continue;
-      const aname = String(inst?.cur_animation?.name || '');
-      if (forceAll || /(intro|vitoria|winpose)/i.test(aname)) {
-        inst.visible = false;
-        if (typeof inst.set_bbox_changed === 'function') inst.set_bbox_changed();
-        hid = true;
-      }
-    }
-    if (hid) {
-      activeCutsceneSheet = '';
-      runtime.redraw = true;
-    }
-  }
-
   function runWatchdog(runtime) {
     if (!runtime) return;
     const vars = runtime.all_global_vars;
@@ -1367,7 +1347,6 @@
     }
     if (runtime.running_layout?.name !== BATTLE_LAYOUT) {
       blockedSince = 0;
-      introSince = 0;
       activeCutsceneSheet = '';
       protectedEnemySheets.clear();
       return;
@@ -1376,34 +1355,18 @@
     const introVar = getVar('INTRO_DOS_PERSONAGENS');
     const inIntro = Number(introVar?.data || 0) === 1;
     const inWin = Number(getVar('INTRO_DE_VITORIA_DOS_PERSONAGENS')?.data || 0) === 1;
-    const inUlt = Number(getVar('UltimateDoJogador')?.data || 0) === 1 || Number(getVar('UltimateDoInimigo')?.data || 0) === 1;
-    const inDF = Number(getVar('DRAMATIC_FINISH_JOGADORouINIMIGO')?.data || 0) === 1;
     const lock = getVar('BLOQUEAR_CONTROLES');
-    const isLocked = Number(lock?.data || 0) === 1;
-    if (inIntro && !inWin) {
-      if (!introSince) introSince = now;
-    } else {
-      introSince = 0;
-    }
-    if (isLocked && !inWin) {
+    if (lock && Number(lock.data || 0) === 1 && !inWin) {
       if (!blockedSince) blockedSince = now;
-      else if ((!inIntro && now - blockedSince > 5500) || (inIntro && now - blockedSince > 10500)) {
+      // Do NOT interrupt active battle intros (e.g. Goku GT t99 + P2 Gogeta Blue double cutscene) —
+      // unlocking BLOQUEAR_CONTROLES mid-intro breaks C2's state machine, leaving SKIP>> on screen & HUD hidden.
+      else if ((!inIntro && now - blockedSince > 5500) || (inIntro && now - blockedSince > 25000)) {
         lock.data = 0;
         if (inIntro && introVar) introVar.data = 0;
         blockedSince = 0;
-        introSince = 0;
-        hideStrandedCutscenes(runtime, true);
       }
     } else {
       blockedSince = 0;
-      if (inIntro && !inWin && !inUlt && !inDF && introSince && now - introSince > 10500) {
-        if (introVar) introVar.data = 0;
-        introSince = 0;
-        hideStrandedCutscenes(runtime, true);
-      } else if (!inIntro && !inWin && !inUlt && !inDF && !isLocked) {
-        // Never leave a stranded full-screen Intro/Victory t267 frame plastered over active combat!
-        hideStrandedCutscenes(runtime, false);
-      }
     }
   }
 
