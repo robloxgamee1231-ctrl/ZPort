@@ -240,7 +240,28 @@ class ModDataAndFanSpritesTest(unittest.TestCase):
         self.assertGreater(op_skin[0], op_skin[2] + 80, f'Orange Piccolo head should turn orange, got {op_skin}')
         self.assertGreater(op_gi[2], op_gi[1] + 30, f'Orange Piccolo gi should stay royal purple, got {op_gi}')
 
-        # 4) Kaioken red keeps natural untouched skin (no red/yellow body mask)
+        # 4) Tight packed spritesheet frame for SSJ5 GOGITO MUST never clip boxy mane borders to frame edges!
+        tight = Image.new('RGBA', (40, 56), (0, 0, 0, 0))
+        td = ImageDraw.Draw(tight)
+        td.rectangle([8, 3, 31, 17], fill=(42, 162, 240, 255))
+        td.rectangle([12, 17, 27, 29], fill=(242, 188, 146, 255))
+        td.rectangle([6, 29, 33, 52], fill=(28, 36, 62, 255))
+        td.rectangle([8, 29, 15, 36], fill=(238, 182, 34, 255))
+        tight_out = fan_sprites.remap_sheet_image(
+            tight, 'gogito-fusion', base_hair='blue',
+            frame_rects=[(0, 0, 40, 56)], form_name='SSJ5 GOGITO', fx='halo',
+        )
+        for edge_y in (0, 55):
+            self.assertFalse(any(tight_out.getpixel((x, edge_y))[3] > 0 for x in range(40)), f'Frame top/bottom edge y={edge_y} must stay transparent!')
+        for edge_x in (0, 39):
+            self.assertFalse(any(tight_out.getpixel((edge_x, y))[3] > 0 for y in range(56)), f'Frame side edge x={edge_x} must stay transparent!')
+        # Hair split + vest + gold trim still transform cleanly even when tight mane is skipped!
+        self.assertGreater(tight_out.getpixel((11, 10))[2], tight_out.getpixel((11, 10))[0] + 40)
+        self.assertGreater(tight_out.getpixel((28, 10))[0], tight_out.getpixel((28, 10))[2] + 40)
+        self.assertGreater(tight_out.getpixel((20, 42))[2], tight_out.getpixel((20, 42))[0])
+        self.assertGreater(tight_out.getpixel((11, 32))[0], tight_out.getpixel((11, 32))[2] + 40)
+
+        # 5) Kaioken red keeps natural untouched skin (no red/yellow body mask)
         kai = fan_sprites.remap_portrait_pixels(tile, 'kaioken-red', base_hair='black')
         self.assertEqual(kai.getpixel((19, 28))[:3], (238, 186, 144))
 
