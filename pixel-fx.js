@@ -155,13 +155,24 @@
     return false;
   }
 
-  function isTrimPixel(r, g, b, mx, mn, baseHair) {
+  function hueBucket(r, g, b, mx, mn) {
     const sat = mx > 0 ? (mx - mn) / mx : 0;
+    if (sat < 0.30 || mx < 45) return 'neutral';
+    if ((r - b) > 36 && r >= g - 12 && r > 86) return 'warm';
+    if ((b - r) >= 20 && b > 48 && g <= b + 18) return 'cool';
+    if (r > 96 && b > 86 && g < Math.min(r, b) * 0.85) return 'magenta';
+    if (g > r + 18 && g > b + 12 && g > 84) return 'green';
+    return 'neutral';
+  }
+
+  function isTrimPixel(r, g, b, mx, mn, baseHair, giBucket) {
+    const sat = mx > 0 ? (mx - mn) / mx : 0;
+    if (sat < 0.30) return false;
+    const hb = hueBucket(r, g, b, mx, mn);
+    if (hb === 'neutral') return false;
+    if (giBucket) return hb !== giBucket;
     if (sat < 0.34) return false;
-    if (baseHair !== 'gold' && baseHair !== 'red' && (r - b) > 36 && r >= g - 12 && r > 86) return true;
-    if (baseHair !== 'blue' && (b - r) > 36 && b > 86 && g <= b + 18) return true;
-    if (baseHair !== 'pink' && baseHair !== 'purple' && r > 96 && b > 86 && g < Math.min(r, b) * 0.85) return true;
-    return false;
+    return true;
   }
 
   function hairLumBoost(lum, baseHair) {
@@ -179,15 +190,14 @@
       : { isCutscene: !!optsOrCutscene };
     const isPortrait = !!opts.isPortrait;
     const baseHair = opts.baseHair || '';
+    const hasHair = !!(baseHair && baseHair !== 'bald' && baseHair !== 'horn');
     const keepSkin = true;
     const luts = getPaletteLuts(pal);
-    const { hair, right, splitR } = luts;
-    const len = data.length;
+    const { hair, gi, trim, right, splitR, hairGlow } = luts;
+    const isOrangeNamek = !!(opts.paletteMode === 'orange-namek' || (pal.hair && pal.hair[2] && pal.hair[2][0] > 235 && pal.hair[2][1] > 140 && pal.gi && pal.gi[2] && pal.gi[2][2] > pal.gi[2][1] + 80));
     const rowStride = w * 4;
-    if (!baseHair || baseHair === 'bald' || baseHair === 'horn') return;
 
-    // 1) Find tight opaque pose bounds & upper face (skin) anchor so blue gi, black boots,
-    //    vests, sashes, skin, and outlines on the fighter's BODY are NEVER recolored!
+    // 1) Find tight opaque pose bounds & upper face (skin) anchor.
     let bx0 = w, by0 = h, bx1 = -1, by1 = -1;
     for (let py = 0; py < h; py++) {
       const rowOff = py * rowStride;
@@ -224,7 +234,7 @@
         if (py < faceMinY) faceMinY = py;
         faceMaxY = py;
       } else if (skinCount >= 8 && py - faceMaxY >= 2) {
-        break; // Stop at chin/neck gap so chest/arms never pull the hair cut downward!
+        break;
       }
     }
     const hairCutY = isPortrait
@@ -237,7 +247,7 @@
     const hairX0 = Math.max(bx0, Math.floor(faceCx - faceHalfSpan));
     const hairX1 = Math.min(bx1, Math.ceil(faceCx + faceHalfSpan));
 
-    const useSplit = !!(splitR && right && (isPortrait || w <= 160));
+    const useSplit = !!(hasHair && splitR && right && (isPortrait || w <= 160));
     let splitBaseCx = faceCx;
     if (useSplit) {
       let minHx = w, maxHx = -1;
@@ -262,12 +272,45 @@
       if (maxHx >= minHx) splitBaseCx = (minHx + maxHx) * 0.5;
     }
 
-    // 2) Modify ONLY hair pixels inside the head box above the jawline/collar!
-    //    Body, gi, vest, sash, boots, gloves, skin, and dark ink outlines stay 100% ORIGINAL!
-    for (let py = by0; py < Math.min(h, hairCutY); py++) {
+    // Detect dominant chromatic outfit hue bucket across non-hair body pixels.
+    const counts = { warm: 0, cool: 0, magenta: 0, green: 0 };
+    let totalCloth = 0;
+    for (let py = by0; py <= by1; py++) {
       const yFrac = (py - by0) / (bh || 1);
       const rowOff = py * rowStride;
-      for (let px = hairX0; px <= hairX1; px++) {
+      for (let px = bx0; px <= bx1; px++) {
+        const i = rowOff + (px << 2);
+        if (data[i + 3] < 16) continue;
+        const r = data[i], g = data[i + 1], b = data[i + 2];
+        const mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+        const mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+        const lum = (r * 77 + g * 150 + b * 29) >> 8;
+        if (lum >= 244 && (mx - mn) <= 16) continue;
+        if (isInkOutline(r, g, b, lum, mx, mn)) continue;
+        if (keepSkin && isSkinRgb(r, g, b)) continue;
+        if (hasHair && py < hairCutY && px >= hairX0 && px <= hairX1 && isHairPixel(r, g, b, lum, mx, mn, baseHair, yFrac, isPortrait)) {
+          continue;
+        }
+        const hb = hueBucket(r, g, b, mx, mn);
+        if (isOrangeNamek && !hasHair && hb === 'green') continue;
+        totalCloth++;
+        if (hb !== 'neutral') counts[hb]++;
+      }
+    }
+    let giBucket = null, bestCnt = 0, totalChrom = 0;
+    for (const k of ['warm', 'cool', 'magenta', 'green']) {
+      totalChrom += counts[k];
+      if (counts[k] > bestCnt) { bestCnt = counts[k]; giBucket = k; }
+    }
+    if (bestCnt < 6 || totalChrom < Math.max(12, Math.floor(totalCloth * 0.42))) giBucket = null;
+
+    // 2) Full 4-zone Hair + Gi/Outfit + Trim/Armor + Bald-fighter cel-shaded remapping!
+    //    Preserves warm human peach skin, crisp white sclera/flashes, and dark 1px ink outlines.
+    for (let py = by0; py <= by1; py++) {
+      const yFrac = (py - by0) / (bh || 1);
+      const rowOff = py * rowStride;
+      const inHeadY = py < hairCutY;
+      for (let px = bx0; px <= bx1; px++) {
         const i = rowOff + (px << 2);
         const a = data[i + 3];
         if (a < 16) continue;
@@ -275,25 +318,46 @@
         const mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
         const mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
         const lum = (r * 77 + g * 150 + b * 29) >> 8;
-        if (lum >= 232 && (mx - mn) <= 30) continue;
+        const inFace = inHeadY && px >= hairX0 && px <= hairX1;
+        if ((inFace && lum >= 232 && (mx - mn) <= 30) || (lum >= 244 && (mx - mn) <= 16)) continue;
         if (isInkOutline(r, g, b, lum, mx, mn)) continue;
         if (keepSkin && isSkinRgb(r, g, b)) continue;
-        if (!isHairPixel(r, g, b, lum, mx, mn, baseHair, yFrac, isPortrait)) continue;
-        const hLum = hairLumBoost(lum, baseHair);
-        let nr = hair.r[hLum], ng = hair.g[hLum], nb = hair.b[hLum];
-        if (useSplit) {
-          const splitCx = splitBaseCx + Math.sin(py * 0.28) * 1.9 - (py - (isPortrait ? 14 : by0 + bh * 0.16)) * 0.08;
-          const dx = px - splitCx;
-          if (dx >= 1.2) {
-            nr = right.r[hLum]; ng = right.g[hLum]; nb = right.b[hLum];
-          } else if (dx > -1.2) {
-            const blend = (dx + 1.2) / 2.4;
-            nr = lerpByte(nr, right.r[hLum], blend);
-            ng = lerpByte(ng, right.g[hLum], blend);
-            nb = lerpByte(nb, right.b[hLum], blend);
+
+        if (hasHair && inFace && isHairPixel(r, g, b, lum, mx, mn, baseHair, yFrac, isPortrait)) {
+          const hLum = hairLumBoost(lum, baseHair);
+          let nr = hair.r[hLum], ng = hair.g[hLum], nb = hair.b[hLum];
+          if (useSplit) {
+            const splitCx = splitBaseCx + Math.sin(py * 0.28) * 1.9 - (py - (isPortrait ? 14 : by0 + bh * 0.16)) * 0.08;
+            const dx = px - splitCx;
+            if (dx >= 1.2) {
+              nr = right.r[hLum]; ng = right.g[hLum]; nb = right.b[hLum];
+            } else if (dx > -1.2) {
+              const blend = (dx + 1.2) / 2.4;
+              nr = lerpByte(nr, right.r[hLum], blend);
+              ng = lerpByte(ng, right.g[hLum], blend);
+              nb = lerpByte(nb, right.b[hLum], blend);
+            }
           }
+          if (py > 0 && data[((py - 1) * rowStride) + (px << 2) + 3] < 120 && hairGlow) {
+            nr = lerpByte(nr, hairGlow[0], 0.36);
+            ng = lerpByte(ng, hairGlow[1], 0.36);
+            nb = lerpByte(nb, hairGlow[2], 0.36);
+          }
+          data[i] = nr; data[i + 1] = ng; data[i + 2] = nb;
+          continue;
         }
-        data[i] = nr; data[i + 1] = ng; data[i + 2] = nb;
+
+        const hb = hueBucket(r, g, b, mx, mn);
+        if (isOrangeNamek && !hasHair && hb === 'green') {
+          const oLum = Math.min(255, Math.round(lum * 1.18 + 16));
+          data[i] = hair.r[oLum]; data[i + 1] = hair.g[oLum]; data[i + 2] = hair.b[oLum];
+        } else if (isTrimPixel(r, g, b, mx, mn, baseHair, giBucket)) {
+          const tLum = Math.min(255, Math.round(lum * 1.14 + 14));
+          data[i] = trim.r[tLum]; data[i + 1] = trim.g[tLum]; data[i + 2] = trim.b[tLum];
+        } else {
+          const gLum = Math.min(255, Math.round(lum * 1.18 + 8));
+          data[i] = gi.r[gLum]; data[i + 1] = gi.g[gLum]; data[i + 2] = gi.b[gLum];
+        }
       }
     }
   }

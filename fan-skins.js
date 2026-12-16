@@ -808,12 +808,14 @@
           isCutscene: !!isCutscene,
           isPortrait: false,
           baseHair: profile.baseHair || 'black',
+          paletteMode: profile.paletteMode || '',
         });
       }
       return window.ZLPixelFX.transformImage(img, pal, {
         isCutscene: !!isCutscene,
         isPortrait: false,
         baseHair: profile.baseHair || 'black',
+        paletteMode: profile.paletteMode || '',
       });
     }
     return paintCustomFilter(img, profile, sx, sy, sw, sh);

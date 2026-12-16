@@ -140,14 +140,26 @@ const pxAtXY = (x, y) => {
   const i = (y * 64 + x) * 4;
   return [sheetBuf[i], sheetBuf[i + 1], sheetBuf[i + 2]];
 };
-// Head hair (y=10, x=22) MUST transform to brighter cyan; lower body/gi/skin/gray/ink (y=50) MUST stay 100% untouched!
+// Head hair (y=10, x=22) MUST transform to brighter cyan; ink & skin stay exact;
+// dominant orange gi (x=38), gray (x=54), and secondary blue trim (x=22) transform to full 4-zone palette!
 assert.notDeepEqual(pxAtXY(22, 10), [40, 160, 238], 'Head hair must remap!');
 assert.ok(pxAtXY(22, 10)[1] > 180 && pxAtXY(22, 10)[2] > 220, `Head hair should turn bright cyan, got ${pxAtXY(22, 10)}`);
 assert.deepEqual(pxAtXY(2, 50), [12, 12, 16], 'Black ink outline must stay untouched!');
 assert.deepEqual(pxAtXY(10, 50), [242, 188, 146], 'Skin must stay untouched!');
-assert.deepEqual(pxAtXY(22, 50), [40, 160, 238], 'Lower-body blue must stay untouched!');
-assert.deepEqual(pxAtXY(38, 50), [230, 112, 24], 'Lower-body orange must stay untouched!');
-assert.deepEqual(pxAtXY(54, 50), [140, 144, 154], 'Lower-body gray must stay untouched!');
+assert.notDeepEqual(pxAtXY(22, 50), [40, 160, 238], 'Secondary blue trim must remap!');
+assert.ok(pxAtXY(22, 50)[0] > pxAtXY(22, 50)[2] + 80, `Secondary blue trim should turn golden, got ${pxAtXY(22, 50)}`);
+assert.notDeepEqual(pxAtXY(38, 50), [230, 112, 24], 'Dominant orange gi must remap!');
+assert.ok(pxAtXY(38, 50)[2] > pxAtXY(38, 50)[0], `Dominant gi should shift royal blue/indigo, got ${pxAtXY(38, 50)}`);
+assert.notDeepEqual(pxAtXY(54, 50), [140, 144, 154], 'Lower-body gray cloth must remap to gi ramp!');
+assert.ok(pxAtXY(54, 50)[2] > pxAtXY(54, 50)[0], `Neutral cloth should shift royal blue/indigo, got ${pxAtXY(54, 50)}`);
+
+// 1b) Bald/alien fighter runtime fallback must also remap outfit/armor!
+const baldBuf = new Uint8ClampedArray(32 * 32 * 4);
+for (let i = 0; i < baldBuf.length; i += 4) {
+  baldBuf[i] = 212; baldBuf[i + 1] = 214; baldBuf[i + 2] = 220; baldBuf[i + 3] = 255;
+}
+sandbox.ZLPixelFX.remapRgbaBuffer(baldBuf, 32, 32, samplePalette, { baseHair: 'bald', isPortrait: false });
+assert.ok(baldBuf[2] > baldBuf[0], `Bald fighter armor should shift to palette gi ramp, got ${[baldBuf[0], baldBuf[1], baldBuf[2]]}`);
 
 // 2) Player-owned FX transforms brightly; unrelated enemy sheet untouched
 const ownedFx = {
