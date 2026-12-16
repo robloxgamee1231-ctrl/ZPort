@@ -22,8 +22,8 @@
   }
 
   function isInkOutline(r, g, b, lum, mx, mn) {
-    // Preserve true dark ink linework including dark brown/navy/indigo/maroon sel-out lines!
-    return lum <= 38 || (mx <= 50 && (mx - mn) <= 18);
+    // Preserve true dark ink linework (black/charcoal/brown/maroon) without swallowing dark navy cloth!
+    return lum <= 28 || (mx <= 46 && (mx - mn) <= 16);
   }
 
   function isSkinRgb(r, g, b) {

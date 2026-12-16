@@ -71,8 +71,8 @@ def _sample_ramp(stops, lum_byte: int):
 
 
 def _is_ink_outline(r: int, g: int, b: int, lum_byte: int, mx: int, mn: int) -> bool:
-    """Detect dark anime ink linework including colored sel-out outlines (navy/brown/indigo/maroon)."""
-    return lum_byte <= 38 or (mx <= 50 and (mx - mn) <= 18)
+    """Detect dark anime ink linework (black/charcoal/dark brown/maroon) without swallowing dark navy cloth."""
+    return lum_byte <= 28 or (mx <= 46 and (mx - mn) <= 16)
 
 
 def _is_skin_rgb(r: int, g: int, b: int) -> bool:
@@ -1081,7 +1081,7 @@ def remap_sheet_image(
             is_eye_white = vis & (lum >= 232) & ((mx - mn) <= 30)
             a_pad = np.pad(a >= 16, 1, mode='constant', constant_values=False)
             is_edge = ~(a_pad[:-2, 1:-1] & a_pad[2:, 1:-1] & a_pad[1:-1, :-2] & a_pad[1:-1, 2:])
-            is_ol = vis & (~is_eye_white) & ((lum <= 38) | ((mx <= 50) & ((mx - mn) <= 18)) | (is_edge & (lum <= 64)))
+            is_ol = vis & (~is_eye_white) & ((lum <= 28) | ((mx <= 46) & ((mx - mn) <= 16)) | (is_edge & (lum <= 64)))
             if base_hair == 'black':
                 is_hair_interior = vis & (~is_eye_white) & (~is_edge) & (lum > 18) & (lum <= 90) & (sat <= 0.36) & (r <= g + 16)
                 is_ol_eff = is_ol & (~is_hair_interior)
@@ -1205,7 +1205,7 @@ def remap_sheet_image(
         b_white = b_vis & (b_lum >= 244) & ((b_mx - b_mn) <= 16)
         ba_pad = np.pad(ba >= 16, 1, mode='constant', constant_values=False)
         b_edge = ~(ba_pad[:-2, 1:-1] & ba_pad[2:, 1:-1] & ba_pad[1:-1, :-2] & ba_pad[1:-1, 2:])
-        b_ink = b_vis & (~b_white) & ((b_lum <= 38) | ((b_mx <= 50) & ((b_mx - b_mn) <= 18)) | (b_edge & (b_lum <= 64)))
+        b_ink = b_vis & (~b_white) & ((b_lum <= 28) | ((b_mx <= 46) & ((b_mx - b_mn) <= 16)) | (b_edge & (b_lum <= 64)))
         b_skin = (
             b_vis & (~b_ink) & (~b_white)
             & (bb >= 42) & (bg >= 54) & (br > bg) & (bg > bb)
