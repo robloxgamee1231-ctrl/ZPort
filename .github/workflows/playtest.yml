@@ -155,6 +155,9 @@ jobs:
                           't247Cur': (m.get('skinStatus') or {}).get('t247Cur'),
                           'hudTexts': (m.get('skinStatus') or {}).get('hudTexts'),
                           't247Diag': (m.get('skinStatus') or {}).get('t247Diag') if m.get('label') == 'ssj5_gogito' else None,
+                          'cutsceneAudit': (m.get('skinStatus') or {}).get('cutsceneAudit') if m.get('label') == 'ssj5_gokugt' else None,
+                          'battleSprites': (m.get('skinStatus') or {}).get('battleSprites'),
+                          'rightHudTexts': (m.get('skinStatus') or {}).get('rightHudTexts'),
                           'skinSelected': (m.get('skinStatus') or {}).get('selected'),
                       }
                       for m in rep.get('matches', [])

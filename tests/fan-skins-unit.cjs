@@ -280,13 +280,15 @@ assert.equal(SpriteProto.drawGL.call(kiInst, auraGl), 'ok-gl');
 kiInst.x = 1100;
 assert.equal(SpriteProto.drawGL.call(kiInst, auraGl), 'ok-gl');
 
-// 1g) Unbaked modded t267 cutscene replaces vanilla cutscene with custom dynamic cut-in canvas!
+// 1g) Unbaked modded t267 cutscene returns null so real multi-frame native animations play smoothly
+// instead of freezing every frame onto one static 160x90 portrait card!
 const unbakedCut = {
   type: { name: 't267' }, runtime, x: 300, y: 200, cur_frame: 0, curWebGLTexture: 'orig-cut-tex',
   cur_animation: { name: 'GogetaBlue_WinPose' },
   curFrame: { spritesheeted: true, offx: 0, offy: 0, texture_file: 'images/cutscenes_sprite-sheet9.png', texture_img: { naturalWidth: 512, naturalHeight: 512, complete: true }, width: 160, height: 90 },
 };
 assert.equal(SpriteProto.drawGL.call(unbakedCut, auraGl), 'ok-gl');
+assert.equal(unbakedCut._seen.tex, 'orig-cut-tex', 'Unbaked t267 cutscene must play native animated frames cleanly!');
 
 // 1h) Delayed empty t253 nameplate & pooled-instance reuse across matches swap properly!
 const delayedNameplate = { text: '', x: 120, y: 40, type: { name: 't253', plugin: {} } };
