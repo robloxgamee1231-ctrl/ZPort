@@ -138,6 +138,20 @@ assert.ok(playedAnims.some(a => /_Final$/.test(a)), 'Multi-stage chain must adva
 assert.equal(sandbox.ZLModMovesets.handleKey('KeyT'), true);
 assert.equal(runtime.timescale, 0.35);
 assert.equal(sandbox.ZLModMovesets.isHitstopActive(), true);
+assert.equal(sandbox.ZLModMovesets.activeChainCategory(), 'ultimate');
+assert.ok(sandbox.ZLModMovesets.getCooldowns().T > 0, 'Ultimate cooldown must be > 0 after firing [T]');
+// Damage boost must stay elevated throughout tick() while ultimate chain is active!
+const ultDmgBefore = runtime.all_global_vars[0].data;
+sandbox.ZLModMovesets.tick();
+assert.ok(runtime.all_global_vars[0].data >= ultDmgBefore - 0.01, 'Ultimate damage boost must survive tick() during active chain!');
+// Getting hit mid-chain must cancel the queued _Final step instead of snapping out of hitstun!
+const prevHit = p1Inst.cur_animation;
+const queuedUltStep = scheduled.find(s => s.ms >= 180 && s.ms <= 300);
+p1Inst.cur_animation = { name: 'Dano_Forte', speed: 10 };
+const playedCountBeforeHit = playedAnims.length;
+if (queuedUltStep) queuedUltStep.fn();
+assert.equal(playedAnims.length, playedCountBeforeHit, 'Hurt anim must cancel queued chain step');
+p1Inst.cur_animation = prevHit;
 // Firing a second pulse while in hitstop must NEVER trap timescale at 0.35!
 const restoreTimer = scheduled[scheduled.length - 1];
 assert.ok(restoreTimer, 'Hitstop must schedule restore timer');

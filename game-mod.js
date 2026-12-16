@@ -24,6 +24,7 @@
   let desiredSpeed = 1.0;
   let infiniteKi = false;
   let cpuGuard = false;
+  let appliedCustomSpeed = false;
 
   function getGlobalObj(runtime, name) {
     const vars = runtime?.all_global_vars;
@@ -77,19 +78,26 @@
     const s = Math.max(0.5, Math.min(1.75, Number(mult) || 1.0));
     desiredSpeed = s;
     const runtime = window.cr_getC2Runtime?.();
-    if (runtime && runtime.running_layout?.name === BATTLE_LAYOUT) runtime.timescale = s;
+    if (runtime && runtime.running_layout?.name === BATTLE_LAYOUT) {
+      runtime.timescale = s;
+      appliedCustomSpeed = s !== 1.0;
+    }
     try { localStorage.setItem('ZLegendsSpeed', String(s)); } catch (_) {}
     return s;
   }
 
   function setInfiniteKi(on) {
     infiniteKi = !!on;
+    const runtime = window.cr_getC2Runtime?.();
+    if (runtime && !infiniteKi) setGlobal(runtime, 'EnergiaSempreCheio_Treino', 0);
     try { localStorage.setItem('ZLegendsInfKi', infiniteKi ? '1' : '0'); } catch (_) {}
     return infiniteKi;
   }
 
   function setCpuGuard(on) {
     cpuGuard = !!on;
+    const runtime = window.cr_getC2Runtime?.();
+    if (runtime && !cpuGuard) setGlobal(runtime, 'DefesaDoInimigo_Treino', 0);
     try { localStorage.setItem('ZLegendsCpuGuard', cpuGuard ? '1' : '0'); } catch (_) {}
     return cpuGuard;
   }
@@ -121,12 +129,18 @@
       const inIntro = getGlobal(runtime, 'INTRO_DOS_PERSONAGENS') === 1;
       const inWin = getGlobal(runtime, 'INTRO_DE_VITORIA_DOS_PERSONAGENS') === 1;
       const hitstop = !!window.ZLModMovesets?.isHitstopActive?.();
-      if (desiredSpeed !== 1.0 && !inIntro && !inWin && !hitstop && typeof runtime.timescale === 'number') {
-        runtime.timescale = desiredSpeed;
+      if (!inIntro && !inWin && !hitstop && typeof runtime.timescale === 'number') {
+        if (desiredSpeed !== 1.0) {
+          runtime.timescale = desiredSpeed;
+          appliedCustomSpeed = true;
+        } else if (appliedCustomSpeed) {
+          runtime.timescale = 1.0;
+          appliedCustomSpeed = false;
+        }
       }
+      const kiVar = getGlobalObj(runtime, 'EnergiaSempreCheio_Treino');
+      if (kiVar) kiVar.data = infiniteKi ? 1 : 0;
       if (infiniteKi) {
-        const kiVar = getGlobalObj(runtime, 'EnergiaSempreCheio_Treino');
-        if (kiVar) kiVar.data = 1;
         const p1 = window.ZLFanSkins?.findPlayerInst?.(runtime, window.ZLFanSkins?.status?.()?.profile);
         if (p1 && Array.isArray(p1.instance_vars) && p1.type?.instvar_names) {
           p1.type.instvar_names.forEach((n, idx) => {
@@ -136,10 +150,8 @@
           });
         }
       }
-      if (cpuGuard) {
-        const guardVar = getGlobalObj(runtime, 'DefesaDoInimigo_Treino');
-        if (guardVar) guardVar.data = 1;
-      }
+      const guardVar = getGlobalObj(runtime, 'DefesaDoInimigo_Treino');
+      if (guardVar) guardVar.data = cpuGuard ? 1 : 0;
     }
   }
 

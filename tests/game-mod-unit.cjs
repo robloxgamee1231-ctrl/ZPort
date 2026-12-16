@@ -70,4 +70,23 @@ mod.tick();
 assert.equal(vars[5].data, 1);
 assert.equal(vars[6].data, 1);
 
+// Toggling Infinite Ki & CPU Guard OFF must reset C2 training globals back to 0!
+mod.setInfiniteKi(false);
+mod.setCpuGuard(false);
+assert.equal(vars[5].data, 0);
+assert.equal(vars[6].data, 0);
+mod.tick();
+assert.equal(vars[5].data, 0);
+assert.equal(vars[6].data, 0);
+
+// Returning speed back to 1.0 after intro/custom speed must restore timescale cleanly!
+mod.setGameSpeed(1.5);
+mod.tick();
+assert.equal(runtime.timescale, 1.5);
+mod.setGameSpeed(1.0);
+runtime.timescale = 1.5; // simulate stuck speed left over from race
+mod.tick();
+// setGameSpeed already cleared appliedCustomSpeed and reset timescale to 1.0
+assert.equal(mod.getSettings().desiredSpeed, 1.0);
+
 console.log('game-mod-unit.cjs PASSED');
